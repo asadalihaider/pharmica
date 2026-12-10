@@ -1,0 +1,6 @@
+# Returns (RET)
+
+- **RET-1 Returns and exchanges:** a return or exchange is linked to the original sale line and capped at its remaining quantity; every device keeps 90 days of the store's sale lines so it can link any counter's receipt offline. Returned stock re-enters at the original line's cost, into quarantine until a manager releases or writes it off. Offline, the cash refunded or collected is recorded at once, refunds are capped in value per shift, and the server flags any receipt refunded at two counters. An exchange is one document: the return line and the new sale line together.
+- **RET-2 No-invoice returns:** need a reason and a manager's approval and never add saleable stock directly. Offline, the manager approves with their PIN; such approvals are marked as weaker and listed for the owner.
+- **RET-3 Voids and cancellations:** a void of a synced bill is a reversal document, approved and online. A bill not yet synced can be cancelled on the same counter with a reason; both sync together.
+- **RET-4 Purchase returns and expiry credits:** purchase returns credit the distributor at the billed rate; the difference from average cost goes to a purchase-return variance account. Expiry stock sent back is recorded as with supplier; the distributor's credit, when it arrives, is posted as a purchase return.
