@@ -13,6 +13,17 @@ The design is frozen. Your job is to implement it, not improve it.
 - Do not add dependencies, tables, endpoints or columns outside the task without asking.
 - Keep business logic in plain PHP services under `server/app/Modules/*`, not in controllers or Filament resources.
 
+## Slice workflow
+
+Slices and their rules in scope are listed in `docs/slices.md`.
+
+1. Plan the slice and list the tests per rule ID. Stop for my approval.
+2. Write the tests, see them fail, then implement until they pass.
+3. Run the full test suite and lint. If a command under "Commands" is still `<fill in>` and this slice creates it, fill it in.
+4. Run the `reviewer` subagent on the diff, passing it the slice number and the approved test list. Fix blocking findings and run it again, up to 3 rounds. If it still finds blocking issues, stop and show me.
+5. Show me the reviewer's final report and the diff summary. Stop for my approval before committing.
+6. Never resolve an ambiguous or wrong-seeming rule yourself: add it to `docs/questions.md` and stop.
+
 ## Layout
 - `server/`: Laravel API, stage-2 posting, Filament back office
 - `pos/`: Tauri 2 shell with the React + TypeScript POS
