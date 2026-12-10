@@ -1,0 +1,561 @@
+openapi: 3.1.0
+info:
+  title: PharmicaPro device sync API
+  version: "1"
+  description: |
+    Device-facing API for the POS shell.
+    Status: frozen 2026-12-11 (slice 1). Changes need a questions.md entry.
+    Every response, including errors, carries `server_epoch` and `server_time`.
+    Every schema property carries `x-rule` with the rule IDs it traces to.
+    Money is integer paisa; quantity is integer base units.
+    Tenant, legal entity and branch always come from the enrolment code or the device token,
+    never from request data (TEN-3). The licence lease is not part of this contract (slice 7).
+servers:
+  - url: /api/v1
+security:
+  - deviceToken: []
+
+paths:
+  /devices/register:
+    post:
+      operationId: registerDevice
+      summary: Register a device with a one-time enrolment code
+      description: |
+        A manager or owner creates an enrolment code in the back office. The code is 8 characters,
+        single use, expires 15 minutes after creation, and is bound server-side to a tenant and branch.
+        Tenant and branch come from the code, never from the request.
+
+        The manager may optionally bind the code to an existing device (Q-023):
+        - Bound code: the same device and device code get a new install epoch, and the old epoch's
+          device token is revoked. Used for every reinstall or restore of that counter.
+        - Unbound code: a new device is created with install epoch 1.
+
+        The server finds the code with `find_enrolment(code_hash)` before any tenant context exists,
+        then sets `app.tenant_id` and continues normally (Q-024; core-tables.md).
+        The endpoint is rate-limited per IP address and per code, because an 8-character code can be
+        brute-forced (Q-024).
+      x-rule: [SYN-3, SYN-7, TEN-2, TEN-3]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "200":
+          description: Device registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisterResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          description: The enrolment code is unknown, already used or expired
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Too many attempts from this IP address or for this code
+          x-rule: [SYN-7]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /sync/documents:
+    post:
+      operationId: postDocuments
+      summary: Send a batch of signed documents to the inbox (stage 1)
+      description: |
+        Each document is verified, stored with its exact bytes and acknowledged independently.
+        One bad document never blocks the rest: per-document results are returned with 200.
+        A bad or missing signature is the only per-document rejection.
+      x-rule: [TXN-1, TXN-2, D2]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DocumentBatch"
+      responses:
+        "200":
+          description: One result per submitted document, in request order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentBatchResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /sync/state:
+    get:
+      operationId: getState
+      summary: Changes since the device's cursor, posted-through marks and server epoch
+      description: |
+        Without a cursor, returns full state (used at first sync and after a server epoch change).
+        The cursor is gap-safe (a transaction-snapshot watermark), so rows committed out of order
+        are never skipped, and includes deletions. The shell re-applies its own documents above
+        its posted-through mark so stock and credit headroom are never overstated.
+      x-rule: [SYN-5, TXN-1, STK-10]
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque cursor from the previous response. Omit for full state.
+          x-rule: [SYN-5]
+          schema:
+            type: string
+      responses:
+        "200":
+          description: State changes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+components:
+  securitySchemes:
+    deviceToken:
+      type: http
+      scheme: bearer
+      description: Per-device token returned by /devices/register; identifies device, tenant, legal entity and branch.
+      x-rule: [TEN-3, SYN-7]
+
+  responses:
+    BadRequest:
+      description: The request body or parameters are malformed (the whole request fails)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Missing or invalid device token (the whole request fails)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    Base64Url:
+      type: string
+      pattern: "^[A-Za-z0-9_-]+$"
+      description: base64url without padding
+      x-rule: [TXN-1, SYN-7]
+
+    Uuid:
+      type: string
+      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      x-rule: [TXN-2]
+
+    ServerId:
+      type: integer
+      minimum: 1
+      x-rule: [TXN-1]
+
+    ServerMeta:
+      type: object
+      required: [server_epoch, server_time]
+      properties:
+        server_epoch:
+          type: integer
+          minimum: 1
+          description: Changes after a server restore; devices then re-send everything they hold and re-download full state.
+          x-rule: [SYN-5]
+        server_time:
+          type: string
+          format: date-time
+          description: Server time, used by the device as its last server time for expiry checks and clock checks.
+          x-rule: [SYN-8, SAF-1]
+
+    Error:
+      allOf:
+        - $ref: "#/components/schemas/ServerMeta"
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: string
+              description: Short machine-readable error code
+              x-rule: [TXN-1]
+            message:
+              type: string
+              x-rule: [TXN-1]
+
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [enrolment_code, public_key]
+      properties:
+        enrolment_code:
+          type: string
+          minLength: 8
+          maxLength: 8
+          description: One-time code created in the back office; binds the device to a tenant and branch.
+          x-rule: [SYN-7, TEN-3]
+        public_key:
+          allOf:
+            - $ref: "#/components/schemas/Base64Url"
+          description: Ed25519 public key, 32 raw bytes, base64url.
+          x-rule: [SYN-7]
+
+    RegisterResponse:
+      allOf:
+        - $ref: "#/components/schemas/ServerMeta"
+        - type: object
+          required: [device_id, device_code, install_epoch, device_token]
+          properties:
+            device_id:
+              allOf:
+                - $ref: "#/components/schemas/ServerId"
+              x-rule: [SYN-7]
+            device_code:
+              type: string
+              description: Device part of the printed receipt number (e.g. W3).
+              x-rule: [SYN-3]
+            install_epoch:
+              type: integer
+              minimum: 1
+              description: New epoch issued for this install or restore; 1 for a new device.
+              x-rule: [SYN-3]
+            device_token:
+              type: string
+              description: Per-device bearer token for /sync/*.
+              x-rule: [SYN-7, TEN-3]
+
+    DocumentBatch:
+      type: object
+      additionalProperties: false
+      required: [documents]
+      properties:
+        documents:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/DocumentItem"
+          x-rule: [TXN-1]
+
+    DocumentItem:
+      type: object
+      additionalProperties: false
+      description: |
+        Clear-text copy of the stage-1 key fields, the exact document bytes and a detached signature
+        (envelope.md). If the clear-text fields differ from the decoded document, it goes to review
+        as ENVELOPE_MISMATCH.
+      required: [doc_id, doc_type, schema_version, install_epoch, device_sequence, bytes, signature]
+      properties:
+        doc_id:
+          allOf:
+            - $ref: "#/components/schemas/Uuid"
+          description: UUIDv7 created on the device.
+          x-rule: [TXN-2]
+        doc_type:
+          type: string
+          enum: [sale]
+          x-rule: [TXN-1]
+        schema_version:
+          type: integer
+          minimum: 1
+          x-rule: [TXN-4]
+        install_epoch:
+          type: integer
+          minimum: 1
+          x-rule: [SYN-3]
+        device_sequence:
+          type: integer
+          minimum: 1
+          description: Restarts at 1 for each install epoch.
+          x-rule: [TXN-1, SYN-3]
+        bytes:
+          allOf:
+            - $ref: "#/components/schemas/Base64Url"
+          description: The exact document bytes first sent, base64url. The SHA-256 hash is taken over the decoded bytes.
+          x-rule: [TXN-1, TXN-2]
+        signature:
+          allOf:
+            - $ref: "#/components/schemas/Base64Url"
+          description: Ed25519 detached signature over the decoded document bytes, base64url.
+          x-rule: [SYN-7, TXN-1]
+
+    DocumentBatchResult:
+      allOf:
+        - $ref: "#/components/schemas/ServerMeta"
+        - type: object
+          required: [results]
+          properties:
+            results:
+              type: array
+              items:
+                $ref: "#/components/schemas/DocumentResult"
+              x-rule: [TXN-1, D2]
+
+    DocumentResult:
+      type: object
+      required: [doc_id, status]
+      properties:
+        doc_id:
+          allOf:
+            - $ref: "#/components/schemas/Uuid"
+          x-rule: [TXN-2]
+        status:
+          type: string
+          enum: [acknowledged, duplicate, conflict, rejected_signature]
+          description: |
+            acknowledged: stored in the inbox.
+            duplicate: same doc_id and hash already stored; ack is the original acknowledgement.
+            conflict: same doc_id, different hash; recorded in sync_conflicts for review.
+            rejected_signature: bad or missing signature; not stored.
+          x-rule: [TXN-1, TXN-2]
+        ack:
+          $ref: "#/components/schemas/Ack"
+          description: Present when status is acknowledged or duplicate.
+          x-rule: [TXN-1, TXN-2]
+
+    Ack:
+      type: object
+      description: Stage-1 acknowledgement. Not signed; TLS protects it.
+      required: [doc_id, sha256, inbox_id, received_at, server_epoch]
+      properties:
+        doc_id:
+          allOf:
+            - $ref: "#/components/schemas/Uuid"
+          x-rule: [TXN-2]
+        sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+          description: SHA-256 of the exact document bytes, lowercase hex.
+          x-rule: [TXN-2]
+        inbox_id:
+          allOf:
+            - $ref: "#/components/schemas/ServerId"
+          x-rule: [TXN-1]
+        received_at:
+          type: string
+          format: date-time
+          x-rule: [TXN-1]
+        server_epoch:
+          type: integer
+          minimum: 1
+          x-rule: [SYN-5]
+
+    StateResponse:
+      allOf:
+        - $ref: "#/components/schemas/ServerMeta"
+        - type: object
+          required: [cursor, full, changes, posted_through]
+          properties:
+            cursor:
+              type: string
+              description: Opaque gap-safe cursor to send on the next call.
+              x-rule: [SYN-5]
+            full:
+              type: boolean
+              description: True when this response is full state (no cursor was sent).
+              x-rule: [SYN-5]
+            changes:
+              $ref: "#/components/schemas/StateChanges"
+              x-rule: [SYN-5]
+            posted_through:
+              type: array
+              description: One entry per (device, install epoch) in the branch.
+              items:
+                $ref: "#/components/schemas/PostedThrough"
+              x-rule: [TXN-1, STK-10]
+
+    StateChanges:
+      type: object
+      required: [products, packs, pack_prices, batches, stock_snapshot, credit_limits, deletions]
+      x-rule: [SYN-5]
+      properties:
+        products:
+          type: array
+          items: { $ref: "#/components/schemas/ProductItem" }
+          x-rule: [CAT-1, CAT-3]
+        packs:
+          type: array
+          items: { $ref: "#/components/schemas/PackItem" }
+          x-rule: [CAT-1, STK-1]
+        pack_prices:
+          type: array
+          items: { $ref: "#/components/schemas/PackPriceItem" }
+          x-rule: [STK-8, SAF-2]
+        batches:
+          type: array
+          items: { $ref: "#/components/schemas/BatchItem" }
+          x-rule: [STK-2, SAF-1, CAT-1]
+        stock_snapshot:
+          type: array
+          items: { $ref: "#/components/schemas/StockItem" }
+          x-rule: [STK-1, STK-4]
+        credit_limits:
+          type: array
+          items: { $ref: "#/components/schemas/CreditLimitItem" }
+          x-rule: [SYN-1, ACC-1]
+        deletions:
+          type: array
+          items: { $ref: "#/components/schemas/DeletionItem" }
+          x-rule: [SYN-5]
+
+    ProductItem:
+      type: object
+      required: [id, name, linked, capture_level, controlled]
+      properties:
+        id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          x-rule: [CAT-1]
+        name:
+          type: string
+          x-rule: [CAT-1]
+        linked:
+          type: boolean
+          description: Linked to a verified medicine concept. Unlinked products sell as medicinal with a flag.
+          x-rule: [CAT-2, CAT-3]
+        capture_level:
+          type: string
+          enum: [none, acknowledgement, prescription_reference, full_record]
+          description: From the product's concept classification under the rule version in force (Q-027).
+          x-rule: [RX-1, RX-2, CAT-2]
+        controlled:
+          type: boolean
+          description: Controlled register product under the rule version in force; needs a scanned or picked batch.
+          x-rule: [CAT-2, RX-2, SAF-4, STK-2]
+
+    PackItem:
+      type: object
+      required: [id, product_id, gtin, pack_units, conversion_version, reference_mrp_paisa]
+      properties:
+        id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          x-rule: [CAT-1]
+        product_id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          x-rule: [CAT-1]
+        gtin:
+          type: [string, "null"]
+          x-rule: [CAT-1, CAT-3]
+        pack_units:
+          type: integer
+          minimum: 1
+          x-rule: [CAT-1, STK-1]
+        conversion_version:
+          type: integer
+          minimum: 1
+          x-rule: [STK-1]
+        reference_mrp_paisa:
+          type: integer
+          minimum: 0
+          x-rule: [CAT-1]
+
+    PackPriceItem:
+      type: object
+      required: [pack_id, selling_price_paisa]
+      description: The branch's normal selling price per pack. Without one, the device sells at MRP.
+      properties:
+        pack_id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          x-rule: [STK-8]
+        selling_price_paisa:
+          type: integer
+          minimum: 0
+          description: At most the MRP.
+          x-rule: [STK-8, SAF-2]
+
+    BatchItem:
+      type: object
+      required: [batch_id, product_id, number, expiry, printed_mrp_paisa, presumed_gone, recalled]
+      description: Used for batch pick, the lowest-MRP rule, and expiry and recall warnings.
+      properties:
+        batch_id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          x-rule: [STK-2]
+        product_id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          x-rule: [STK-2]
+        number:
+          type: string
+          x-rule: [CAT-1]
+        expiry:
+          type: string
+          format: date
+          x-rule: [CAT-1, SAF-1]
+        printed_mrp_paisa:
+          type: integer
+          minimum: 0
+          description: Authoritative MRP for this batch.
+          x-rule: [CAT-1, SAF-2, STK-2]
+        presumed_gone:
+          type: boolean
+          x-rule: [STK-2]
+        recalled:
+          type: boolean
+          x-rule: [SAF-1, RX-5]
+
+    StockItem:
+      type: object
+      required: [product_id, stock_state, quantity_base_units]
+      properties:
+        product_id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          x-rule: [STK-1]
+        stock_state:
+          type: string
+          enum: [saleable, quarantine, with_supplier, written_off]
+          x-rule: [STK-4]
+        quantity_base_units:
+          type: integer
+          description: May be negative.
+          x-rule: [STK-1, STK-5]
+
+    CreditLimitItem:
+      type: object
+      required: [customer_id, limit_paisa, balance_paisa]
+      properties:
+        customer_id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          x-rule: [ACC-1]
+        limit_paisa:
+          type: integer
+          minimum: 0
+          x-rule: [SYN-1]
+        balance_paisa:
+          type: integer
+          description: Khata balance owed, as posted.
+          x-rule: [SYN-1, ACC-1]
+
+    DeletionItem:
+      type: object
+      required: [entity, id]
+      properties:
+        entity:
+          type: string
+          enum: [product, pack, pack_price, batch, credit_limit]
+          x-rule: [SYN-5]
+        id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          description: For pack_price the pack_id; for credit_limit the customer_id.
+          x-rule: [SYN-5]
+
+    PostedThrough:
+      type: object
+      required: [device_id, install_epoch, device_sequence]
+      properties:
+        device_id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          x-rule: [TXN-1, STK-10]
+        install_epoch:
+          type: integer
+          minimum: 1
+          x-rule: [SYN-3]
+        device_sequence:
+          type: integer
+          minimum: 0
+          description: Highest sequence posted for this (device, install epoch); 0 if none.
+          x-rule: [TXN-1, STK-10]

@@ -1,0 +1,70 @@
+# Flag codes, review reasons and posting-fact categories (contract)
+
+Status: frozen 2026-12-11 (slice 1). Changes need a questions.md entry. These lists are fixed: code that raises or stores a value not listed here is a contract violation. Adding a value needs a change to this file.
+
+Flags are stored in `document_flags` and posting facts in `posting_facts`, both referencing `documents`. Review reasons are stored in `document_postings.review_reason` (core-tables.md).
+
+A sale that decodes, matches its clear-text envelope and passes schema validation always posts (unless it is held behind a document under review). Anything else wrong with its content is a flag, never a rejection (TXN-1, D2).
+
+## 1. Flag codes
+
+A flag never blocks posting. A flagged document posts and its `document_postings.status` is `posted_flagged`.
+
+| Code | Raised when | Applies to | Level | Rule |
+|---|---|---|---|---|
+| `SEQUENCE_GAP` | A device's sequence (within one install epoch) has a gap that has not filled after the timeout; posting continues past it | any device document | document | TXN-1 |
+| `UNKNOWN_PRODUCT` | A line references a product the server does not know; the line posts against a suspense product | sale | line | TXN-1 |
+| `UNKNOWN_CUSTOMER` | The document references a customer the server does not know; it posts against a suspense customer | sale | document | TXN-1 |
+| `DUPLICATE_RECEIPT_NUMBER` | A receipt number already posted for the tenant arrives on a different document; it still posts | sale | document | SYN-3 |
+| `SEQUENCE_FORK` | Two different documents arrive for the same (device, install epoch, sequence) | any device document | document | SYN-7 |
+| `NEGATIVE_STOCK` | A sale line posts below zero saleable stock without an override or sell-through, whether captured offline or from two online counters racing; it still posts | sale | line | STK-5, TXN-1 |
+| `STOCK_OVERRIDE` | An online sale line sold beyond stock under a manager override (`approval_ref`) | sale | line | STK-5 |
+| `SELL_THROUGH` | An online sale line sold beyond stock because the store has sell-through switched on | sale | line | STK-5 |
+| `EXPIRED_BATCH_SOLD_OFFLINE` | A sale captured offline sold a batch confirmed expired before the device knew | sale | line | SAF-1 |
+| `RECALLED_BATCH_SOLD_OFFLINE` | A sale captured offline sold a batch confirmed recalled before the device knew | sale | line | SAF-1 |
+| `MRP_TOLERANCE_EXCEEDED` | The bill total exceeds the exact total from pack MRPs by more than zero and at most Rs 1 | sale | document | SAF-2 |
+| `MRP_EXCEEDED` | The bill total exceeds the exact total from pack MRPs by more than Rs 1; it still posts and is shown to the owner | sale | document | SAF-2, TXN-1 |
+| `CAPTURE_INCOMPLETE` | A line's `capture_level` is lower than the product's classification requires at posting, under the rule version in force (for example, the device catalog was stale). `details` records that rule version's `code` | sale | line | RX-1, RX-2, TXN-1 (Q-027) |
+| `TENDER_MISMATCH` | The tenders do not add up to `total_paisa` | sale | document | ACC-4, TXN-1 |
+| `CREDIT_LIMIT_EXCEEDED` | An udhaar tender takes the customer's khata balance over the credit limit; it still posts | sale | document | SYN-1, ACC-1 (Q-021) |
+| `UNLINKED_PRODUCT` | A line sells a product not yet linked to a verified medicine concept; it sells as medicinal | sale | line | CAT-3 |
+| `PROVISIONAL_ITEM` | A line sells a provisional item (product not in the catalog) | sale | line | CAT-3 |
+| `PROVISIONAL_NAME_ONLY` | A provisional item was entered by name only, without a scan; listed for the owner daily | sale | line | CAT-3 |
+| `QUICK_RECEIVE_UNMATCHED` | A quick-receive has no matching invoice 48 hours after receipt | quick-receive | document | STK-6 |
+| `LICENCE_RESTRICTION` | A product's licence restriction does not fit the store's licence; shown to the owner only, never blocks | purchase, sale | line | STK-6 |
+| `DOUBLE_REFUND` | The same receipt has been refunded at two counters | return | document | RET-1 |
+| `WEAK_APPROVAL` | A no-invoice return was approved offline with a manager's PIN; listed for the owner | return | document | RET-2 |
+| `SELF_APPROVAL` | In sole-operator mode the owner approved their own action; appears on the exception report | any approved action | document | PRM-2 |
+| `LATE_DOCUMENT` | The document's business date is a day that has already closed | any document | document | ACC-5 |
+| `LATE_REGISTER_ENTRY` | A controlled register entry arrived after later entries were numbered | sale (controlled line) | line | SAF-4 |
+| `REGISTER_DISCREPANCY` | A controlled sale posted with missing stock and a discrepancy entry was written | sale (controlled line) | line | SAF-4 |
+| `REGISTER_REISSUED` | After a server restore, register numbers were reassigned and the affected printout is marked "reissued" | sale (controlled line) | line | SAF-4 |
+
+There are no QP duty or QP presence flags (PRM-3, D5).
+
+## 2. Review reasons
+
+Review reasons are not flags. A document under review is not posted. The reason is stored in `document_postings.review_reason` and the status is `review` (or `held` for dependents).
+
+| Reason | Meaning | Rule |
+|---|---|---|
+| `UNDECODABLE` | The document bytes cannot be decoded with any known decoder for their `doc_type` and `schema_version`. This includes bytes that are valid JSON but fail validation against the schema for that `doc_type` and `schema_version` (for a sale, `sale.schema.json`) | TXN-1, TXN-4 |
+| `ENVELOPE_MISMATCH` | The clear-text transport fields differ from the decoded envelope | TXN-1 (Q-003) |
+| `HELD_DEPENDENT` | The document depends on a document under review; it is held, not failed, and posts when that one is resolved (status `held`) | TXN-1 |
+
+A hash conflict (same `doc_id`, different hash) is not a review reason. It is recorded in `sync_conflicts` and the original document is unaffected (TXN-2, Q-012).
+
+## 3. Posting-fact categories
+
+A posting fact is an immutable amount derived at posting: (document_id, line, product, category, amount_paisa). Reports read these facts; R3 maps them to accounts (STK-3, ACC-6). Amounts are integers in paisa.
+
+| Category | Meaning | Rule |
+|---|---|---|
+| `COGS` | Cost of goods sold for a sale line, at the weighted average when the sale posts. This is the line's stored cost | STK-3, TXN-3 (Q-006) |
+| `COGS_REVERSAL` | Cost reversed for a returned line, at the original line's cost | RET-1 (Q-014) |
+| `COST_VARIANCE` | Cost difference on negative units when a receipt arrives into counted zero or negative stock, and the remainder of a quick-receive true-up | STK-3, STK-6 |
+| `QUICK_RECEIVE_TRUE_UP` | The part of a quick-receive cost difference that adjusts the average (lesser of quick-received quantity and on-hand stock) | STK-6 |
+| `PURCHASE_RETURN_VARIANCE` | Difference between the billed rate credited by the distributor and average cost on a purchase return | RET-4 |
+| `COUNT_VARIANCE` | Value of a count difference, including adjustment by bills that happened before the count but posted after it | STK-10 (Q-014) |
+| `OPENING_BALANCE` | Value of opening stock set at first count or through the opening stock document | STK-7 (Q-014) |
+| `CASH_ROUNDING` | Cash rounding recorded on a bill | ACC-4 (Q-014) |

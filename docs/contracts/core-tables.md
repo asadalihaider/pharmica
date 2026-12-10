@@ -1,0 +1,368 @@
+# Core tables (contract)
+
+Status: frozen 2026-12-11 (slice 1). Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
+
+Conventions:
+
+- `id` columns are `bigint generated always as identity` unless stated.
+- Money is `bigint` paisa; quantity is `bigint` base units. No floats or numerics for either.
+- Enumerations are `text` with a `CHECK` listing the allowed values (values from flags.md where stated).
+- "Insert-only" means the application role has `SELECT, INSERT` and no `UPDATE` or `DELETE` grant.
+- "Read-only" means the application role has `SELECT` only.
+- Timestamps are `timestamptz`; business dates are `date`.
+
+## 1. Tenancy columns (every tenant-owned table)
+
+| Column | Type | Null | Meaning | Rule |
+|---|---|---|---|---|
+| `tenant_id` | bigint | no | Owning tenant; first column of every unique key and foreign key, except the single stated exception on `enrolment_codes.code_hash` | TEN-3, ACC-1 |
+| `legal_entity_id` | bigint | no | Legal entity; FK `(tenant_id, legal_entity_id)` → `legal_entities` | TEN-3, D8, ACC-1 |
+| `branch_id` | bigint | no | Branch; FK `(tenant_id, branch_id)` → `branches` | TEN-3, D8, ACC-1, STK-8 |
+
+Rules for every tenant-owned table:
+
+- Row-level security is enabled and `FORCE`d; the application role does not own the table and has no `BYPASSRLS` (TEN-1).
+- Policies compare `tenant_id` with `app.tenant_id` read through a sub-select; missing context fails closed (TEN-2).
+- Tenant, legal entity and branch are set from the authenticated user, device or enrolment code, never from request data (TEN-3).
+
+Global tables (section 3) have no tenancy columns and no row-level security, and are read-only to the application role.
+
+## 2. Supporting tables
+
+### `tenants`
+Not tenant-owned; the application role reads only the row matching `app.tenant_id`.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `id` | bigint | no | TEN-1, TEN-3 |
+
+### `legal_entities`
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `tenant_id` | bigint | no | TEN-3, D8 |
+| `id` | bigint | no | D8 |
+
+Primary key `(tenant_id, id)`.
+
+### `branches`
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `tenant_id` | bigint | no | TEN-3, D8 |
+| `legal_entity_id` | bigint | no | TEN-3, D8 |
+| `id` | bigint | no | D8, STK-8 |
+| `code` | text | no | SYN-3 (branch part of the receipt number, e.g. `B2`) |
+
+Primary key `(tenant_id, id)`; unique `(tenant_id, code)`.
+
+### `devices`
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | SYN-7 |
+| `code` | text | no | SYN-3 (device part of the receipt number, e.g. `W3`) |
+| `current_install_epoch` | integer | no | SYN-3 (1 for a new device; incremented by each re-enrolment, Q-023) |
+
+Primary key `(tenant_id, id)`; unique `(tenant_id, branch_id, code)`; unique `(tenant_id, branch_id, id)`, the target of the `enrolment_codes` device FK (SYN-3, Q-023).
+
+### `device_epochs`
+One row per registration (install, reinstall or restore). The public key lives here, because each install generates a new key, and documents signed under an earlier epoch must still verify after a restore re-send (SYN-5). When a bound enrolment code re-enrols a device, the device token of the previous epoch is revoked (Q-023; token storage is defined in slice 2).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `device_id` | bigint | no | SYN-3, SYN-7 |
+| `install_epoch` | integer | no | SYN-3 |
+| `public_key` | bytea, `CHECK (length = 32)` | no | SYN-7 (Ed25519) |
+| `registered_at` | timestamptz | no | SYN-3 |
+
+Primary key `(tenant_id, device_id, install_epoch)`. Insert-only.
+
+### `enrolment_codes`
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns (`branch_id` is the branch the device enrols into) | | no | SYN-3, SYN-7, TEN-3 |
+| `id` | bigint | no | SYN-7 |
+| `code_hash` | bytea, `CHECK (length = 32)` | no | SYN-7 (SHA-256 of the 8-character code plus a server-side pepper; the code is never stored in clear, Q-024) |
+| `device_id` | bigint | yes | SYN-3, SYN-7 (set: re-enrol this existing device with a new epoch; null: create a new device with epoch 1, Q-023) |
+| `created_by_user_id` | bigint | no | SYN-7, TEN-3 (manager or owner who created it) |
+| `expires_at` | timestamptz | no | SYN-7 (15 minutes after creation) |
+| `used_at` | timestamptz | yes | SYN-7 (single use: set once at registration) |
+
+- Primary key `(tenant_id, id)`; FK `(tenant_id, branch_id, device_id)` → `devices(tenant_id, branch_id, id)`, so a code bound to a device always enrols into that device's own branch (SYN-3, Q-023).
+- Global unique index on `(code_hash)` across all rows, used or not. This is the single stated exception to TEN-3's `tenant_id`-first rule: the code is the lookup key used before the tenant is known (TEN-3, Q-026). It lets `find_enrolment` rely on matching at most one row.
+- If creating a code hits a unique violation, the server generates a new code and retries, up to 5 times (Q-026).
+
+### Function `find_enrolment(code_hash bytea)`
+The only way registration reads `enrolment_codes` before a tenant context exists (TEN-2, TEN-3, Q-024).
+
+- `SECURITY DEFINER`, owned by the owner role, with a fixed `search_path`; `EXECUTE` granted to the application role only.
+- Returns only `(tenant_id, enrolment_code_id)` for a row whose `code_hash` matches, `used_at` is null and `expires_at` is in the future; returns nothing otherwise.
+- The server then sets `app.tenant_id` and continues under row-level security as normal.
+- Registration claims the code atomically with `UPDATE enrolment_codes SET used_at = now() WHERE id = ? AND used_at IS NULL AND expires_at > now()`. If no row is updated, registration returns `422` (SYN-7, Q-024).
+- The claim, the device or `device_epochs` row, and the device token are created in one transaction (SYN-7, Q-024).
+- `POST /devices/register` is rate-limited per IP address and per code (sync-api.yaml).
+
+## 3. Catalog tables (minimal)
+
+Enough for slice 3 to post sales. Catalog workflows (linking queue, verification, store edits) come with the catalog slice.
+
+### `concepts` (global, read-only)
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `id` | bigint | no | CAT-1 |
+| `ingredients` | text | no | CAT-1 |
+| `strength` | text | no | CAT-1 |
+| `form` | text | no | CAT-1 |
+
+Primary key `id`. Classification is not stored on the concept; it lives per rule version in `concept_classifications` (CAT-2, RX-2, Q-027).
+
+### `rule_versions` (global, read-only)
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `id` | bigint | no | RX-2 |
+| `code` | text | no | RX-2 (e.g. `PB_DR_2007`, `PB_DRAFT_2026`) |
+| `name` | text | no | RX-2 |
+| `verified` | boolean | no | RX-2 (false for a draft held as unverified until gazetted) |
+| `in_force_from` | date | yes | RX-2 (null: not in force) |
+
+- Primary key `id`; unique `(code)`.
+- Exactly one row is in force at a time (Q-027).
+
+### `concept_classifications` (global, read-only)
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `concept_id` | bigint | no | CAT-2 |
+| `rule_version_id` | bigint | no | CAT-2, RX-2 |
+| `capture_level` | text, `CHECK IN ('none','acknowledgement','prescription_reference','full_record')` | no | CAT-2, RX-1 |
+| `controlled` | boolean | no | CAT-2, SAF-4 |
+| `verified_by` | text | no | CAT-2 (the contracted pharmacist who verified it) |
+| `verified_at` | timestamptz | no | CAT-2 |
+
+- Primary key `(concept_id, rule_version_id)`; FKs `concept_id` → `concepts`, `rule_version_id` → `rule_versions`.
+- Posting reads the classification for the rule version in force. `CAPTURE_INCOMPLETE` records that rule version's `code` in its flag details (Q-027).
+
+### `products` (global, read-only)
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `id` | bigint | no | CAT-1 |
+| `concept_id` | bigint | yes | CAT-2, CAT-3 (null: not linked to a verified concept; sells as medicinal, flagged `UNLINKED_PRODUCT`) |
+| `brand_name` | text | no | CAT-1 |
+| `manufacturer` | text | no | CAT-1, SAF-4 |
+| `registration_number` | text | yes | CAT-1 |
+| `is_suspense` | boolean | no | TXN-1 (the one global suspense product for unknown product references) |
+
+- Primary key `id`; FK `concept_id` → `concepts`.
+- Partial unique index on `(is_suspense) WHERE is_suspense`: exactly one suspense product.
+
+### `packs` (global, read-only)
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `id` | bigint | no | CAT-1 |
+| `product_id` | bigint | no | CAT-1 |
+| `gtin` | text | yes | CAT-1, CAT-3 |
+| `pack_units` | integer, `CHECK (> 0)` | no | CAT-1, STK-1 |
+| `conversion_version` | integer, `CHECK (> 0)` | no | STK-1 |
+| `reference_mrp_paisa` | bigint | no | CAT-1 |
+| `catalog_trade_price_paisa` | bigint | yes | CAT-1, STK-6 (TP used for a new product's quick-receive) |
+
+- Primary key `id`; FK `product_id` → `products`.
+- A pack row's conversion is never changed once used: a new conversion is a new row with the next `conversion_version` (STK-1).
+
+### `tenant_products`
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3, STK-8 |
+| `product_id` | bigint | no | STK-7 |
+| `activated_at` | timestamptz | yes | STK-7 |
+| `trade_price_paisa` | bigint | yes | STK-6, STK-7 (last trade price) |
+
+- Primary key `(tenant_id, branch_id, product_id)`; FK `product_id` → `products`.
+- `CHECK (activated_at IS NULL OR trade_price_paisa IS NOT NULL)`: a product needs a trade price when it is activated (STK-7).
+
+### `batches`
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3, STK-8 |
+| `id` | bigint | no | STK-2 |
+| `product_id` | bigint | no | CAT-1, STK-2 |
+| `number` | text | no | CAT-1 |
+| `expiry` | date | no | CAT-1, SAF-1 |
+| `printed_mrp_paisa` | bigint | no | CAT-1, SAF-2 (authoritative MRP) |
+
+- Primary key `(tenant_id, id)`; unique `(tenant_id, branch_id, product_id, number, expiry)`.
+- `presumed_gone` and `recalled` in `/sync/state` are derived (STK-2, RX-5), not stored here.
+
+### `customers`
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3, ACC-1 |
+| `id` | bigint | no | ACC-1 |
+| `client_uuid` | uuid | yes | SYN-1 (set when created offline on a device, Q-008) |
+| `name` | text | no | ACC-1 |
+| `phone` | text | yes | ACC-1 |
+| `credit_limit_paisa` | bigint, `CHECK (>= 0)` | no | SYN-1 (0 for a customer created offline until approved, Q-008) |
+| `is_suspense` | boolean | no | TXN-1 (the tenant's suspense customer for unknown customer references) |
+
+- Primary key `(tenant_id, id)`.
+- Unique `(tenant_id, client_uuid)` where `client_uuid` is not null.
+- Partial unique index on `(tenant_id) WHERE is_suspense`: one suspense customer per tenant, created with the tenant.
+
+## 4. `inbox` (stage 1)
+
+Insert-only. Holds the exact bytes first sent (TXN-1, TXN-2).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | TEN-3 (the `inbox_id` in the acknowledgement) |
+| `device_id` | bigint | no | TXN-1, TXN-2 |
+| `doc_id` | uuid | no | TXN-2 |
+| `doc_type` | text, `CHECK IN ('sale')` | no | TXN-1 (clear-text copy, Q-003) |
+| `schema_version` | integer | no | TXN-4 (clear-text copy) |
+| `install_epoch` | integer | no | SYN-3, TXN-1 (clear-text copy) |
+| `device_sequence` | bigint | no | TXN-1 (clear-text copy) |
+| `raw_bytes` | bytea | no | TXN-1 |
+| `signature` | bytea, `CHECK (length = 64)` | no | TXN-1, SYN-7 |
+| `sha256` | bytea, `CHECK (length = 32)` | no | TXN-2 |
+| `received_at` | timestamptz | no | TXN-1 |
+
+- Primary key `(tenant_id, id)`.
+- Unique `(tenant_id, device_id, doc_id)`, used by `INSERT … ON CONFLICT DO NOTHING` (TXN-2).
+- Index `(tenant_id, device_id, install_epoch, device_sequence)`, not unique: a fork can produce two rows for one sequence (SYN-7).
+
+## 5. `document_postings` (stage 2 status)
+
+One row per inbox row, updated as stage 2 runs. The inbox itself stays insert-only (TXN-1, Q-011).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `inbox_id` | bigint | no | TXN-1 |
+| `status` | text, `CHECK IN ('pending','posted','posted_flagged','review','held')` | no | TXN-1, TXN-5 |
+| `review_reason` | text, `CHECK IN` review reasons in flags.md | yes | TXN-1 |
+| `attempts` | integer | no | TXN-1 (the sweeper re-queues unposted rows) |
+| `posted_at` | timestamptz | yes | ACC-5, TXN-5 |
+
+Primary key `(tenant_id, inbox_id)`; FK `(tenant_id, inbox_id)` → `inbox`.
+
+## 6. `sync_conflicts`
+
+Insert-only. Same `doc_id`, different hash (TXN-2, Q-012). Separate from the audit log.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | TXN-2 |
+| `device_id` | bigint | no | TXN-2 |
+| `doc_id` | uuid | no | TXN-2 |
+| `existing_sha256` | bytea, length 32 | no | TXN-2 |
+| `new_sha256` | bytea, length 32 | no | TXN-2 |
+| `new_raw_bytes` | bytea | no | TXN-2 |
+| `received_at` | timestamptz | no | TXN-2 |
+
+Primary key `(tenant_id, id)`.
+
+## 7. `documents`
+
+Insert-only. One row per posted document of any type, from a device or the back office (Q-025). Stage 2 creates the row for each device document in the same transaction as its movements, flags and posting facts (TXN-5).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3, ACC-1 |
+| `id` | bigint | no | TXN-5 |
+| `doc_type` | text, `CHECK IN ('sale')` | no | TXN-1 (later slices add their types) |
+| `source` | text, `CHECK IN ('device','back_office')` | no | TXN-1 |
+| `inbox_id` | bigint | yes | TXN-1 (set for device documents) |
+| `created_by_user_id` | bigint | yes | AUD-1 (set for back-office documents) |
+| `occurred_at` | timestamptz | no | ACC-5 |
+| `business_date` | date | no | ACC-5, SYN-8 |
+| `posted_at` | timestamptz | no | ACC-5 |
+
+- Primary key `(tenant_id, id)`.
+- Unique `(tenant_id, inbox_id)` where `inbox_id` is not null; FK `(tenant_id, inbox_id)` → `inbox`.
+- `CHECK ((source = 'device') = (inbox_id IS NOT NULL))`.
+- Posted documents are never edited; corrections are new documents (TXN-3).
+
+## 8. `stock_movements`
+
+Insert-only. The source of truth for stock (STK-1).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3, STK-8 |
+| `id` | bigint | no | STK-1 |
+| `product_id` | bigint | no | STK-1 |
+| `batch_id` | bigint | yes | STK-2 (null when the batch is unconfirmed) |
+| `stock_state` | text, `CHECK IN ('saleable','quarantine','with_supplier','written_off')` | no | STK-4 |
+| `quantity_base_units` | bigint, `CHECK (<> 0)` | no | STK-1 (signed: positive in, negative out) |
+| `document_id` | bigint | no | TXN-5 (Q-025) |
+| `source_line_id` | uuid | yes | TXN-5, TXN-3 |
+| `occurred_at` | timestamptz | no | ACC-5 |
+| `business_date` | date | no | ACC-5 |
+| `posted_at` | timestamptz | no | ACC-5 |
+
+- Primary key `(tenant_id, id)`.
+- FKs `(tenant_id, document_id)` → `documents`, `product_id` → `products`, `(tenant_id, batch_id)` → `batches`.
+- Written in the same transaction as its document (TXN-5).
+
+## 9. `stock_balances`
+
+A projection of `stock_movements`, updated in the same transaction as each movement and recomputed nightly with an alert on any difference (STK-1). Batch is recorded only on movements (Q-013).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3, STK-8 |
+| `product_id` | bigint | no | STK-1 |
+| `stock_state` | text, same `CHECK` as movements | no | STK-4 |
+| `quantity_base_units` | bigint | no | STK-1, STK-5 (may be negative) |
+
+Primary key `(tenant_id, branch_id, product_id, stock_state)`. Rows are locked in sorted product order when posting (STK-9).
+
+## 10. `document_flags`
+
+Insert-only (TXN-1, Q-018).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | TXN-1 |
+| `document_id` | bigint | no | TXN-1 (Q-025) |
+| `line_id` | uuid | yes | TXN-3 (null for document-level flags) |
+| `code` | text, `CHECK IN` flag codes in flags.md | no | rule of the code (flags.md) |
+| `details` | jsonb | yes | TXN-1 |
+
+Primary key `(tenant_id, id)`; FK `(tenant_id, document_id)` → `documents`.
+
+## 11. `posting_facts`
+
+Insert-only. Every amount derived at posting (STK-3, Q-006, Q-018).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3, ACC-1 |
+| `id` | bigint | no | STK-3 |
+| `document_id` | bigint | no | STK-3 (Q-025) |
+| `line_id` | uuid | yes | STK-3, TXN-3 (null for `CASH_ROUNDING`) |
+| `product_id` | bigint | yes | STK-3 (null for `CASH_ROUNDING`) |
+| `category` | text, `CHECK IN` posting-fact categories in flags.md | no | STK-3 |
+| `amount_paisa` | bigint | no | STK-3 |
+
+Primary key `(tenant_id, id)`; FK `(tenant_id, document_id)` → `documents`.
+
+## 12. Not in this contract
+
+- Average cost and counted/uncounted state: slice 5 (STK-3, STK-7).
+- Users, sessions and device tokens: slice 2 (TEN). `created_by_user_id` references the users table defined there.
+- Branch pack selling prices (`pack_prices` in `/sync/state`), khata balances, prescribers, patients and recall records: their own slices.
