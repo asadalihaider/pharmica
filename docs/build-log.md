@@ -13,18 +13,17 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 3 | Walking skeleton | merged 2026-12-11 (asadalihaider/pharmica#1) | b4addc8 |
 | 4 | Shell skeleton | merged 2026-12-11 (asadalihaider/pharmica#2); manual acceptance pending on Windows | 892d9d4 |
 | 6 | Khata, tenders and cash closing | PR open, branch `slice-6-khata-tenders-closing`; manual acceptance pending on Windows | |
+| 6b | Customer selection | after PR #4 merges, on its own branch (Q-073) | |
 | 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
 
-Order: 4, 6, 7, then 5.
+Order: 4, 6, 6b, 7, then 5.
 
-Current slice: 6 (PR open; slice 7 starts after the merge)
+Current slice: 6 (PR #4 open); then 6b (Q-073), then 7
 
 ## Arbiter answers pending owner review
 
-- Q-070 (slice 6): the row-level security fixture needs a non-zero cash rounding so `posting_facts` has rows; test fixed in "Slice 6 tests (fix 1)".
-
-Open, not blocking: Q-071 (shifts spanning business days), Q-072 (closing with no open shift), Q-073 (customer selection on the sale screen).
+None (Q-070 owner confirmed 2026-12-11).
 
 ## Slices
 
@@ -310,3 +309,10 @@ Shell, Vitest (`pos/src`):
 - Review round 1: no blocking findings. Minor: shifts spanning business days (Q-071); closing with no open shift refused (Q-072); udhaar not reachable from the UI without a customer field (Q-073); the server stores a `reference` on a cash tender if a device sends one, while core-tables.md section 14 describes it as set for non-cash tenders (the shell never sends one).
 - Implementation choices the reviewer found fine: tenders that do not add up post with `TENDER_MISMATCH` (the shell does not refuse them); one khata entry per udhaar tender; udhaar for an unknown customer goes to the suspense customer's khata and is also flagged `CREDIT_LIMIT_EXCEEDED` (limit 0); shell documents take their shift's business date.
 - Manual acceptance pending (Windows 10 or 11): shift panel and tender entry in the installed shell, receipt printing with split tenders, the cash drawer at pay-out and closing.
+
+#### Owner answers after the PR (2026-12-11)
+
+- Q-070: the arbiter's answer is confirmed.
+- Q-071: deferred to slice 7 under SYN-8. A sale is never blocked; an old shift stays closable and a late closing is flagged, not refused; a bill keeps its shift's business date across midnight.
+- Q-072: keep the refusal. A closing needs an open shift; Q-064's auto-open covers sales and pay-outs, not `shift_close`.
+- Q-073: after PR #4 merges, slice 6b "Customer selection" on its own branch and PR: search the synced customers, create a new customer offline, show the credit remaining; through the test writer, implementer and reviewer. Slice 7 starts after it merges.

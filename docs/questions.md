@@ -348,19 +348,19 @@ Status: answered by owner 2026-12-11 (option accepted). Slice 6 posting gets or 
 
 ## Q-070 TEN-1, ACC-4, Q-058: Row-level security fixture and `posting_facts`
 Question: slice 6 creates `posting_facts`. `test_TEN_1_raw_sql_as_app_role_sees_only_current_tenant` needs rows in every tenant table, but its fixture sale has `cash_rounding_paisa` 0, so no `CASH_ROUNDING` fact is written. Is the test or the code wrong?
-Status: answered by arbiter 2026-12-11, pending owner review. The test is wrong (incomplete fixture, as Q-058): flags.md section 3 writes `CASH_ROUNDING` only when the rounding is not zero. Fixed in "Slice 6 tests (fix 1)": the fixture sale has rounding -4, total 96, tenders cash 46 + udhaar 50.
+Status: answered by arbiter 2026-12-11, confirmed by owner 2026-12-11. The test is wrong (incomplete fixture, as Q-058): flags.md section 3 writes `CASH_ROUNDING` only when the rounding is not zero. Fixed in "Slice 6 tests (fix 1)": the fixture sale has rounding -4, total 96, tenders cash 46 + udhaar 50.
 
 ## Q-071 SYN-6, SYN-8, ACC-5, Q-064: Can a device shift span business days?
 Question: since slice 6, documents take their shift's business date (envelope.md), and a shift opened automatically with a float of 0 stays open until someone closes it. A counter that never closes keeps stamping later bills with the opening day's business date. Should a shift close or split at a day boundary, and does SYN-8 (slice 7) settle this?
 Options seen: leave it to SYN-8 in slice 7 (business date and clock rules); or the device refuses new documents in a shift whose business date is not today until it is closed.
-Status: open (reviewer minor finding, slice 6 round 1); not blocking slice 6.
+Status: answered by owner 2026-12-11. Deferred to slice 7 under SYN-8, with two constraints: a sale is never blocked, and an old shift stays closable, its late closing flagged rather than refused. A bill keeps its shift's business date across midnight.
 
 ## Q-072 SYN-6, Q-064: Closing with no open shift
 Question: Q-064 says "a document made with no open shift opens one with a float of 0". Read literally that covers `shift_close` too. The shell refuses to close when no shift is open.
 Options seen: keep the refusal (an empty closing has nothing to report); or allow an empty closing of an automatically opened shift.
-Status: open, implementer's reading in slice 6 (refuse); pending owner review.
+Status: answered by owner 2026-12-11. Keep the refusal: a closing needs an open shift. Q-064's auto-open covers sales and pay-outs, not `shift_close`.
 
 ## Q-073 SYN-1, ACC-1: Customer selection on the sale screen
 Question: slice 6 built udhaar in the shell API (existing customer or a new one created offline, checked against the cached credit limit), but the approved plan gave the sale screen only tender entry, so udhaar cannot be used from the UI. Which slice adds customer search and creation on the sale screen?
-Status: open (reviewer minor finding, slice 6 round 1).
+Status: answered by owner 2026-12-11. After PR #4 merges, a follow-up PR "Slice 6b: customer selection" on its own branch: search the synced customers, create a new customer offline, and show the credit remaining. It goes through the test writer, the implementer and the reviewer. Slice 7 starts after it merges.
 
