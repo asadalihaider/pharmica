@@ -148,6 +148,10 @@ Added by fix 4 (review round 2, ENG-1 checker counts Rust tests under `pos/`):
 - `test_ENG_1_checker_ignores_rust_tests_in_block_comments`
 - `test_ENG_1_checker_ignores_ignored_rust_tests`
 
+Added by fix 5 (Q-061):
+
+- `test_STK_2_batch_mrp_prorated_from_largest_pack`
+
 Manual acceptance pending (Windows 10 or 11): silent receipt printing on an 80 mm ESC/POS printer, cash drawer kick, install of the shell, database key in Windows Credential Manager.
 
 #### Progress

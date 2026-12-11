@@ -185,3 +185,82 @@ fn test_STK_2_falls_back_to_reference_mrp() {
     assert_eq!(body["total_paisa"], json!(390));
     assert_eq!(sale.total_paisa, 390);
 }
+
+#[test]
+fn test_STK_2_batch_mrp_prorated_from_largest_pack() {
+    // Q-061: a batch's printed MRP is for the product's largest current pack. Product 11 has a
+    // strip of 10 (pack 21) and a box of 100 (pack 23). The lowest printed MRP among its batches
+    // not presumed gone is Rs 123.45 (a cheaper batch is presumed gone).
+    const BOX_PACK_ID: i64 = 23;
+    let mut state = changes(
+        1300,
+        vec![
+            batch(81, PRODUCT_ID, 12500, false),
+            batch(82, PRODUCT_ID, 11000, true),
+            batch(83, PRODUCT_ID, 12345, false),
+        ],
+    );
+    state["packs"].as_array_mut().unwrap().push(json!({
+        "id": BOX_PACK_ID, "product_id": PRODUCT_ID, "gtin": "08901234567892",
+        "pack_units": 100, "conversion_version": 1, "reference_mrp_paisa": 13000
+    }));
+    let mut rig = rig_with(state);
+
+    let sale = rig
+        .pos()
+        .complete_sale(&SaleInput {
+            cashier_user_id: CASHIER_USER_ID,
+            lines: vec![
+                SaleLineInput {
+                    pack_id: PACK_ID,
+                    quantity_base_units: 3,
+                },
+                SaleLineInput {
+                    pack_id: BOX_PACK_ID,
+                    quantity_base_units: 30,
+                },
+            ],
+        })
+        .expect("complete the sale");
+
+    let body = saved_body(&mut rig);
+    let lines = body["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 2);
+
+    let strip = lines
+        .iter()
+        .find(|l| l["item"]["pack_id"] == json!(PACK_ID))
+        .expect("strip line");
+    assert_eq!(strip["batch_source"], json!("unconfirmed"));
+    assert_eq!(strip["pack_units"], json!(10));
+    assert_eq!(
+        strip["pack_mrp_paisa"],
+        json!(1234),
+        "intdiv(12345 x 10, 100), rounded down: the batch MRP prorated from the largest pack"
+    );
+    assert_eq!(
+        strip["pack_price_paisa"],
+        json!(1234),
+        "no branch price: sold at MRP"
+    );
+    // Q-059: intdiv(3 x 1234, 10) = 370 (exactly 370.2).
+    assert_eq!(strip["line_amount_paisa"], json!(370));
+
+    let boxed = lines
+        .iter()
+        .find(|l| l["item"]["pack_id"] == json!(BOX_PACK_ID))
+        .expect("box line");
+    assert_eq!(boxed["batch_source"], json!("unconfirmed"));
+    assert_eq!(boxed["pack_units"], json!(100));
+    assert_eq!(
+        boxed["pack_mrp_paisa"],
+        json!(12345),
+        "the largest pack carries the batch's printed MRP unchanged"
+    );
+    assert_eq!(boxed["pack_price_paisa"], json!(12345));
+    // Q-059: intdiv(30 x 12345, 100) = 3703 (exactly 3703.5).
+    assert_eq!(boxed["line_amount_paisa"], json!(3703));
+
+    assert_eq!(body["total_paisa"], json!(4073));
+    assert_eq!(sale.total_paisa, 4073);
+}
