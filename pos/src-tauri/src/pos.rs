@@ -139,6 +139,19 @@ pub enum CustomerInput {
     },
 }
 
+/// A customer as the sale screen shows it (SYN-1, Q-073): the reference to put in a sale, the
+/// cached limit and balance from `/sync/state` (0 and 0 for a customer created on this device
+/// and not yet linked), and the credit remaining that udhaar is checked against.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CustomerSummary {
+    pub customer: CustomerInput,
+    pub name: String,
+    pub phone: Option<String>,
+    pub limit_paisa: i64,
+    pub balance_paisa: i64,
+    pub credit_remaining_paisa: i64,
+}
+
 /// Cash paid out of the till (payout.schema.json, Q-063).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PayoutInput {
@@ -411,14 +424,15 @@ impl Pos {
             .ok_or_else(|| Error::Invalid("bill total out of range".into()))?;
 
         let tenders = tenders_for(&sale.tenders, total_paisa)?;
-        let customer = sale.customer.as_ref().map(customer_json).transpose()?;
+        let sale_customer = sale.customer.as_ref().map(|c| self.linked(c)).transpose()?;
+        let customer = sale_customer.as_ref().map(customer_json).transpose()?;
         let udhaar: i64 = tenders
             .iter()
             .filter(|t| t.method == "udhaar")
             .map(|t| t.amount_paisa)
             .sum();
         let udhaar_customer = if udhaar > 0 {
-            match &sale.customer {
+            match &sale_customer {
                 None => return Err(Error::Invalid("udhaar needs a customer".into())),
                 Some(CustomerInput::New { .. }) => {
                     return Err(Error::Invalid(
@@ -698,6 +712,108 @@ impl Pos {
         Ok(closing)
     }
 
+    /// Customers whose name or phone contains `query`, ignoring case: the synced customers
+    /// and this device's customers not yet linked to a server ID (SYN-1, Q-073, Q-075). A
+    /// linked customer appears once, as the existing customer. Never calls the transport.
+    pub fn search_customers(&self, query: &str) -> Result<Vec<CustomerSummary>, Error> {
+        let needle = query.trim().to_lowercase();
+        let matches = |name: &str, phone: Option<&str>| {
+            name.to_lowercase().contains(&needle)
+                || phone.is_some_and(|p| p.to_lowercase().contains(&needle))
+        };
+        let identity = self.identity()?;
+        let mut found = Vec::new();
+
+        let synced: Vec<(i64, String, Option<String>, i64, i64)> = {
+            let mut stmt = self.db.conn.prepare(
+                "SELECT customer_id, name, phone, limit_paisa, balance_paisa FROM credit_limits ORDER BY customer_id",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?;
+            rows.collect::<Result<_, _>>()?
+        };
+        for (customer_id, name, phone, limit, balance) in synced {
+            if !matches(&name, phone.as_deref()) {
+                continue;
+            }
+            let unposted = match &identity {
+                Some(identity) => self.own_unposted_udhaar(identity, customer_id)?,
+                None => 0,
+            };
+            found.push(CustomerSummary {
+                customer: CustomerInput::Existing { customer_id },
+                name,
+                phone,
+                limit_paisa: limit,
+                balance_paisa: balance,
+                credit_remaining_paisa: credit_remaining(limit, balance, unposted),
+            });
+        }
+
+        let local: Vec<(String, String, String)> = {
+            let mut stmt = self.db.conn.prepare(
+                "SELECT client_uuid, name, phone FROM local_customers WHERE customer_id IS NULL ORDER BY client_uuid",
+            )?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        for (client_uuid, name, phone) in local {
+            if matches(&name, Some(&phone)) {
+                found.push(new_customer_summary(client_uuid, name, phone));
+            }
+        }
+        Ok(found)
+    }
+
+    /// Creates a customer on this device with a new client_uuid and a credit limit of 0. It
+    /// travels inline with the sales it is put in until a `/sync/state` item links it to its
+    /// server ID (SYN-1, ACC-1, Q-008, Q-075). Never calls the transport.
+    pub fn create_customer(&mut self, name: &str, phone: &str) -> Result<CustomerSummary, Error> {
+        let name = name.trim();
+        let phone = phone.trim();
+        if name.is_empty() || phone.is_empty() {
+            return Err(Error::Invalid(
+                "a new customer needs a name and a phone".into(),
+            ));
+        }
+        let client_uuid = uuid::Uuid::now_v7().hyphenated().to_string();
+        let tx = self
+            .db
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT INTO local_customers (client_uuid, name, phone) VALUES (?1, ?2, ?3)",
+            params![client_uuid, name, phone],
+        )?;
+        tx.commit()?;
+        Ok(new_customer_summary(
+            client_uuid,
+            name.to_string(),
+            phone.to_string(),
+        ))
+    }
+
+    /// A customer created on this device and since linked to a server ID is the existing
+    /// customer from then on (Q-075); any other reference is unchanged.
+    fn linked(&self, customer: &CustomerInput) -> Result<CustomerInput, Error> {
+        if let CustomerInput::New { client_uuid, .. } = customer {
+            let linked: Option<i64> = self
+                .db
+                .conn
+                .query_row(
+                    "SELECT customer_id FROM local_customers WHERE client_uuid = ?1 AND customer_id IS NOT NULL",
+                    params![client_uuid],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(customer_id) = linked {
+                return Ok(CustomerInput::Existing { customer_id });
+            }
+        }
+        Ok(customer.clone())
+    }
+
     fn signing_key(&self) -> Result<SigningKey, Error> {
         let seed = self
             .keys
@@ -734,7 +850,19 @@ impl Pos {
                 "no credit limit is known for customer {customer_id}"
             )));
         };
-        let unposted: i64 = self.db.conn.query_row(
+        let unposted = self.own_unposted_udhaar(identity, customer_id)?;
+        if i128::from(udhaar) > credit_remaining_wide(limit, balance, unposted) {
+            return Err(Error::Invalid(format!(
+                "udhaar beyond the credit limit of customer {customer_id}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// The device's own udhaar for the customer in documents above the posted-through mark,
+    /// not yet in the cached balance (SYN-1, Q-066).
+    fn own_unposted_udhaar(&self, identity: &Identity, customer_id: i64) -> Result<i64, Error> {
+        Ok(self.db.conn.query_row(
             "SELECT coalesce(sum(u.amount_paisa), 0)
              FROM document_udhaar u
              JOIN documents d ON d.doc_id = u.doc_id
@@ -742,14 +870,7 @@ impl Pos {
              WHERE u.customer_id = ?1 AND d.device_sequence > coalesce(t.device_sequence, 0)",
             params![customer_id, identity.device_id],
             |r| r.get(0),
-        )?;
-        let after = i128::from(balance) + i128::from(unposted) + i128::from(udhaar);
-        if after > i128::from(limit) {
-            return Err(Error::Invalid(format!(
-                "udhaar beyond the credit limit of customer {customer_id}"
-            )));
-        }
-        Ok(())
+        )?)
     }
 
     /// Builds, signs and saves one document in a single committed, fully synced transaction
@@ -1094,10 +1215,28 @@ impl Pos {
             )?;
         }
         for c in list(changes, "credit_limits") {
+            let customer_id = int(c, "customer_id")?;
+            let phone = nullable_string(c, "phone")?;
+            let client_uuid = nullable_string(c, "client_uuid")?;
             tx.execute(
-                "INSERT OR REPLACE INTO credit_limits (customer_id, limit_paisa, balance_paisa) VALUES (?1, ?2, ?3)",
-                params![int(c, "customer_id")?, int(c, "limit_paisa")?, int(c, "balance_paisa")?],
+                "INSERT OR REPLACE INTO credit_limits (customer_id, name, phone, client_uuid, limit_paisa, balance_paisa)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    customer_id,
+                    string(c, "name")?,
+                    phone,
+                    client_uuid,
+                    int(c, "limit_paisa")?,
+                    int(c, "balance_paisa")?
+                ],
             )?;
+            // A customer created on this device is linked to its server ID (Q-075).
+            if let Some(client_uuid) = client_uuid {
+                tx.execute(
+                    "UPDATE local_customers SET customer_id = ?1 WHERE client_uuid = ?2",
+                    params![customer_id, client_uuid.to_lowercase()],
+                )?;
+            }
         }
         for d in list(changes, "deletions") {
             let sql = match d.get("entity").and_then(Value::as_str) {
@@ -1370,6 +1509,33 @@ fn customer_json(customer: &CustomerInput) -> Result<Value, Error> {
     }
 }
 
+/// Cached limit - cached balance - the device's own unposted udhaar, in i128 so it cannot
+/// overflow; udhaar beyond it is refused (SYN-1).
+fn credit_remaining_wide(limit: i64, balance: i64, unposted: i64) -> i128 {
+    i128::from(limit) - i128::from(balance) - i128::from(unposted)
+}
+
+/// The credit remaining as shown, the same figure as the udhaar check, kept within i64.
+fn credit_remaining(limit: i64, balance: i64, unposted: i64) -> i64 {
+    let wide = credit_remaining_wide(limit, balance, unposted);
+    i64::try_from(wide).unwrap_or(if wide < 0 { i64::MIN } else { i64::MAX })
+}
+
+fn new_customer_summary(client_uuid: String, name: String, phone: String) -> CustomerSummary {
+    CustomerSummary {
+        customer: CustomerInput::New {
+            client_uuid,
+            name: name.clone(),
+            phone: phone.clone(),
+        },
+        name,
+        phone: Some(phone),
+        limit_paisa: 0,
+        balance_paisa: 0,
+        credit_remaining_paisa: 0,
+    }
+}
+
 fn set_meta_in(tx: &rusqlite::Transaction<'_>, key: &str, value: &str) -> Result<(), Error> {
     tx.execute(
         "INSERT INTO meta (key, value) VALUES (?1, ?2)
@@ -1400,6 +1566,15 @@ fn string(value: &Value, key: &str) -> Result<String, Error> {
         .and_then(Value::as_str)
         .map(str::to_string)
         .ok_or_else(|| Error::Protocol(format!("{key} is not a string")))
+}
+
+/// A key that must be present, holding a string or null.
+fn nullable_string<'a>(value: &'a Value, key: &str) -> Result<Option<&'a str>, Error> {
+    match value.get(key) {
+        Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s)),
+        _ => Err(Error::Protocol(format!("{key} is not a string or null"))),
+    }
 }
 
 fn boolean(value: &Value, key: &str) -> bool {
