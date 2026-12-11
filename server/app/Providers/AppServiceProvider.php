@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Modules\Devices\Console\CreateEnrolmentCode;
 use App\Modules\Engineering\ChecksummedMigrationRepository;
 use App\Modules\Engineering\ChecksummedMigrator;
 use App\Modules\Engineering\Console\CheckRules;
@@ -47,7 +48,7 @@ class AppServiceProvider extends ServiceProvider
         Livewire::setUpdateRoute(fn ($handle, $path) => Route::post($path, $handle)->middleware(['web', 'tenant.web']));
 
         if ($this->app->runningInConsole()) {
-            $this->commands([CheckRules::class, MigrationChecksumsCommand::class, SweepInbox::class, RecomputeBalances::class]);
+            $this->commands([CheckRules::class, MigrationChecksumsCommand::class, SweepInbox::class, RecomputeBalances::class, CreateEnrolmentCode::class]);
         }
     }
 }
