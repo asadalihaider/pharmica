@@ -1,15 +1,31 @@
-name: CI
+name: Server
 
 # Pull requests run the checks; pushes run them only on main (after a merge),
 # so a push to a PR branch does not run everything twice.
+# Runs only when something it checks changes: the server, the rules and contracts it reads,
+# and the POS sources the ENG-1 rule check counts tests in.
 on:
   push:
     branches: [main]
+    paths:
+      - 'server/**'
+      - 'docs/rules/**'
+      - 'docs/contracts/**'
+      - 'pos/src/**'
+      - 'pos/src-tauri/src/**'
+      - '.github/workflows/server.yml'
   pull_request:
+    paths:
+      - 'server/**'
+      - 'docs/rules/**'
+      - 'docs/contracts/**'
+      - 'pos/src/**'
+      - 'pos/src-tauri/src/**'
+      - '.github/workflows/server.yml'
 
 # A newer push to the same PR cancels its older, still-running checks.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: server-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -65,42 +81,3 @@ jobs:
       - name: Tests
         run: composer test
 
-  pos:
-    runs-on: ubuntu-latest
-
-    defaults:
-      run:
-        working-directory: pos
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: pos/.nvmrc
-          cache: npm
-          cache-dependency-path: pos/package-lock.json
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: pos/src-tauri
-
-      # System libraries Tauri 2 links against on Linux (WebKitGTK and friends).
-      - name: Install Tauri system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev build-essential pkg-config
-
-      - name: Install front-end dependencies
-        run: npm ci
-
-      - name: Lint
-        run: npx tsc --noEmit && (cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings)
-
-      # Vitest for the sale screen, then the shell's Rust tests (SYN-2, SYN-3, SYN-5).
-      - name: Tests
-        run: npm test && (cd src-tauri && cargo test)
