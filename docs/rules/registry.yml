@@ -51,7 +51,7 @@ PRM-5: not_yet
 PRM-6: not_yet
 
 SAF-1: not_yet
-SAF-2: required
+SAF-2: required # line rounding only so far (Q-059); MRP blocking and flags in their own slice
 SAF-3: not_yet
 SAF-4: not_yet
 SAF-5: not_yet

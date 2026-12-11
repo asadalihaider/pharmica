@@ -11,14 +11,14 @@ Branch: `build/r1`
 | 1 | Contracts | done (before orchestrated mode) | cd029bc |
 | 2 | Foundation | done (before orchestrated mode) | 641df5a |
 | 3 | Walking skeleton | done (before orchestrated mode) | 6e1d5bd, 9176130 |
-| 4 | Shell skeleton | in progress: review loop (owner answered Q-061) | |
+| 4 | Shell skeleton | done 2026-12-11; manual acceptance pending on Windows | see below |
 | 6 | Khata, tenders and cash closing | not started | |
 | 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
 
 Order: 4, 6, 7, then 5.
 
-Current slice: 4
+Current slice: 6
 
 ## Arbiter answers pending owner review
 
@@ -182,3 +182,8 @@ Manual acceptance pending (Windows 10 or 11): silent receipt printing on an 80 m
   Minor: SAF-2 marked `required` with only the shell's line rounding built (no "partial" note); controlled products sell with no batch and rx `none`; `captured_offline` reading; `rule_versions_one_in_force` forbids storing a future-dated version.
 - Stopped 2026-12-11 on Q-061. After the answer: implementer fixes the checker (block comments, `#[ignore]`) and the pack MRP, then review round 3.
 - Owner answered Q-061 on 2026-12-11: option 1, batch MRP is for the largest current pack, prorated down to smaller packs (sale.schema.json amended). Next: "Slice 4 tests (fix 5)" with `test_STK_2_batch_mrp_prorated_from_largest_pack`, then the implementer (proration, server schema copy, ENG-1 checker block comments and `#[ignore]`), then review round 3.
+- Tests fix 5: df78ac0 (Q-061 proration). Implementer fixed round 2: batch MRP prorated from the largest pack in i128; server schema copy; ENG-1 checker ignores Rust block comments and `#[ignore]` tests; SAF-2 registry note "line rounding only so far".
+- Review round 3 (2026-12-11): no blocking. Minor: "largest current pack" read as all synced pack rows (Q-062, open, not blocking); the Rust checker skips but does not blank string literals, and misses a one-line `#[test] fn` (safe side); round-2 minors unchanged (controlled products sell without a batch; rx `none`; `captured_offline` reading; `rule_versions_one_in_force`).
+- Result: server 113/113, Rust 22/22, Vitest 3/3; pint, rules:check (15 required rules), migration checksums, tsc, cargo fmt, clippy clean.
+- STK-2 partial, pricing only; batch tracking comes in its own slice. SAF-2 partial, line rounding only.
+- Manual acceptance pending (Windows 10 or 11): silent receipt printing on an 80 mm ESC/POS printer (WindowsPrinter, never compiled for Windows here), cash drawer kick, install of the shell, database key and device key in Windows Credential Manager.
