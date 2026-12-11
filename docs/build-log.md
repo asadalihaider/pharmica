@@ -11,7 +11,7 @@ Branch: `build/r1`
 | 1 | Contracts | done (before orchestrated mode) | cd029bc |
 | 2 | Foundation | done (before orchestrated mode) | 641df5a |
 | 3 | Walking skeleton | done (before orchestrated mode) | 6e1d5bd, 9176130 |
-| 4 | Shell skeleton | review round 1 blocking; stopped on arbiter ESCALATE Q-059, Q-060 | |
+| 4 | Shell skeleton | in progress: review loop (owner answered Q-059, Q-060) | |
 | 6 | Khata, tenders and cash closing | not started | |
 | 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
@@ -135,6 +135,12 @@ Shell, front end (Vitest):
 - `test_SYN_2_sale_screen_shows_receipt_only_after_save_confirmed`
 - `test_SYN_2_sale_screen_totals_are_integer_paisa`
 
+Added by fix 3 (Q-059, Q-060):
+
+- `test_SAF_2_line_amount_rounds_down`
+- `test_STK_2_unconfirmed_batch_priced_at_lowest_mrp_on_hand`
+- `test_STK_2_falls_back_to_reference_mrp`
+
 Manual acceptance pending (Windows 10 or 11): silent receipt printing on an 80 mm ESC/POS printer, cash drawer kick, install of the shell, database key in Windows Credential Manager.
 
 #### Progress
@@ -157,3 +163,4 @@ Manual acceptance pending (Windows 10 or 11): silent receipt printing on an 80 m
   Minor: lines sent with rx `capture_level` `none` (will flag `CAPTURE_INCOMPLETE` once posting checks it); controlled products sellable without a batch; `captured_offline` means "last sync attempt failed"; enrolment code upper-cased before hashing.
 - Implementer notes for the owner: a partial unique index `rule_versions_one_in_force` enforces "one in force" (Q-027); "in force" read as `in_force_from <= current_date`, so a future-dated version taking force by date alone re-sends nothing; Windows printing and keyring untested on Windows; server URL and printer name from `PHARMICA_API_URL` and `PHARMICA_PRINTER`; cashier ID typed by hand until SYN-7; `server_epoch` still the config value (Q-039).
 - Stopped 2026-12-11 on Q-059 and Q-060.
+- Owner answered Q-059 (round down; SAF-2 and sale.schema.json amended) and Q-060 on 2026-12-11. STK-2 partial, pricing only; batch tracking comes in its own slice. Rules in scope now add SAF-2 (line rounding) and STK-2 (pricing only). Next: "Slice 4 tests (fix 3)", then the implementer fixes review round 1, then review round 2.
