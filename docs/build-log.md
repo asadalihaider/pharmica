@@ -2,7 +2,7 @@
 
 State file for the orchestrated build (see "Orchestrated build" in `CLAUDE.md`). Re-read it after any context reset.
 
-Branch: `build/r1`
+Branches: one per slice off `main`, small commits, a PR per slice; the next slice starts only after the PR is merged (CLAUDE.md, owner rule).
 
 ## Status
 
@@ -10,15 +10,15 @@ Branch: `build/r1`
 |---|---|---|---|
 | 1 | Contracts | done (before orchestrated mode) | cd029bc |
 | 2 | Foundation | done (before orchestrated mode) | 641df5a |
-| 3 | Walking skeleton | done (before orchestrated mode) | 6e1d5bd, 9176130 |
-| 4 | Shell skeleton | done 2026-12-11; manual acceptance pending on Windows | see below |
-| 6 | Khata, tenders and cash closing | not started | |
+| 3 | Walking skeleton | PR open, branch `slice-3-walking-skeleton` (22 small commits) | |
+| 4 | Shell skeleton | PR open, branch `slice-4-shell-skeleton` (stacked on slice 3); manual acceptance pending on Windows | |
+| 6 | Khata, tenders and cash closing | not started; waits for the slice 3 and 4 merges; questions Q-063–Q-069 go on its branch | |
 | 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
 
 Order: 4, 6, 7, then 5.
 
-Current slice: 6
+Current slice: 4 (PR open; slice 6 starts after the merge)
 
 ## Arbiter answers pending owner review
 
@@ -187,3 +187,11 @@ Manual acceptance pending (Windows 10 or 11): silent receipt printing on an 80 m
 - Result: server 113/113, Rust 22/22, Vitest 3/3; pint, rules:check (15 required rules), migration checksums, tsc, cargo fmt, clippy clean.
 - STK-2 partial, pricing only; batch tracking comes in its own slice. SAF-2 partial, line rounding only.
 - Manual acceptance pending (Windows 10 or 11): silent receipt printing on an 80 mm ESC/POS printer (WindowsPrinter, never compiled for Windows here), cash drawer kick, install of the shell, database key and device key in Windows Credential Manager.
+
+### Branch and PR correction (2026-12-11)
+
+Slices 3 and 4 had each been committed with their implementation in one large commit (slice 4 on a shared `build/r1` branch), against the owner's rule of one branch, small commits and a PR per slice. Redone on 2026-12-11 without changing any code:
+
+- `slice-3-walking-skeleton` off `origin/main`: 22 small commits; final tree identical to the old slice 3 commits; 78/78 server tests, lint clean.
+- `slice-4-shell-skeleton` off `slice-3-walking-skeleton`: the workflow, questions, plan and test commits replayed as they were, then the implementation split into 22 small commits; final code identical to the old slice 4 commit. CLAUDE.md's workflow now ends each slice at an open PR.
+- The old local `build/r1` branch is kept only as a reference and is not pushed.
