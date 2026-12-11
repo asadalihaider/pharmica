@@ -7,13 +7,17 @@ use App\Modules\Tenancy\TenantContext;
 use App\Modules\Tenancy\TenantTransaction;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\SalesFixtures;
 use Tests\TestCase;
 
 class RowLevelSecurityTest extends TestCase
 {
+    use SalesFixtures;
+
     /** Tables that are deliberately not tenant-owned. Each needs a reason. */
     private const GLOBAL_TABLES = [
         'migrations', // owner-only migration log (ENG-5); the app role has no grant on it
+        'concepts', 'products', 'packs', // global catalog, read-only to the app role (core-tables.md section 3)
     ];
 
     public function test_TEN_1_app_role_is_not_owner_superuser_or_bypassrls(): void
@@ -87,10 +91,18 @@ class RowLevelSecurityTest extends TestCase
 
     public function test_TEN_1_raw_sql_as_app_role_sees_only_current_tenant(): void
     {
+        $product = $this->makeProduct();
         foreach (['acme', 'bravo'] as $slug) {
             $tenant = $this->makeTenant($slug);
             $this->makeUser($tenant);
-            $this->makeDevice($tenant);
+            $device = $this->makeDevice($tenant);
+            $this->makeBatch($tenant, $product['product_id']);
+
+            // A posted, flagged sale and a hash conflict fill the inbox and ledger tables.
+            $sale = $this->sale($device, 1, [$this->saleLine(999_999, 1, 1)]);
+            $this->sendSale($device, $sale)->assertOk();
+            $changed = $this->sale($device, 1, [$this->saleLine(999_999, 1, 2)], ['doc_id' => $sale['doc_id']]);
+            $this->sendSale($device, $changed)->assertJsonPath('results.0.status', 'conflict');
         }
 
         $acmeId = $this->fixture()->selectOne("select id from tenants where slug = 'acme'")->id;

@@ -38,9 +38,10 @@ abstract class TestCase extends BaseTestCase
 
     protected function tearDown(): void
     {
+        // The global catalog keeps the suspense product its migration seeded.
         $tables = $this->fixture()->table('pg_tables')
             ->where('schemaname', 'public')
-            ->where('tablename', '<>', 'migrations')
+            ->whereNotIn('tablename', ['migrations', 'products', 'concepts'])
             ->pluck('tablename')
             ->map(fn (string $t) => '"'.$t.'"')
             ->implode(', ');
@@ -48,6 +49,9 @@ abstract class TestCase extends BaseTestCase
         if ($tables !== '') {
             $this->fixture()->statement("TRUNCATE {$tables} RESTART IDENTITY CASCADE");
         }
+
+        $this->fixture()->delete('delete from products where not is_suspense');
+        $this->fixture()->delete('delete from concepts');
 
         DB::disconnect('pgsql_fixture');
 
@@ -72,6 +76,13 @@ abstract class TestCase extends BaseTestCase
             [$tenantId, $legalEntityId, 'B1'],
         )->id;
 
+        // Every tenant has one suspense customer, created with the tenant (core-tables.md section 3).
+        $db->insert(
+            "insert into customers (tenant_id, legal_entity_id, branch_id, name, credit_limit_paisa, is_suspense)
+             values (?, ?, ?, 'Suspense customer', 0, true)",
+            [$tenantId, $legalEntityId, $branchId],
+        );
+
         return ['tenant_id' => $tenantId, 'legal_entity_id' => $legalEntityId, 'branch_id' => $branchId, 'slug' => $slug];
     }
 
@@ -91,10 +102,14 @@ abstract class TestCase extends BaseTestCase
      * Creates a device with epoch 1 and a device token in the agreed format
      * {tenant_id}.{32 random bytes, base64url} (Q-030).
      *
-     * @return array{device_id: int, token: string}
+     * The epoch's public key is a real Ed25519 key; its secret key is returned for signing.
+     *
+     * @return array{device_id: int, token: string, secret_key: string, install_epoch: int}
      */
     protected function makeDevice(array $tenant, string $code = 'W1', bool $revoked = false): array
     {
+        $keypair = sodium_crypto_sign_keypair();
+
         $db = $this->fixture();
         $deviceId = $db->selectOne(
             'insert into devices (tenant_id, legal_entity_id, branch_id, code, current_install_epoch)
@@ -105,7 +120,7 @@ abstract class TestCase extends BaseTestCase
         $db->insert(
             "insert into device_epochs (tenant_id, legal_entity_id, branch_id, device_id, install_epoch, public_key, registered_at)
              values (?, ?, ?, ?, 1, decode(?, 'hex'), now())",
-            [$tenant['tenant_id'], $tenant['legal_entity_id'], $tenant['branch_id'], $deviceId, bin2hex(random_bytes(32))],
+            [$tenant['tenant_id'], $tenant['legal_entity_id'], $tenant['branch_id'], $deviceId, bin2hex(sodium_crypto_sign_publickey($keypair))],
         );
 
         $token = $tenant['tenant_id'].'.'.rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
@@ -119,7 +134,12 @@ abstract class TestCase extends BaseTestCase
             ],
         );
 
-        return ['device_id' => $deviceId, 'token' => $token];
+        return [
+            'device_id' => $deviceId,
+            'token' => $token,
+            'secret_key' => sodium_crypto_sign_secretkey($keypair),
+            'install_epoch' => 1,
+        ];
     }
 
     protected function tenantUrl(string $slug, string $path = '/'): string

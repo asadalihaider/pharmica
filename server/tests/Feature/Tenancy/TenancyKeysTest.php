@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Tenancy;
 
+use App\Modules\Sync\ServerMeta;
 use App\Modules\Tenancy\Exceptions\MissingTenantContext;
 use App\Modules\Tenancy\Models\DeviceEpoch;
 use App\Modules\Tenancy\Models\User;
@@ -191,8 +192,15 @@ class TenancyKeysTest extends TestCase
         ], $response->json('written'));
     }
 
+    /** The device 401 is a sync-api.yaml Error: server meta, error code and message. Time is frozen, so every 401 is identical. */
+    private function unauthenticated(): array
+    {
+        return ServerMeta::toArray() + ['error' => 'unauthenticated', 'message' => 'Unauthenticated.'];
+    }
+
     public function test_TEN_3_device_token_for_other_tenant_refused(): void
     {
+        $this->freezeTime();
         $acmeDevice = $this->makeDevice($this->acme);
         $bravoDevice = $this->makeDevice($this->bravo);
 
@@ -207,7 +215,7 @@ class TenancyKeysTest extends TestCase
         foreach ($forged as $token) {
             $this->withToken($token)->postJson('/_probe/device-write', $this->hostileIds())
                 ->assertStatus(401)
-                ->assertExactJson(['message' => 'Unauthenticated.']);
+                ->assertExactJson($this->unauthenticated());
         }
 
         $this->assertSame(0, $this->fixture()->table('device_epochs')->where('install_epoch', 7)->count());
@@ -215,6 +223,7 @@ class TenancyKeysTest extends TestCase
 
     public function test_TEN_3_malformed_unknown_and_revoked_tokens_get_the_same_401(): void
     {
+        $this->freezeTime();
         $revoked = $this->makeDevice($this->acme, 'W2', revoked: true);
         $valid = $this->makeDevice($this->acme, 'W3');
 
@@ -232,7 +241,7 @@ class TenancyKeysTest extends TestCase
             $request = $token === null ? $this : $this->withToken($token);
             $request->postJson('/_probe/device-write', $this->hostileIds())
                 ->assertStatus(401)
-                ->assertExactJson(['message' => 'Unauthenticated.']);
+                ->assertExactJson($this->unauthenticated());
             $this->flushHeaders();
         }
 
