@@ -12,13 +12,13 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 2 | Foundation | done (before orchestrated mode) | 641df5a |
 | 3 | Walking skeleton | merged 2026-12-11 (asadalihaider/pharmica#1) | b4addc8 |
 | 4 | Shell skeleton | merged 2026-12-11 (asadalihaider/pharmica#2); manual acceptance pending on Windows | 892d9d4 |
-| 6 | Khata, tenders and cash closing | branch `slice-6-khata-tenders-closing`; stopped at planning: arbiter ESCALATE on Q-063–Q-069 | |
+| 6 | Khata, tenders and cash closing | in progress on branch `slice-6-khata-tenders-closing` | |
 | 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
 
 Order: 4, 6, 7, then 5.
 
-Current slice: 6 (waiting for the owner's answers to Q-063–Q-069)
+Current slice: 6 (in progress)
 
 ## Arbiter answers pending owner review
 
@@ -201,3 +201,101 @@ Slices 3 and 4 had each been committed with their implementation in one large co
 Branch: `slice-6-khata-tenders-closing`, base commit ddde394 (main after the CI hotfix, asadalihaider/pharmica#3). State: stopped before the plan and test list.
 
 Stopped 2026-12-11: arbiter ESCALATE on Q-063 (pay-out document), Q-064 (shift open and closing document), Q-065 (khata, cash and tender sub-ledger tables), Q-066 (`credit_limits` in `/sync/state`), Q-067 (refunds in a slice-6 closing), Q-068 (which slice raises `TENDER_MISMATCH`, `CREDIT_LIMIT_EXCEEDED`, `CASH_ROUNDING`), Q-069 (posting a customer created offline). Each entry in `docs/questions.md` has suggested options.
+
+Resumed 2026-12-11 after the owner accepted the suggested options for Q-063–Q-069 (41581b5: `payout.schema.json`, `shift_close.schema.json`, core-tables.md sections 12–15, envelope.md, sync-api.yaml, flags.md).
+
+#### Plan
+
+Base commit: 41581b5. Rules in scope: ACC-1 (stock, khata, cash and tender sub-ledgers; distributor ledgers are slice 5), ACC-4, SYN-6. Registry: ACC-4 and SYN-6 become required; ACC-1 required with a note that distributor ledgers come in slice 5.
+
+Server (`server/`):
+
+- Migration: `inbox.doc_type` and `documents.doc_type` CHECKs gain `payout` and `shift_close`; `khata_entries`, `khata_balances`, `tender_entries`, `shift_closings` with tenancy columns, forced row-level security, grants (insert-only; `khata_balances` also UPDATE for the projection, like `stock_balances`), FKs and indexes as contracted; `change_xid` with the Q-054 trigger and index on `customers` and `khata_balances`. Checksums manifest updated.
+- Server copies of the schemas: `resources/contracts/payout.v1.schema.json`, `shift_close.v1.schema.json` (byte-identical to docs/contracts).
+- `DocumentDecoder`: validates the body against the schema for its `doc_type` and `schema_version`; anything else is `UNDECODABLE`. Stage 1 accepts the three doc types.
+- `DeviceStreamPoster` dispatches by `doc_type`: `SalePoster`, new `PayoutPoster`, new `ShiftClosePoster`. Each creates its `documents` row in the posting transaction.
+- `SalePoster` (ACC-1, ACC-4, Q-068, Q-069): one positive `tender_entries` row per non-udhaar tender (device, shift, method, reference); udhaar writes a positive `khata_entries` row for the resolved customer (existing, created offline, or suspense) and updates `khata_balances` in the same transaction; `CREDIT_LIMIT_EXCEEDED` when the balance after it exceeds the customer's limit; `TENDER_MISMATCH` when all tenders (udhaar included) do not add up to `total_paisa`; a `CASH_ROUNDING` posting fact when `cash_rounding_paisa` is not zero; a customer created offline is got or created by `(tenant_id, client_uuid)` with `INSERT … ON CONFLICT DO NOTHING` then select.
+- `PayoutPoster`: one negative `cash` entry in `tender_entries`. `ShiftClosePoster`: one `shift_closings` row as sent; no recomputation.
+- New ledger code in `App\Modules\Ledger` (`KhataLedger`, `TenderLedger`), plain PHP services like `StockLedger`.
+- `StateFeed`: `credit_limits` lists every customer of the tenant except the suspense customer (`limit_paisa`, `balance_paisa` from `khata_balances` or 0), re-sent when the customer's or its balance row's `change_xid` is at or above the cursor (Q-066).
+
+Shell (`pos/`):
+
+- Shift (SYN-6, Q-064): at most one open shift kept in the device database with its opening float and opened time; `open_shift(float)`; a document made with no open shift opens one with a float of 0; `close_shift(counted_cash)` computes the closing from the device's own documents in the shift (sale count, tender totals per method, pay-out total, refund total 0, expected cash = float + cash tenders − pay-outs, variance = counted − expected), builds, signs and saves the `shift_close` document like a sale, and closes the shift; the next document opens a new shift. Works offline; the closing is final before its documents sync.
+- Pay-out (ACC-4, Q-063): `record_payout(amount, reason, note)` builds, signs and saves a `payout` document; `approval_id` null.
+- Sale tenders (ACC-4, ACC-1): sale input takes tenders (split, a reference required for card and wallets), an optional customer (existing or new created offline with a client UUID) and `cash_rounding_paisa` as entered; udhaar needs a customer and is refused when the cached balance plus the udhaar amount exceeds the cached credit limit (a new customer's limit is 0); `credit_limits` from `/sync/state` are stored and applied.
+- UI: the sale screen gains tender entry (method, amount, reference) and a shift panel (open with float, record a pay-out, close with counted cash showing expected and variance). No other screens.
+
+Existing tests: `test_SYN_5_empty_lists_for_pack_prices_credit_limits_and_deletions` no longer holds after Q-066; the test writer narrows it to pack prices and deletions. Earlier posting tests whose sales now raise `TENDER_MISMATCH` are adjusted only where the fixture's tenders do not match its total (Q-068).
+
+#### Approved test list
+
+Server, `tests/Feature/Ledger/TenderPostingTest.php`:
+
+- `test_ACC_4_non_udhaar_tenders_write_tender_entries_with_reference`
+- `test_ACC_4_split_tender_writes_one_entry_per_tender`
+- `test_ACC_4_tender_entries_carry_device_and_shift`
+- `test_ACC_4_tender_mismatch_flagged_and_still_posts`
+- `test_ACC_4_matching_tenders_raise_no_tender_mismatch`
+- `test_ACC_4_cash_rounding_writes_posting_fact`
+- `test_ACC_4_zero_cash_rounding_writes_no_fact`
+
+Server, `tests/Feature/Ledger/KhataPostingTest.php`:
+
+- `test_ACC_1_udhaar_tender_writes_khata_entry_and_balance`
+- `test_ACC_1_khata_balance_accumulates_across_sales`
+- `test_ACC_1_khata_balance_matches_sum_of_entries`
+- `test_ACC_1_udhaar_over_credit_limit_flagged_and_still_posts`
+- `test_ACC_1_udhaar_within_credit_limit_not_flagged`
+- `test_ACC_1_udhaar_for_unknown_customer_goes_to_suspense_khata`
+- `test_ACC_1_offline_customer_created_at_posting`
+- `test_ACC_1_offline_customer_reused_without_update`
+- `test_ACC_1_concurrent_postings_create_offline_customer_once`
+- `test_ACC_1_sub_ledgers_roll_back_with_failed_posting`
+- `test_ACC_1_ledger_rows_carry_tenant_legal_entity_and_branch`
+- `test_ACC_1_ledger_tables_insert_only_for_app_role`
+- `test_ACC_1_ledger_tables_isolated_by_tenant`
+
+Server, `tests/Feature/Ledger/PayoutPostingTest.php`:
+
+- `test_ACC_4_payout_accepted_at_stage_1`
+- `test_ACC_4_payout_posts_negative_cash_entry`
+- `test_ACC_4_payout_creates_payout_document_row`
+- `test_ACC_4_payout_failing_schema_goes_to_review`
+
+Server, `tests/Feature/Ledger/ShiftClosePostingTest.php`:
+
+- `test_SYN_6_shift_close_stored_as_sent`
+- `test_SYN_6_shift_close_not_recomputed_by_server`
+- `test_SYN_6_shift_close_with_refund_total_goes_to_review`
+- `test_SYN_6_shift_close_posts_in_device_sequence_after_its_sales`
+
+Server, `tests/Feature/Sync/StateTest.php` (additions and one change):
+
+- `test_SYN_5_credit_limits_list_every_customer_but_suspense`
+- `test_SYN_5_credit_limit_resent_when_khata_balance_changes`
+- `test_SYN_5_credit_limit_resent_when_customer_changes`
+- `test_SYN_5_empty_lists_for_pack_prices_and_deletions` (replaces the slice-4 test that also expected empty `credit_limits`)
+
+Shell, Rust (`pos/src-tauri`):
+
+- `test_SYN_6_open_shift_sets_float`
+- `test_SYN_6_document_without_open_shift_opens_one_with_zero_float`
+- `test_SYN_6_closing_totals_computed_from_own_documents`
+- `test_SYN_6_closing_variance_is_counted_minus_expected`
+- `test_SYN_6_closing_final_before_documents_sync`
+- `test_SYN_6_shift_close_document_signed_and_saved`
+- `test_SYN_6_next_document_after_close_opens_new_shift`
+- `test_ACC_4_payout_document_signed_and_saved_offline`
+- `test_ACC_4_sale_records_split_tenders_with_references`
+- `test_ACC_4_non_cash_tender_without_reference_refused`
+- `test_ACC_4_cash_rounding_recorded_on_bill`
+- `test_ACC_1_udhaar_requires_customer`
+- `test_ACC_1_udhaar_refused_beyond_cached_credit_limit`
+- `test_ACC_1_new_offline_customer_has_zero_limit`
+- `test_SYN_5_credit_limits_applied_from_state_pull`
+
+Shell, Vitest (`pos/src`):
+
+- `ACC_4 sale screen records split tenders`
+- `SYN_6 shift panel closes with counted cash and shows variance`
