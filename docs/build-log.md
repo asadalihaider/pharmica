@@ -11,7 +11,7 @@ Branch: `build/r1`
 | 1 | Contracts | done (before orchestrated mode) | cd029bc |
 | 2 | Foundation | done (before orchestrated mode) | 641df5a |
 | 3 | Walking skeleton | done (before orchestrated mode) | 6e1d5bd, 9176130 |
-| 4 | Shell skeleton | stopped before implementation: arbiter ESCALATE on Q-056 | |
+| 4 | Shell skeleton | in progress (owner answered Q-056, confirmed Q-057, Q-058) | |
 | 6 | Khata, tenders and cash closing | not started | |
 | 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
@@ -22,8 +22,7 @@ Current slice: 4
 
 ## Arbiter answers pending owner review
 
-- Q-057 (2026-12-11): slice-2 RLS test must list `rule_versions` and `concept_classifications` as global tables.
-- Q-058 (2026-12-11): slice-2 RLS test fixtures must create an enrolment code per tenant.
+None (Q-057 and Q-058 owner confirmed 2026-12-11).
 
 ## Slices
 
@@ -79,6 +78,7 @@ Server, `tests/Feature/Devices/RegistrationTest.php`:
 - `test_SYN_3_register_response_carries_branch_code_device_code_and_epoch`
 - `test_SYN_3_tenant_and_branch_come_from_code_not_request`
 - `test_SYN_3_documents_signed_under_earlier_epoch_still_verify_after_reenrolment`
+- `test_SYN_3_lock_function_refuses_other_tenants_branch` (Q-056, fix 2)
 - `test_SYN_7_enrolment_code_is_single_use`
 - `test_SYN_7_expired_or_unknown_code_returns_422`
 - `test_SYN_7_concurrent_claims_of_one_code_register_once`
@@ -147,3 +147,4 @@ Manual acceptance pending (Windows 10 or 11): silent receipt printing on an 80 m
 - Owner answered Q-055 on 2026-12-11 (contract amendment). Plan addition: slice 4 creates `rule_versions` and `concept_classifications` as contracted, with `change_xid`; two tests added through "Slice 4 tests (fix 1)".
 - Tests fix 1 committed: 82860f9 (Q-055 tests).
 - First implementer run was stopped by the owner before any change. Second run stopped before writing code and reported two slice-2 tests that the contracted slice-4 tables break, plus the `FOR UPDATE` grant question. Arbiter: both tests wrong (Q-057, Q-058, pending owner review; to be fixed as "Slice 4 tests (fix 2)"); grant question ESCALATE (Q-056). Stopped 2026-12-11.
+- Owner answered Q-056 (lock function, contract amendment) and confirmed Q-057, Q-058 on 2026-12-11. Next: "Slice 4 tests (fix 2)" for the two slice-2 tests and `test_SYN_3_lock_function_refuses_other_tenants_branch`, then the implementer.

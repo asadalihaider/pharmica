@@ -1,6 +1,6 @@
 # Core tables (contract)
 
-Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051, Q-054 and Q-055. Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
+Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051, Q-054, Q-055 and Q-056. Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
 
 Conventions:
 
@@ -67,7 +67,7 @@ Primary key `(tenant_id, id)`; unique `(tenant_id, code)`.
 
 Primary key `(tenant_id, id)`; unique `(tenant_id, branch_id, code)`; unique `(tenant_id, branch_id, id)`, the target of the `enrolment_codes` device FK (SYN-3, Q-023).
 
-At registration with an unbound code, the server assigns `code` as `W{n}`, where n is one more than the highest n ever issued in that branch, retired devices included, under `SELECT … FOR UPDATE` on the branch row. Codes are never reused (SYN-3, Q-051).
+At registration with an unbound code, the server assigns `code` as `W{n}`, where n is one more than the highest n ever issued in that branch, retired devices included, under `SELECT … FOR UPDATE` on the branch row, taken through `lock_branch_for_device_code` (below). Codes are never reused (SYN-3, Q-051, Q-056).
 
 ### `device_epochs`
 One row per registration (install, reinstall or restore). The public key lives here, because each install generates a new key, and documents signed under an earlier epoch must still verify after a restore re-send (SYN-5). When a bound enrolment code re-enrols a device, the device token of the previous epoch is revoked (Q-023; token storage is defined in slice 2).
@@ -97,6 +97,13 @@ Primary key `(tenant_id, device_id, install_epoch)`. Insert-only.
 - Primary key `(tenant_id, id)`; FK `(tenant_id, branch_id, device_id)` → `devices(tenant_id, branch_id, id)`, so a code bound to a device always enrols into that device's own branch (SYN-3, Q-023).
 - Global unique index on `(code_hash)` across all rows, used or not. This is the single stated exception to TEN-3's `tenant_id`-first rule: the code is the lookup key used before the tenant is known (TEN-3, Q-026). It lets `find_enrolment` rely on matching at most one row.
 - If creating a code hits a unique violation, the server generates a new code and retries, up to 5 times (Q-026).
+
+### Function `lock_branch_for_device_code(p_branch_id bigint)`
+Takes the branch row lock for assigning a new device code, with no `UPDATE` grant on `branches` (SYN-3, Q-051, Q-056).
+
+- `SECURITY DEFINER`, owned by `pharmica_owner`, with a fixed `search_path`; `EXECUTE` granted only to the application role.
+- Runs `SELECT 1 FROM branches WHERE tenant_id = <app.tenant_id, read as in the policies> AND id = p_branch_id FOR UPDATE`, and raises an error if no row matches, so it can never lock another tenant's branch. Returns void.
+- Registration calls it inside its transaction before reading the highest `W{n}`. The unique `(tenant_id, branch_id, code)` index stays as the backstop.
 
 ### Function `find_enrolment(code_hash bytea)`
 The only way registration reads `enrolment_codes` before a tenant context exists (TEN-2, TEN-3, Q-024).
