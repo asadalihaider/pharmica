@@ -10,15 +10,15 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 |---|---|---|---|
 | 1 | Contracts | done (before orchestrated mode) | cd029bc |
 | 2 | Foundation | done (before orchestrated mode) | 641df5a |
-| 3 | Walking skeleton | PR open, branch `slice-3-walking-skeleton` (22 small commits) | |
-| 4 | Shell skeleton | PR open, branch `slice-4-shell-skeleton` (stacked on slice 3); manual acceptance pending on Windows | |
-| 6 | Khata, tenders and cash closing | not started; waits for the slice 3 and 4 merges; questions Q-063–Q-069 go on its branch | |
+| 3 | Walking skeleton | merged 2026-12-11 (asadalihaider/pharmica#1) | b4addc8 |
+| 4 | Shell skeleton | merged 2026-12-11 (asadalihaider/pharmica#2); manual acceptance pending on Windows | 892d9d4 |
+| 6 | Khata, tenders and cash closing | branch `slice-6-khata-tenders-closing`; stopped at planning: arbiter ESCALATE on Q-063–Q-069 | |
 | 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
 
 Order: 4, 6, 7, then 5.
 
-Current slice: 4 (PR open; slice 6 starts after the merge)
+Current slice: 6 (waiting for the owner's answers to Q-063–Q-069)
 
 ## Arbiter answers pending owner review
 
@@ -195,3 +195,9 @@ Slices 3 and 4 had each been committed with their implementation in one large co
 - `slice-3-walking-skeleton` off `origin/main`: 22 small commits; final tree identical to the old slice 3 commits; 78/78 server tests, lint clean.
 - `slice-4-shell-skeleton` off `slice-3-walking-skeleton`: the workflow, questions, plan and test commits replayed as they were, then the implementation split into 22 small commits; final code identical to the old slice 4 commit. CLAUDE.md's workflow now ends each slice at an open PR.
 - The old local `build/r1` branch is kept only as a reference and is not pushed.
+
+### Slice 6: Khata, tenders and cash closing (ACC-1, ACC-4, SYN-6)
+
+Branch: `slice-6-khata-tenders-closing`, base commit ddde394 (main after the CI hotfix, asadalihaider/pharmica#3). State: stopped before the plan and test list.
+
+Stopped 2026-12-11: arbiter ESCALATE on Q-063 (pay-out document), Q-064 (shift open and closing document), Q-065 (khata, cash and tender sub-ledger tables), Q-066 (`credit_limits` in `/sync/state`), Q-067 (refunds in a slice-6 closing), Q-068 (which slice raises `TENDER_MISMATCH`, `CREDIT_LIMIT_EXCEEDED`, `CASH_ROUNDING`), Q-069 (posting a customer created offline). Each entry in `docs/questions.md` has suggested options.
