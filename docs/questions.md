@@ -364,3 +364,13 @@ Status: answered by owner 2026-12-11. Keep the refusal: a closing needs an open 
 Question: slice 6 built udhaar in the shell API (existing customer or a new one created offline, checked against the cached credit limit), but the approved plan gave the sale screen only tender entry, so udhaar cannot be used from the UI. Which slice adds customer search and creation on the sale screen?
 Status: answered by owner 2026-12-11. After PR #4 merges, a follow-up PR "Slice 6b: customer selection" on its own branch: search the synced customers, create a new customer offline, and show the credit remaining. It goes through the test writer, the implementer and the reviewer. Slice 7 starts after it merges.
 
+## Q-074 SYN-1, SYN-5, Q-066, Q-073: Customer names and phones on the device
+Question: slice 6b searches the synced customers, but `/sync/state` sends `credit_limits` items of only `{customer_id, limit_paisa, balance_paisa}`; no state item carries a customer's name or phone.
+Options seen: add `name` and `phone` (nullable) to `CreditLimitItem`, from `customers` (core-tables.md section 3). The list already covers every customer of the tenant except the suspense customer and is re-sent when the customer row changes (Q-066), so a name or phone change reaches the device.
+Status: open. Arbiter ESCALATE 2026-12-11: no contract sends customer names or phones to the device; this changes sync-api.yaml and Q-066.
+
+## Q-075 SYN-1, ACC-1, Q-008, Q-069: Linking a customer created offline to its server ID
+Question: a customer created offline travels inline with a device-made `client_uuid`; posting creates the `customers` row with a server ID. Settled by the contracts: before sync the device keeps sending kind `new` with the same `client_uuid` (Q-069), and the customer's limit is 0 offline (Q-008). Not settled: how the device learns which server ID belongs to its `client_uuid`, so it can switch to kind `existing` and show that customer's server balance.
+Options seen: add `client_uuid` (nullable) to `CreditLimitItem`. When it arrives, the device links its local customer to the server ID and uses kind `existing` from then on; until then it keeps kind `new` with the same `client_uuid` and limit 0.
+Status: open. Arbiter ESCALATE 2026-12-11: needs a new field in sync-api.yaml; may be decided with Q-074.
+

@@ -12,14 +12,14 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 2 | Foundation | done (before orchestrated mode) | 641df5a |
 | 3 | Walking skeleton | merged 2026-12-11 (asadalihaider/pharmica#1) | b4addc8 |
 | 4 | Shell skeleton | merged 2026-12-11 (asadalihaider/pharmica#2); manual acceptance pending on Windows | 892d9d4 |
-| 6 | Khata, tenders and cash closing | PR open, branch `slice-6-khata-tenders-closing`; manual acceptance pending on Windows | |
-| 6b | Customer selection | after PR #4 merges, on its own branch (Q-073) | |
+| 6 | Khata, tenders and cash closing | merged 2026-12-11 (asadalihaider/pharmica#4); manual acceptance pending on Windows | cfe5189 |
+| 6b | Customer selection | branch `slice-6b-customer-selection`; stopped at planning: arbiter ESCALATE on Q-074, Q-075 | |
 | 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
 
 Order: 4, 6, 6b, 7, then 5.
 
-Current slice: 6 (PR #4 open); then 6b (Q-073), then 7
+Current slice: 6b (waiting for the owner's answers to Q-074, Q-075); then 7
 
 ## Arbiter answers pending owner review
 
@@ -316,3 +316,9 @@ Shell, Vitest (`pos/src`):
 - Q-071: deferred to slice 7 under SYN-8. A sale is never blocked; an old shift stays closable and a late closing is flagged, not refused; a bill keeps its shift's business date across midnight.
 - Q-072: keep the refusal. A closing needs an open shift; Q-064's auto-open covers sales and pay-outs, not `shift_close`.
 - Q-073: after PR #4 merges, slice 6b "Customer selection" on its own branch and PR: search the synced customers, create a new customer offline, show the credit remaining; through the test writer, implementer and reviewer. Slice 7 starts after it merges.
+
+### Slice 6b: Customer selection (Q-073)
+
+Branch: `slice-6b-customer-selection`, base commit cfe5189 (main after PR #4). Scope from Q-073: search the synced customers, create a new customer offline, show the credit remaining. State: stopped before the plan and test list.
+
+Stopped 2026-12-11: arbiter ESCALATE on Q-074 (customer names and phones in `/sync/state`) and Q-075 (how the device learns the server ID of a customer it created offline). Both have suggested options in `docs/questions.md`.
