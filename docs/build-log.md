@@ -12,17 +12,19 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 2 | Foundation | done (before orchestrated mode) | 641df5a |
 | 3 | Walking skeleton | merged 2026-12-11 (asadalihaider/pharmica#1) | b4addc8 |
 | 4 | Shell skeleton | merged 2026-12-11 (asadalihaider/pharmica#2); manual acceptance pending on Windows | 892d9d4 |
-| 6 | Khata, tenders and cash closing | in progress on branch `slice-6-khata-tenders-closing` | |
+| 6 | Khata, tenders and cash closing | PR open, branch `slice-6-khata-tenders-closing`; manual acceptance pending on Windows | |
 | 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
 
 Order: 4, 6, 7, then 5.
 
-Current slice: 6 (in progress)
+Current slice: 6 (PR open; slice 7 starts after the merge)
 
 ## Arbiter answers pending owner review
 
-None (Q-057 and Q-058 owner confirmed 2026-12-11).
+- Q-070 (slice 6): the row-level security fixture needs a non-zero cash rounding so `posting_facts` has rows; test fixed in "Slice 6 tests (fix 1)".
+
+Open, not blocking: Q-071 (shifts spanning business days), Q-072 (closing with no open shift), Q-073 (customer selection on the sale screen).
 
 ## Slices
 
@@ -299,3 +301,12 @@ Shell, Vitest (`pos/src`):
 
 - `ACC_4 sale screen records split tenders`
 - `SYN_6 shift panel closes with counted cash and shows variance`
+
+#### Progress and result
+
+- Tests: "Slice 6 tests" (6ade398); fix 1 (1abbc32) after the implementer reported the row-level security fixture and the arbiter confirmed it (Q-070).
+- Implementation in 11 small commits: migration; stage-1 and decoding for the new document types; ledger services; sale posting; pay-out and shift-close posting; state feed credit limits; shell local tables; shell tenders, pay-outs and shifts; Tauri commands; sale screen tender entry; shift panel.
+- Result: server 144/144, Rust 37/37, Vitest 5/5; pint, rules:check (18 required rules), migration checksums, tsc, cargo fmt, clippy clean. Server schema copies byte-identical to docs/contracts.
+- Review round 1: no blocking findings. Minor: shifts spanning business days (Q-071); closing with no open shift refused (Q-072); udhaar not reachable from the UI without a customer field (Q-073); the server stores a `reference` on a cash tender if a device sends one, while core-tables.md section 14 describes it as set for non-cash tenders (the shell never sends one).
+- Implementation choices the reviewer found fine: tenders that do not add up post with `TENDER_MISMATCH` (the shell does not refuse them); one khata entry per udhaar tender; udhaar for an unknown customer goes to the suspense customer's khata and is also flagged `CREDIT_LIMIT_EXCEEDED` (limit 0); shell documents take their shift's business date.
+- Manual acceptance pending (Windows 10 or 11): shift panel and tender entry in the installed shell, receipt printing with split tenders, the cash drawer at pay-out and closing.
