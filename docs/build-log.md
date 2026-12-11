@@ -11,7 +11,7 @@ Branch: `build/r1`
 | 1 | Contracts | done (before orchestrated mode) | cd029bc |
 | 2 | Foundation | done (before orchestrated mode) | 641df5a |
 | 3 | Walking skeleton | done (before orchestrated mode) | 6e1d5bd, 9176130 |
-| 4 | Shell skeleton | in progress: review loop (owner answered Q-059, Q-060) | |
+| 4 | Shell skeleton | review round 2 blocking; stopped on arbiter ESCALATE Q-061 | |
 | 6 | Khata, tenders and cash closing | not started | |
 | 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
@@ -171,3 +171,9 @@ Manual acceptance pending (Windows 10 or 11): silent receipt printing on an 80 m
 - Implementer notes for the owner: a partial unique index `rule_versions_one_in_force` enforces "one in force" (Q-027); "in force" read as `in_force_from <= current_date`, so a future-dated version taking force by date alone re-sends nothing; Windows printing and keyring untested on Windows; server URL and printer name from `PHARMICA_API_URL` and `PHARMICA_PRINTER`; cashier ID typed by hand until SYN-7; `server_epoch` still the config value (Q-039).
 - Stopped 2026-12-11 on Q-059 and Q-060.
 - Owner answered Q-059 (round down; SAF-2 and sale.schema.json amended) and Q-060 on 2026-12-11. STK-2 partial, pricing only; batch tracking comes in its own slice. Rules in scope now add SAF-2 (line rounding) and STK-2 (pricing only). Next: "Slice 4 tests (fix 3)", then the implementer fixes review round 1, then review round 2.
+- Tests fix 3: fe83fa4 (Q-059 rounding, Q-060 pricing). Implementer fixed round 1 (BigInt screen arithmetic, round-down lines, Q-060 pricing, server copy of the amended sale schema) and extended the ENG-1 checker to count Rust `#[test]` functions (STK-2 has only Rust tests). Server 109/109, Rust 21/21, Vitest 3/3, lint clean.
+- Review round 2 (2026-12-11), two blocking:
+  1. Batch MRP used unchanged as every pack's `pack_mrp_paisa` whatever its `pack_units`; no proration is defined. Arbiter ESCALATE, Q-061.
+  2. ENG-1 checker extension not in the plan and untested. Orchestrator added it to the plan (needed for STK-2's Rust-only tests; ENG-1 "CI fails if a rule has no test"). Tests fix 4: 6b4e0c3, four ENG-1 Rust-path tests; the block-comment and `#[ignore]` cases fail against the current checker and go to the implementer.
+  Minor: SAF-2 marked `required` with only the shell's line rounding built (no "partial" note); controlled products sell with no batch and rx `none`; `captured_offline` reading; `rule_versions_one_in_force` forbids storing a future-dated version.
+- Stopped 2026-12-11 on Q-061. After the answer: implementer fixes the checker (block comments, `#[ignore]`) and the pack MRP, then review round 3.
