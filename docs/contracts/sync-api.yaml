@@ -4,7 +4,7 @@ info:
   version: "1"
   description: |
     Device-facing API for the POS shell.
-    Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-041, Q-044, Q-045, Q-049, Q-054, Q-055, Q-063, Q-064 and Q-066. Changes need a questions.md entry.
+    Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-041, Q-044, Q-045, Q-049, Q-054, Q-055, Q-063, Q-064, Q-066, Q-074 and Q-075. Changes need a questions.md entry.
     Every response, including errors, carries `server_epoch` and `server_time`.
     Every schema property carries `x-rule` with the rule IDs it traces to.
     Money is integer paisa; quantity is integer base units.
@@ -554,11 +554,29 @@ components:
 
     CreditLimitItem:
       type: object
-      required: [customer_id, limit_paisa, balance_paisa]
+      required: [customer_id, name, phone, client_uuid, limit_paisa, balance_paisa]
       properties:
         customer_id:
           allOf: [{ $ref: "#/components/schemas/ServerId" }]
           x-rule: [ACC-1]
+        name:
+          type: string
+          description: "`customers.name`, for searching customers on the device (Q-074)."
+          x-rule: [SYN-1, ACC-1]
+        phone:
+          type: [string, "null"]
+          description: "`customers.phone`, null when not recorded (Q-074)."
+          x-rule: [SYN-1, ACC-1]
+        client_uuid:
+          oneOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+          description: |
+            `customers.client_uuid`: set when the customer was created offline on a device, null otherwise (Q-075).
+            A device that created the customer links its local customer to `customer_id` when this arrives, and
+            sends kind `existing` from then on; until then it keeps sending kind `new` with the same `client_uuid`
+            and treats the limit as 0 (Q-008, Q-069).
+          x-rule: [SYN-1, ACC-1]
         limit_paisa:
           type: integer
           minimum: 0
