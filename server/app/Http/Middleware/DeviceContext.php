@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Modules\Sync\ServerMeta;
 use App\Modules\Tenancy\DeviceTokens;
 use App\Modules\Tenancy\TenantContext;
 use App\Modules\Tenancy\TenantTransaction;
@@ -51,6 +52,7 @@ final class DeviceContext
 
     private function unauthenticated(): JsonResponse
     {
-        return new JsonResponse(['message' => 'Unauthenticated.'], 401);
+        // A sync-api.yaml Error: every device response carries the server epoch and time.
+        return new JsonResponse(ServerMeta::toArray() + ['error' => 'unauthenticated', 'message' => 'Unauthenticated.'], 401);
     }
 }
