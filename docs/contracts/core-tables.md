@@ -1,6 +1,6 @@
 # Core tables (contract)
 
-Status: frozen 2026-12-11 (slice 1). Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
+Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051 and Q-054. Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
 
 Conventions:
 
@@ -66,6 +66,8 @@ Primary key `(tenant_id, id)`; unique `(tenant_id, code)`.
 | `current_install_epoch` | integer | no | SYN-3 (1 for a new device; incremented by each re-enrolment, Q-023) |
 
 Primary key `(tenant_id, id)`; unique `(tenant_id, branch_id, code)`; unique `(tenant_id, branch_id, id)`, the target of the `enrolment_codes` device FK (SYN-3, Q-023).
+
+At registration with an unbound code, the server assigns `code` as `W{n}`, where n is one more than the highest n ever issued in that branch, retired devices included, under `SELECT … FOR UPDATE` on the branch row. Codes are never reused (SYN-3, Q-051).
 
 ### `device_epochs`
 One row per registration (install, reinstall or restore). The public key lives here, because each install generates a new key, and documents signed under an earlier epoch must still verify after a restore re-send (SYN-5). When a bound enrolment code re-enrols a device, the device token of the previous epoch is revoked (Q-023; token storage is defined in slice 2).
@@ -218,6 +220,19 @@ Primary key `id`. Classification is not stored on the concept; it lives per rule
 - Primary key `(tenant_id, id)`.
 - Unique `(tenant_id, client_uuid)` where `client_uuid` is not null.
 - Partial unique index on `(tenant_id) WHERE is_suspense`: one suspense customer per tenant. Posting gets or creates it inside the posting transaction (`INSERT … ON CONFLICT DO NOTHING` on this index, then select), with the legal entity and branch of the document being posted (Q-046).
+
+### Change tracking for `/sync/state` (SYN-5, Q-054)
+
+Every table that `/sync/state` serves (`products`, `packs`, `batches`, `stock_balances`) has:
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `change_xid` | xid8 | no | SYN-5 (set by a trigger to `pg_current_xact_id()` on insert and update) |
+
+- An index on `change_xid` (for tenant tables, `(tenant_id, change_xid)`).
+- Not the system `xmin` column and not a sequence.
+- The cursor is `pg_snapshot_xmin(pg_current_snapshot())`, taken in the same read transaction as the pull. A pull returns rows with `change_xid >= cursor`; duplicates are expected.
+- `deletions` stays an empty list until a slice deletes synced rows; `state_deletions` is built then.
 
 ## 4. `inbox` (stage 1)
 

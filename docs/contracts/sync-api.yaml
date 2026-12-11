@@ -4,7 +4,7 @@ info:
   version: "1"
   description: |
     Device-facing API for the POS shell.
-    Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-041, Q-044, Q-045 and Q-049. Changes need a questions.md entry.
+    Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-041, Q-044, Q-045, Q-049 and Q-054. Changes need a questions.md entry.
     Every response, including errors, carries `server_epoch` and `server_time`.
     Every schema property carries `x-rule` with the rule IDs it traces to.
     Money is integer paisa; quantity is integer base units.
@@ -101,7 +101,11 @@ paths:
       description: |
         Without a cursor, returns full state (used at first sync and after a server epoch change).
         The cursor is gap-safe (a transaction-snapshot watermark), so rows committed out of order
-        are never skipped, and includes deletions. The shell re-applies its own documents above
+        are never skipped, and includes deletions. The cursor is `pg_snapshot_xmin(pg_current_snapshot())`
+        taken in the same read transaction; a pull returns rows whose `change_xid` is at or above it,
+        so duplicates are expected (Q-054). `products` and `packs` are the whole global catalog (CAT-3);
+        `stock_snapshot` covers the device's branch only. `deletions` is empty until a slice deletes
+        synced rows (Q-054). The shell re-applies its own documents above
         its posted-through mark so stock and credit headroom are never overstated.
       x-rule: [SYN-5, TXN-1, STK-10]
       parameters:
