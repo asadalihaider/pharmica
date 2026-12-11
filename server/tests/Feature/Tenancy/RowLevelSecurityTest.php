@@ -1,0 +1,214 @@
+<?php
+
+namespace Tests\Feature\Tenancy;
+
+use App\Modules\Tenancy\Models\Device;
+use App\Modules\Tenancy\TenantContext;
+use App\Modules\Tenancy\TenantTransaction;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+class RowLevelSecurityTest extends TestCase
+{
+    /** Tables that are deliberately not tenant-owned. Each needs a reason. */
+    private const GLOBAL_TABLES = [
+        'migrations', // owner-only migration log (ENG-5); the app role has no grant on it
+    ];
+
+    public function test_TEN_1_app_role_is_not_owner_superuser_or_bypassrls(): void
+    {
+        $role = DB::selectOne(
+            'select rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb
+             from pg_roles where rolname = current_user'
+        );
+
+        $this->assertSame('pharmica_app', $role->rolname);
+        $this->assertFalse($role->rolsuper);
+        $this->assertFalse($role->rolbypassrls);
+        $this->assertFalse($role->rolcreaterole);
+        $this->assertFalse($role->rolcreatedb);
+
+        $this->assertFalse(DB::selectOne("select pg_has_role('pharmica_owner', 'MEMBER') as m")->m);
+
+        $owned = $this->fixture()->select(
+            "select c.relname from pg_class c
+             join pg_namespace n on n.oid = c.relnamespace
+             where n.nspname = 'public' and pg_get_userbyid(c.relowner) <> 'pharmica_owner'"
+        );
+        $this->assertSame([], $owned, 'Every relation in public is owned by pharmica_owner (migrations run as owner).');
+
+        $functions = $this->fixture()->select(
+            "select p.proname from pg_proc p
+             join pg_namespace n on n.oid = p.pronamespace
+             where n.nspname = 'public' and pg_get_userbyid(p.proowner) <> 'pharmica_owner'"
+        );
+        $this->assertSame([], $functions);
+
+        $this->assertFalse(DB::selectOne("select has_schema_privilege('public', 'CREATE') as c")->c);
+    }
+
+    public function test_TEN_1_every_tenant_owned_table_has_forced_rls_and_policy(): void
+    {
+        $tables = $this->fixture()->table('pg_tables')->where('schemaname', 'public')->pluck('tablename')->all();
+        $tenantOwned = $this->tenantOwnedTables();
+
+        $this->assertNotEmpty($tenantOwned);
+
+        foreach ($tables as $table) {
+            if (in_array($table, self::GLOBAL_TABLES, true)) {
+                continue;
+            }
+
+            $this->assertTrue(
+                $table === 'tenants' || in_array($table, $tenantOwned, true),
+                "{$table} is neither tenant-owned nor listed as a global table.",
+            );
+
+            $flags = $this->fixture()->selectOne(
+                "select relrowsecurity, relforcerowsecurity from pg_class
+                 where oid = ('public.' || quote_ident(?))::regclass",
+                [$table],
+            );
+            $this->assertTrue($flags->relrowsecurity, "{$table}: row-level security is not enabled.");
+            $this->assertTrue($flags->relforcerowsecurity, "{$table}: row-level security is not forced.");
+
+            $policies = $this->fixture()->table('pg_policies')
+                ->where('schemaname', 'public')->where('tablename', $table)->count();
+            $this->assertGreaterThan(0, $policies, "{$table} has no policy.");
+        }
+
+        $migrationsGrants = DB::selectOne(
+            "select has_table_privilege('migrations', 'SELECT') as s, has_table_privilege('migrations', 'INSERT') as i"
+        );
+        $this->assertFalse($migrationsGrants->s);
+        $this->assertFalse($migrationsGrants->i);
+    }
+
+    public function test_TEN_1_raw_sql_as_app_role_sees_only_current_tenant(): void
+    {
+        foreach (['acme', 'bravo'] as $slug) {
+            $tenant = $this->makeTenant($slug);
+            $this->makeUser($tenant);
+            $this->makeDevice($tenant);
+        }
+
+        $acmeId = $this->fixture()->selectOne("select id from tenants where slug = 'acme'")->id;
+        $tables = $this->tenantOwnedTables();
+
+        app(TenantTransaction::class)->run(new TenantContext(tenantId: $acmeId, role: 'manager'), function () use ($acmeId, $tables) {
+            $this->assertEquals([(object) ['id' => $acmeId]], DB::select('select id from tenants'));
+
+            foreach ($tables as $table) {
+                $all = $this->fixture()->selectOne("select count(*) as n from \"{$table}\"")->n;
+                $this->assertGreaterThan(1, $all, "fixture rows missing in {$table}");
+
+                $visible = DB::select("select distinct tenant_id from \"{$table}\"");
+                $this->assertEquals([(object) ['tenant_id' => $acmeId]], $visible, "{$table} leaks another tenant's rows.");
+            }
+        });
+    }
+
+    public function test_TEN_1_app_role_cannot_disable_rls_or_alter_tables(): void
+    {
+        $statements = [
+            'alter table devices disable row level security',
+            'alter table devices no force row level security',
+            'drop policy tenant_isolation on devices',
+            'alter table devices add column x int',
+            'create table sneaky (id int)',
+        ];
+
+        foreach ($statements as $sql) {
+            try {
+                DB::statement($sql);
+                $this->fail("App role was allowed to run: {$sql}");
+            } catch (QueryException $e) {
+                $this->assertStringContainsString('42501', $e->getMessage(), $sql); // insufficient_privilege
+            }
+        }
+
+        $this->makeTenant('acme');
+
+        try {
+            DB::transaction(function () {
+                DB::statement('set local row_security = off');
+                DB::select('select * from devices');
+            });
+            $this->fail('row_security = off let the app role read a protected table.');
+        } catch (QueryException $e) {
+            $this->assertStringContainsString('row-level security', $e->getMessage());
+        }
+    }
+
+    public function test_TEN_1_eloquent_scope_adds_tenant_predicate(): void
+    {
+        $acme = $this->makeTenant('acme');
+        $bravo = $this->makeTenant('bravo');
+        $this->makeDevice($acme, 'W1');
+        $this->makeDevice($bravo, 'W1');
+
+        // Without context the application wall fails closed on its own.
+        $this->assertStringContainsString('false', Device::query()->toSql());
+
+        app(TenantTransaction::class)->run(new TenantContext(tenantId: $acme['tenant_id'], role: 'manager'), function () use ($acme) {
+            $query = Device::query();
+            $this->assertStringContainsString('"devices"."tenant_id" = ?', $query->toSql());
+            $this->assertSame([$acme['tenant_id']], $query->getBindings());
+            $this->assertSame([$acme['tenant_id']], Device::query()->pluck('tenant_id')->all());
+        });
+    }
+
+    public function test_TEN_2_missing_context_returns_no_rows_and_rejects_writes(): void
+    {
+        $acme = $this->makeTenant('acme');
+        $device = $this->makeDevice($acme);
+
+        foreach ($this->tenantOwnedTables() as $table) {
+            $this->assertSame([], DB::select("select * from \"{$table}\""), "{$table} returned rows without context.");
+        }
+        $this->assertSame([], DB::select('select id from tenants'));
+
+        // An empty setting (what remains after an earlier SET LOCAL ends) also fails closed.
+        DB::transaction(function () {
+            DB::select("select set_config('app.tenant_id', '', true)");
+            $this->assertSame([], DB::select('select id from devices'));
+        });
+
+        try {
+            DB::insert(
+                "insert into device_epochs (tenant_id, legal_entity_id, branch_id, device_id, install_epoch, public_key, registered_at)
+                 values (?, ?, ?, ?, 2, decode(repeat('ab', 32), 'hex'), now())",
+                [$acme['tenant_id'], $acme['legal_entity_id'], $acme['branch_id'], $device['device_id']],
+            );
+            $this->fail('Insert without tenant context was accepted.');
+        } catch (QueryException $e) {
+            $this->assertStringContainsString('row-level security', $e->getMessage());
+        }
+    }
+
+    public function test_TEN_2_policies_read_context_through_subselect(): void
+    {
+        foreach (array_merge(['tenants'], $this->tenantOwnedTables()) as $table) {
+            $policy = $this->fixture()->table('pg_policies')
+                ->where('schemaname', 'public')
+                ->where('tablename', $table)
+                ->where('policyname', 'tenant_isolation')
+                ->first();
+
+            $this->assertNotNull($policy, "{$table} has no tenant_isolation policy.");
+            $this->assertSame('{public}', $policy->roles, "{$table}: tenant_isolation must apply to every role.");
+
+            foreach (['qual', 'with_check'] as $expr) {
+                if ($expr === 'with_check' && $policy->cmd === 'SELECT') {
+                    continue;
+                }
+                $this->assertMatchesRegularExpression(
+                    "/\\(\\s*SELECT\\s+\\(?NULLIF\\(current_setting\\('app\\.tenant_id'::text, true\\), ''::text\\)\\)?::bigint/i",
+                    (string) $policy->{$expr},
+                    "{$table}.{$expr} does not read app.tenant_id through a sub-select.",
+                );
+            }
+        }
+    }
+}

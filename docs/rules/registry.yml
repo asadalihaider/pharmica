@@ -1,0 +1,87 @@
+# Rules registry (ENG-1, Q-031). Every rule ID in docs/rules/*.md, with one status:
+#   required  CI fails unless a test named test_<FAMILY>_<N>_... exists (`php artisan rules:check`)
+#   manual    proven by recorded sign-off, hardware runs or drills, not an automated test
+#   not_yet   its slice is not built yet
+# Each slice flips its in-scope rules to required as part of that slice.
+
+TXN-1: not_yet
+TXN-2: not_yet
+TXN-3: not_yet
+TXN-4: not_yet
+TXN-5: not_yet
+
+SYN-1: not_yet
+SYN-2: not_yet
+SYN-3: not_yet
+SYN-4: not_yet
+SYN-5: not_yet
+SYN-6: not_yet
+SYN-7: not_yet
+SYN-8: not_yet
+SYN-9: not_yet
+
+STK-1: not_yet
+STK-2: not_yet
+STK-3: not_yet
+STK-4: not_yet
+STK-5: not_yet
+STK-6: not_yet
+STK-7: not_yet
+STK-8: not_yet
+STK-9: not_yet
+STK-10: not_yet
+
+RET-1: not_yet
+RET-2: not_yet
+RET-3: not_yet
+RET-4: not_yet
+
+ACC-1: not_yet
+ACC-2: not_yet
+ACC-3: not_yet
+ACC-4: not_yet
+ACC-5: not_yet
+ACC-6: not_yet
+
+PRM-1: not_yet
+PRM-2: not_yet
+PRM-3: not_yet
+PRM-4: not_yet
+PRM-5: not_yet
+PRM-6: not_yet
+
+SAF-1: not_yet
+SAF-2: not_yet
+SAF-3: not_yet
+SAF-4: not_yet
+SAF-5: not_yet
+
+CAT-1: not_yet
+CAT-2: not_yet
+CAT-3: not_yet
+
+RX-1: not_yet
+RX-2: not_yet
+RX-3: not_yet
+RX-4: not_yet
+RX-5: not_yet
+
+AUD-1: not_yet
+
+TEN-1: required
+TEN-2: required
+TEN-3: required
+TEN-4: required
+
+REC-1: not_yet
+REC-2: not_yet
+REC-3: not_yet
+REC-4: not_yet
+REC-5: not_yet
+REC-6: not_yet
+
+ENG-1: required
+ENG-2: manual  # accountant sign-off (G)
+ENG-3: manual  # 200 timed runs on the minimum PC (H)
+ENG-4: manual  # capacity load test (H)
+ENG-5: required

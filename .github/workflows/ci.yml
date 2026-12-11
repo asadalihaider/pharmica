@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:18.7
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    defaults:
+      run:
+        working-directory: server
+
+    env:
+      # Superuser of the throwaway service container: creates the owner and app roles
+      # and the test database (database/bootstrap/setup.sh), and writes test fixtures.
+      PGSUPER_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      DB_FIXTURE_URL: pgsql://postgres:postgres@127.0.0.1:5432/pharmica_test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_pgsql, redis
+          coverage: none
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Lint
+        run: vendor/bin/pint --test
+
+      - name: Every required rule has a test (ENG-1)
+        run: php artisan rules:check --env=testing
+
+      - name: Migration checksums match the manifest (ENG-5)
+        run: php artisan migrations:checksums --check --env=testing
+
+      # Creates the roles and a fresh database, migrates as pharmica_owner, then runs
+      # the tests as pharmica_app with row-level security on (TEN-1).
+      - name: Tests
+        run: composer test

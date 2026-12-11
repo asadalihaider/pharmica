@@ -33,6 +33,7 @@ A slice number and the approved test list from the slice plan (and any dependenc
 ## Checks
 
 1. **Tests per rule ID.** Every in-scope rule ID has at least one test named by that ID (for example `test_STK_3_receipt_into_negative_stock`) that exercises what the rule and `docs/traceability.md` say it should. A test whose name matches but whose body does not test the rule counts as missing.
+1a. **Rules registry.** Every in-scope rule ID is marked `required` in `docs/rules/registry.yml`, and the registry lists every rule ID in `docs/rules/` (Q-031). An in-scope rule marked `manual` or `not_yet`, or missing from the registry, is blocking.
 2. **Approved test list.** Every test in the approved list exists with exactly that name. Flag any that are missing or renamed (a test that looks like a renamed approved test is still a finding).
 3. **Test environment.** Server tests run against real PostgreSQL (not SQLite, not mocks of the database) as the non-owner app role, with row-level security on. Check the test config, base test case and connection setup, not just the test bodies.
 4. **No contradictions.** Nothing in the diff contradicts a decision in `docs/decisions.md`, a rule in `docs/rules/`, a contract in `docs/contracts/`, or an answered entry in `docs/questions.md`. Document hashes are SHA-256 of the exact bytes first sent (TXN-2), with no invented canonical serialisation. Posted documents are never edited.
