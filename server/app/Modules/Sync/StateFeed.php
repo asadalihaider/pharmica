@@ -142,13 +142,14 @@ final class StateFeed
     }
 
     /**
-     * Every customer of the tenant except the suspense customer, with its limit and khata
+     * Every customer of the tenant except the suspense customer, with its name, phone and the
+     * client_uuid it was created offline with (null otherwise; Q-074, Q-075), its limit and khata
      * balance (0 with no entries). A customer is re-sent when its own row or its khata_balances
      * row changed at or above the cursor (SYN-1, ACC-1, Q-066).
      */
     private function creditLimits(?string $cursor): array
     {
-        $sql = 'select c.id, c.credit_limit_paisa, coalesce(b.balance_paisa, 0) as balance_paisa
+        $sql = 'select c.id, c.name, c.phone, c.client_uuid, c.credit_limit_paisa, coalesce(b.balance_paisa, 0) as balance_paisa
                 from customers c
                 left join khata_balances b on b.tenant_id = c.tenant_id and b.customer_id = c.id
                 where not c.is_suspense';
@@ -161,6 +162,9 @@ final class StateFeed
 
         return array_map(fn (object $c) => [
             'customer_id' => (int) $c->id,
+            'name' => $c->name,
+            'phone' => $c->phone,
+            'client_uuid' => $c->client_uuid,
             'limit_paisa' => (int) $c->credit_limit_paisa,
             'balance_paisa' => (int) $c->balance_paisa,
         ], DB::select($sql.' order by c.id', $bindings));
