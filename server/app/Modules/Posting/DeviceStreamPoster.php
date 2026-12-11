@@ -1,0 +1,182 @@
+<?php
+
+namespace App\Modules\Posting;
+
+use App\Modules\Tenancy\TenantContext;
+use App\Modules\Tenancy\TenantTransaction;
+use Illuminate\Database\DatabaseManager;
+use Illuminate\Database\DetectsLostConnections;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
+use PDOException;
+use Throwable;
+
+/**
+ * Stage 2 for one (device, install epoch): posts its pending documents one at a time in
+ * device-sequence order, each in its own tenant transaction (TXN-1, TXN-5, Q-004).
+ *
+ * A gap in the sequence is waited on until the timeout (Q-035), counted from the earliest
+ * document waiting behind it; then the next document posts with SEQUENCE_GAP. A document
+ * that fills a gap late posts when it arrives. A document under review does not stop the
+ * stream; nothing in sale schema_version 1 depends on another document, so nothing is held
+ * (Q-034). A posting that fails is rolled back and the stream stops there so order is kept;
+ * the sweeper retries it. Temporary failures (serialisation, deadlock, lost connection) do not
+ * count. After 5 counted failures the document goes to review as POSTING_FAILED and the
+ * stream moves on; a document later resolved from review posts out of order (Q-042).
+ */
+final class DeviceStreamPoster
+{
+    use DetectsLostConnections;
+
+    /** Counted (not temporary) failures before a document goes to review as POSTING_FAILED (Q-042). */
+    public const MAX_ATTEMPTS = 5;
+
+    public function __construct(
+        private readonly TenantTransaction $transaction,
+        private readonly DatabaseManager $db,
+        private readonly SalePoster $poster,
+    ) {}
+
+    public function run(int $tenantId, int $deviceId, int $installEpoch): void
+    {
+        $context = new TenantContext(tenantId: $tenantId, role: 'device', deviceId: $deviceId, installEpoch: $installEpoch);
+
+        while (true) {
+            $current = null;
+
+            try {
+                $posted = $this->transaction->run($context, function () use ($tenantId, $deviceId, $installEpoch, &$current): bool {
+                    return $this->postNext($tenantId, $deviceId, $installEpoch, $current);
+                });
+            } catch (Throwable $e) {
+                // A temporary failure retries later without counting; order is kept (Q-042).
+                if ($current === null || $this->temporary($e)) {
+                    report($e);
+
+                    return;
+                }
+
+                if (! $this->countFailure($context, $current, $e)) {
+                    return;
+                }
+
+                continue; // sent to review: the device's later documents keep posting
+            }
+
+            if (! $posted) {
+                return;
+            }
+        }
+    }
+
+    /**
+     * Counts a failure that is not temporary. After MAX_ATTEMPTS the document goes to review
+     * as POSTING_FAILED and the error is logged (Q-042).
+     *
+     * @return bool true when the document went to review
+     */
+    private function countFailure(TenantContext $context, int $inboxId, Throwable $e): bool
+    {
+        $attempts = $this->transaction->run($context, function () use ($inboxId): int {
+            $db = $this->db->connection();
+            $row = $db->selectOne(
+                'update document_postings set attempts = attempts + 1 where inbox_id = ? returning attempts',
+                [$inboxId],
+            );
+
+            if ($row->attempts >= self::MAX_ATTEMPTS) {
+                $db->update(
+                    "update document_postings set status = 'review', review_reason = 'POSTING_FAILED' where inbox_id = ?",
+                    [$inboxId],
+                );
+            }
+
+            return $row->attempts;
+        });
+
+        if ($attempts < self::MAX_ATTEMPTS) {
+            report($e);
+
+            return false;
+        }
+
+        Log::error('Posting failed '.self::MAX_ATTEMPTS.' times; document sent to review as POSTING_FAILED (Q-042)', [
+            'tenant_id' => $context->tenantId,
+            'device_id' => $context->deviceId,
+            'install_epoch' => $context->installEpoch,
+            'inbox_id' => $inboxId,
+            'exception' => $e,
+        ]);
+
+        return true;
+    }
+
+    /** Serialisation failures, deadlocks and lost connections retry without counting (Q-042). */
+    private function temporary(Throwable $e): bool
+    {
+        if ($this->causedByLostConnection($e)) {
+            return true;
+        }
+
+        $state = $e instanceof QueryException || $e instanceof PDOException
+            ? (string) ($e->errorInfo[0] ?? $e->getCode())
+            : '';
+
+        return in_array($state, ['40001', '40P01'], true) || str_starts_with($state, '08');
+    }
+
+    /** @return bool false when there is nothing to post now */
+    private function postNext(int $tenantId, int $deviceId, int $installEpoch, ?int &$current): bool
+    {
+        $db = $this->db->connection();
+
+        // One poster per (device, epoch) at a time, so order holds across workers.
+        $db->select('select pg_advisory_xact_lock(hashtextextended(?, 0))', ["post:{$tenantId}:{$deviceId}:{$installEpoch}"]);
+
+        $postedThrough = (int) $db->selectOne(
+            "select coalesce(max(i.device_sequence), 0) as s
+             from inbox i join document_postings p on p.tenant_id = i.tenant_id and p.inbox_id = i.id
+             where i.device_id = ? and i.install_epoch = ? and p.status <> 'pending'",
+            [$deviceId, $installEpoch],
+        )->s;
+
+        $next = $db->selectOne(
+            "select i.id, i.tenant_id, i.legal_entity_id, i.branch_id, i.doc_id, i.doc_type, i.schema_version,
+                    i.install_epoch, i.device_sequence, encode(i.raw_bytes, 'hex') as raw_hex
+             from inbox i join document_postings p on p.tenant_id = i.tenant_id and p.inbox_id = i.id
+             where i.device_id = ? and i.install_epoch = ? and p.status = 'pending'
+             order by i.device_sequence, i.id
+             limit 1",
+            [$deviceId, $installEpoch],
+        );
+
+        if ($next === null) {
+            return false;
+        }
+
+        $gap = null;
+
+        if ($next->device_sequence > $postedThrough + 1) {
+            $waitingSince = $db->selectOne(
+                "select min(i.received_at) as t
+                 from inbox i join document_postings p on p.tenant_id = i.tenant_id and p.inbox_id = i.id
+                 where i.device_id = ? and i.install_epoch = ? and p.status = 'pending'",
+                [$deviceId, $installEpoch],
+            )->t;
+
+            $timeout = (int) config('sync.sequence_gap_timeout_seconds');
+
+            if (Carbon::parse($waitingSince)->addSeconds($timeout)->isFuture()) {
+                return false;
+            }
+
+            $gap = ['missing_from' => $postedThrough + 1, 'missing_to' => $next->device_sequence - 1];
+        }
+
+        $current = $next->id;
+        $this->poster->post($db, $next, $gap);
+
+        return true;
+    }
+}
