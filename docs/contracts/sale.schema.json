@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pharmicapro.invalid/contracts/sale.schema.json",
   "title": "Sale document body, schema_version 1",
-  "description": "The `body` of an envelope with doc_type = sale and schema_version = 1 (envelope.md). Money is integer paisa; quantity is integer base units. The device sends no cost: cost is a COGS posting fact created at posting (Q-006). Status: frozen 2026-12-11 (slice 1); limits added in place 2026-12-11 by Q-043 (no device had shipped); descriptions amended 2026-12-11 by Q-059 and Q-060. Changes need a questions.md entry.",
+  "description": "The `body` of an envelope with doc_type = sale and schema_version = 1 (envelope.md). Money is integer paisa; quantity is integer base units. The device sends no cost: cost is a COGS posting fact created at posting (Q-006). Status: frozen 2026-12-11 (slice 1); limits added in place 2026-12-11 by Q-043 (no device had shipped); descriptions amended 2026-12-11 by Q-059, Q-060 and Q-061. Changes need a questions.md entry.",
   "x-doc-type": "sale",
   "x-schema-version": 1,
   "x-rule": ["TXN-1", "TXN-3", "TXN-4"],
@@ -135,7 +135,7 @@
           "maximum": 1000000
         },
         "pack_mrp_paisa": {
-          "description": "Pack MRP used: the batch's printed MRP when the batch is known (authoritative, CAT-1), otherwise the lowest MRP that may be on hand (the lowest printed MRP among the product's synced batches in the branch that are not presumed gone) or the picked batch's MRP (STK-2); with no known batch, the pack's reference MRP (Q-060). For a provisional item, the MRP entered.",
+          "description": "Pack MRP used: the batch's printed MRP when the batch is known (authoritative, CAT-1), otherwise the lowest MRP that may be on hand (the lowest printed MRP among the product's synced batches in the branch that are not presumed gone) or the picked batch's MRP (STK-2); with no known batch, the pack's reference MRP (Q-060). A batch's printed MRP is for the product's largest current pack (largest pack_units); for a smaller pack it is prorated as intdiv(printed MRP x pack_units, largest pack_units), rounded down (Q-061). For a provisional item, the MRP entered.",
           "x-rule": ["SAF-2", "CAT-1", "STK-2", "CAT-3"],
           "type": "integer",
           "minimum": 0,

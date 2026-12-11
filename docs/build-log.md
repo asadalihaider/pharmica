@@ -11,7 +11,7 @@ Branch: `build/r1`
 | 1 | Contracts | done (before orchestrated mode) | cd029bc |
 | 2 | Foundation | done (before orchestrated mode) | 641df5a |
 | 3 | Walking skeleton | done (before orchestrated mode) | 6e1d5bd, 9176130 |
-| 4 | Shell skeleton | review round 2 blocking; stopped on arbiter ESCALATE Q-061 | |
+| 4 | Shell skeleton | in progress: review loop (owner answered Q-061) | |
 | 6 | Khata, tenders and cash closing | not started | |
 | 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
@@ -177,3 +177,4 @@ Manual acceptance pending (Windows 10 or 11): silent receipt printing on an 80 m
   2. ENG-1 checker extension not in the plan and untested. Orchestrator added it to the plan (needed for STK-2's Rust-only tests; ENG-1 "CI fails if a rule has no test"). Tests fix 4: 6b4e0c3, four ENG-1 Rust-path tests; the block-comment and `#[ignore]` cases fail against the current checker and go to the implementer.
   Minor: SAF-2 marked `required` with only the shell's line rounding built (no "partial" note); controlled products sell with no batch and rx `none`; `captured_offline` reading; `rule_versions_one_in_force` forbids storing a future-dated version.
 - Stopped 2026-12-11 on Q-061. After the answer: implementer fixes the checker (block comments, `#[ignore]`) and the pack MRP, then review round 3.
+- Owner answered Q-061 on 2026-12-11: option 1, batch MRP is for the largest current pack, prorated down to smaller packs (sale.schema.json amended). Next: "Slice 4 tests (fix 5)" with `test_STK_2_batch_mrp_prorated_from_largest_pack`, then the implementer (proration, server schema copy, ENG-1 checker block comments and `#[ignore]`), then review round 3.
