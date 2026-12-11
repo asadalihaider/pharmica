@@ -11,4 +11,8 @@ return [
     // with SEQUENCE_GAP, counted from the earliest document waiting behind the gap (TXN-1, Q-035).
     'sequence_gap_timeout_seconds' => (int) env('SEQUENCE_GAP_TIMEOUT_SECONDS', 600),
 
+    // Server-side pepper mixed into each enrolment code before hashing, so stored hashes
+    // cannot be matched against codes without it (SYN-7, Q-024). Required.
+    'enrolment_code_pepper' => env('ENROLMENT_CODE_PEPPER'),
+
 ];

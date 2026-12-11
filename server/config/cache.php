@@ -17,6 +17,10 @@ return [
 
     'default' => env('CACHE_STORE', 'database'),
 
+    // Store for Laravel's rate limiter: Redis outside tests, the array store in tests
+    // (registration limits, SYN-7, Q-053).
+    'limiter' => env('CACHE_LIMITER', 'redis'),
+
     /*
     |--------------------------------------------------------------------------
     | Cache Stores
