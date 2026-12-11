@@ -19,6 +19,8 @@ final class DocumentDecoder
     /** doc_type => schema_version => schema file under resources/contracts. */
     private const BODY_SCHEMAS = [
         'sale' => [1 => 'sale.v1.schema.json'],
+        'payout' => [1 => 'payout.v1.schema.json'],
+        'shift_close' => [1 => 'shift_close.v1.schema.json'],
     ];
 
     private const ENVELOPE = <<<'JSON'
@@ -28,7 +30,7 @@ final class DocumentDecoder
                          "captured_offline", "occurred_at", "business_date", "shift_id", "body"],
             "properties": {
                 "doc_id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
-                "doc_type": { "enum": ["sale"] },
+                "doc_type": { "enum": ["sale", "payout", "shift_close"] },
                 "schema_version": { "type": "integer", "minimum": 1 },
                 "install_epoch": { "type": "integer", "minimum": 1 },
                 "device_sequence": { "type": "integer", "minimum": 1 },
