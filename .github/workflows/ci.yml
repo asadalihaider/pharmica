@@ -1,8 +1,16 @@
 name: CI
 
+# Pull requests run the checks; pushes run them only on main (after a merge),
+# so a push to a PR branch does not run everything twice.
 on:
   push:
+    branches: [main]
   pull_request:
+
+# A newer push to the same PR cancels its older, still-running checks.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   server:
