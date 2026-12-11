@@ -11,8 +11,10 @@ use Symfony\Component\Finder\Finder;
  * in-scope rules to required.
  *
  * A test counts when its name is test_<FAMILY>_<N>_..., declared at the start of a
- * line as a PHP method in a *Test.php file, or as the title of a TypeScript
- * it()/test() call in a *.test.ts(x) file. Text in strings or helpers does not count.
+ * line as a PHP method in a *Test.php file, as the title of a TypeScript
+ * it()/test() call in a *.test.ts(x) file, or as a Rust fn directly under a #[test]
+ * attribute in a *.rs file (the shell's tests), unless marked #[ignore] or inside a block
+ * comment. Text in strings, comments or helpers does not count.
  */
 final class RuleRegistry
 {
@@ -25,6 +27,13 @@ final class RuleRegistry
     private const PHP_TEST = '/^[ \t]*(?:public[ \t]+)?function[ \t]+test_([A-Z]{2,4})_(\d+)_\w+[ \t]*\(/m';
 
     private const TS_TEST = '/^[ \t]*(?:it|test)\([ \t]*[\'"`]test_([A-Z]{2,4})_(\d+)_/m';
+
+    /** A fn under a run of attribute lines; the attributes are checked in rustTestIds(). */
+    private const RUST_TEST = '/^[ \t]*((?:#\[[^\n]*\][ \t]*\r?\n[ \t]*)+)(?:pub(?:\([^)\n]*\))?[ \t]+)?(?:async[ \t]+)?fn[ \t]+test_([A-Z]{2,4})_(\d+)_\w+[ \t]*\(/m';
+
+    private const RUST_TEST_ATTRIBUTE = '/#\[(?:\w+::)*test\]/';
+
+    private const RUST_IGNORE_ATTRIBUTE = '/#\[[ \t]*ignore\b/';
 
     /** @var array<string, string> */
     private array $statuses = [];
@@ -95,12 +104,18 @@ final class RuleRegistry
         }
 
         $finder = Finder::create()->files()->in($roots)
-            ->name(['*Test.php', '*.test.ts', '*.test.tsx'])
+            ->name(['*Test.php', '*.test.ts', '*.test.tsx', '*.rs'])
             ->exclude(['vendor', 'node_modules', 'target', 'dist']);
 
         $ids = [];
 
         foreach ($finder as $file) {
+            if ($file->getExtension() === 'rs') {
+                array_push($ids, ...self::rustTestIds($file->getContents()));
+
+                continue;
+            }
+
             $pattern = $file->getExtension() === 'php' ? self::PHP_TEST : self::TS_TEST;
             preg_match_all($pattern, $file->getContents(), $m, PREG_SET_ORDER);
 
@@ -151,6 +166,92 @@ final class RuleRegistry
 
             $this->statuses[$m[1]] = $m[2];
         }
+    }
+
+    /**
+     * Rule IDs of the Rust tests in a source file: a fn test_<FAMILY>_<N>_... under a #[test]
+     * attribute, not marked #[ignore] and not inside a block comment.
+     *
+     * @return list<string>
+     */
+    private static function rustTestIds(string $source): array
+    {
+        preg_match_all(self::RUST_TEST, self::blankRustBlockComments($source), $m, PREG_SET_ORDER);
+
+        $ids = [];
+
+        foreach ($m as $match) {
+            if (preg_match(self::RUST_TEST_ATTRIBUTE, $match[1]) && ! preg_match(self::RUST_IGNORE_ATTRIBUTE, $match[1])) {
+                $ids[] = "{$match[2]}-{$match[3]}";
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * The source with every (possibly nested) block comment blanked to spaces, keeping line
+     * breaks. String, raw string and char literals and line comments are skipped over so a
+     * slash-star inside them does not open a comment.
+     */
+    private static function blankRustBlockComments(string $source): string
+    {
+        $out = $source;
+        $length = strlen($source);
+        $i = 0;
+
+        while ($i < $length) {
+            $c = $source[$i];
+            $next = $source[$i + 1] ?? '';
+
+            if ($c === '/' && $next === '/') {
+                $end = strpos($source, "\n", $i);
+                $i = $end === false ? $length : $end;
+            } elseif ($c === '/' && $next === '*') {
+                $start = $i;
+                $depth = 0;
+
+                while ($i < $length) {
+                    if ($source[$i] === '/' && ($source[$i + 1] ?? '') === '*') {
+                        $depth++;
+                        $i += 2;
+                    } elseif ($source[$i] === '*' && ($source[$i + 1] ?? '') === '/') {
+                        $depth--;
+                        $i += 2;
+
+                        if ($depth === 0) {
+                            break;
+                        }
+                    } else {
+                        $i++;
+                    }
+                }
+
+                for ($j = $start; $j < $i && $j < $length; $j++) {
+                    if ($out[$j] !== "\n" && $out[$j] !== "\r") {
+                        $out[$j] = ' ';
+                    }
+                }
+            } elseif (preg_match('/\Gb?r(#*)"/', $source, $raw, 0, $i) && ($i === 0 || ! preg_match('/\w/', $source[$i - 1]))) {
+                $close = '"'.$raw[1];
+                $end = strpos($source, $close, $i + strlen($raw[0]));
+                $i = $end === false ? $length : $end + strlen($close);
+            } elseif ($c === '"') {
+                $i++;
+
+                while ($i < $length && $source[$i] !== '"') {
+                    $i += $source[$i] === '\\' ? 2 : 1;
+                }
+
+                $i++;
+            } elseif ($c === "'" && preg_match('/\G\'(?:\\\\[^\']*|[^\\\\\'\n])\'/', $source, $char, 0, $i)) {
+                $i += strlen($char[0]);
+            } else {
+                $i++;
+            }
+        }
+
+        return $out;
     }
 
     /**

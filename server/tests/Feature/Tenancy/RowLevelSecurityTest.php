@@ -18,6 +18,7 @@ class RowLevelSecurityTest extends TestCase
     private const GLOBAL_TABLES = [
         'migrations', // owner-only migration log (ENG-5); the app role has no grant on it
         'concepts', 'products', 'packs', // global catalog, read-only to the app role (core-tables.md section 3)
+        'rule_versions', 'concept_classifications', // global, read-only to the app role (core-tables.md section 3, Q-055, Q-057)
     ];
 
     public function test_TEN_1_app_role_is_not_owner_superuser_or_bypassrls(): void
@@ -94,8 +95,9 @@ class RowLevelSecurityTest extends TestCase
         $product = $this->makeProduct();
         foreach (['acme', 'bravo'] as $slug) {
             $tenant = $this->makeTenant($slug);
-            $this->makeUser($tenant);
+            $userId = $this->makeUser($tenant);
             $device = $this->makeDevice($tenant);
+            $this->makeEnrolmentCodeRow($tenant, $userId);
             $this->makeBatch($tenant, $product['product_id']);
             $this->makeCustomer($tenant);
 
@@ -120,6 +122,16 @@ class RowLevelSecurityTest extends TestCase
                 $this->assertEquals([(object) ['tenant_id' => $acmeId]], $visible, "{$table} leaks another tenant's rows.");
             }
         });
+    }
+
+    /** One unbound enrolment code, with columns as in core-tables.md enrolment_codes (Q-058). */
+    private function makeEnrolmentCodeRow(array $tenant, int $userId): void
+    {
+        $this->fixture()->insert(
+            "insert into enrolment_codes (tenant_id, legal_entity_id, branch_id, code_hash, device_id, created_by_user_id, expires_at, used_at)
+             values (?, ?, ?, decode(?, 'hex'), null, ?, now() + interval '15 minutes', null)",
+            [$tenant['tenant_id'], $tenant['legal_entity_id'], $tenant['branch_id'], bin2hex(random_bytes(32)), $userId],
+        );
     }
 
     public function test_TEN_1_app_role_cannot_disable_rls_or_alter_tables(): void

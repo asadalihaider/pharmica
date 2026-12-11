@@ -1,0 +1,140 @@
+//! The Tauri app: opens the shell on the counter's data directory and exposes it to the
+//! React sale screen as commands. Calls run on blocking threads, never on the UI thread.
+
+use std::sync::{Arc, Mutex};
+
+use serde::{Deserialize, Serialize};
+use tauri::Manager;
+
+use crate::keystore::SystemKeyStore;
+use crate::printer::Printer;
+use crate::transport::HttpTransport;
+use crate::{CatalogPack, Identity, Pos, SaleInput, SaleLineInput};
+
+type Shell = Arc<Mutex<Pos>>;
+
+/// Credential Manager service name for the database and device keys.
+const KEY_SERVICE: &str = "PharmicaPro POS";
+
+#[derive(Deserialize)]
+struct SaleDraft {
+    cashier_user_id: Option<i64>,
+    lines: Vec<SaleLineInput>,
+}
+
+#[derive(Serialize)]
+struct Completed {
+    receipt_number: String,
+    printed: bool,
+}
+
+async fn with_shell<T: Send + 'static>(
+    shell: Shell,
+    f: impl FnOnce(&mut Pos) -> Result<T, crate::Error> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut pos = shell
+            .lock()
+            .map_err(|_| "the shell is unavailable".to_string())?;
+        f(&mut pos).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn catalog(shell: tauri::State<'_, Shell>) -> Result<Vec<CatalogPack>, String> {
+    with_shell(shell.inner().clone(), |pos| pos.catalog()).await
+}
+
+#[tauri::command]
+async fn complete_sale(
+    shell: tauri::State<'_, Shell>,
+    sale: SaleDraft,
+    utc_offset_minutes: i32,
+) -> Result<Completed, String> {
+    let cashier_user_id = sale
+        .cashier_user_id
+        .ok_or_else(|| "enter the cashier's user ID first".to_string())?;
+    let input = SaleInput {
+        cashier_user_id,
+        lines: sale.lines,
+    };
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.set_utc_offset_minutes(utc_offset_minutes);
+        let done = pos.complete_sale(&input)?;
+        Ok(Completed {
+            receipt_number: done.receipt_number,
+            printed: done.printed,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn register(shell: tauri::State<'_, Shell>, code: String) -> Result<Identity, String> {
+    with_shell(shell.inner().clone(), move |pos| pos.register(&code)).await
+}
+
+#[tauri::command]
+async fn sync(shell: tauri::State<'_, Shell>) -> Result<(), String> {
+    with_shell(shell.inner().clone(), |pos| pos.sync()).await
+}
+
+#[tauri::command]
+async fn identity(shell: tauri::State<'_, Shell>) -> Result<Option<Identity>, String> {
+    with_shell(shell.inner().clone(), |pos| pos.identity()).await
+}
+
+/// No receipt printer on this platform; sales are still saved.
+#[cfg(not(windows))]
+struct NoPrinter;
+
+#[cfg(not(windows))]
+impl Printer for NoPrinter {
+    fn print(&self, _escpos: &[u8]) -> Result<(), String> {
+        Err("receipt printing needs Windows".to_string())
+    }
+}
+
+fn printer() -> Box<dyn Printer> {
+    #[cfg(windows)]
+    {
+        Box::new(crate::printer::WindowsPrinter {
+            printer_name: std::env::var("PHARMICA_PRINTER")
+                .unwrap_or_else(|_| "POS-80".to_string()),
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        Box::new(NoPrinter)
+    }
+}
+
+/// Starts the shell. `PHARMICA_API_URL` is the sync API base, e.g. `https://example.com/api/v1`.
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let api = std::env::var("PHARMICA_API_URL").unwrap_or_default();
+            let pos = Pos::open(
+                &dir.join("pos.db"),
+                Box::new(SystemKeyStore::new(KEY_SERVICE)),
+                printer(),
+                Box::new(HttpTransport::new(&api)?),
+            )
+            .map_err(|e| e.to_string())?;
+            app.manage::<Shell>(Arc::new(Mutex::new(pos)));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            catalog,
+            complete_sale,
+            register,
+            sync,
+            identity
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running the PharmicaPro shell");
+}

@@ -1,0 +1,125 @@
+//! Receipt printing (SYN-2): raw ESC/POS bytes to the counter's printer. On Windows the bytes
+//! go to the spooler as a RAW job (winspool); tests use a recording double.
+
+/// Prints one receipt; `Err` means it did not print (paper out, offline, jammed).
+pub trait Printer: Send + Sync {
+    fn print(&self, escpos: &[u8]) -> Result<(), String>;
+}
+
+/// One printed line of the receipt.
+pub struct ReceiptLine {
+    pub name: String,
+    pub quantity_base_units: i64,
+    pub amount_paisa: i64,
+}
+
+/// What the receipt shows.
+pub struct Receipt {
+    pub receipt_number: String,
+    pub occurred_at: String,
+    pub lines: Vec<ReceiptLine>,
+    pub total_paisa: i64,
+}
+
+/// Rupees with two decimals from integer paisa, without floating point.
+pub fn rupees(paisa: i64) -> String {
+    let sign = if paisa < 0 { "-" } else { "" };
+    let abs = paisa.unsigned_abs();
+    format!("{sign}Rs {}.{:02}", abs / 100, abs % 100)
+}
+
+/// ESC/POS bytes for an 80 mm printer: initialise, text, kick the cash drawer, cut.
+pub fn escpos(receipt: &Receipt) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"\x1b@"); // initialise
+    out.extend_from_slice(b"\x1ba\x01"); // centre
+    out.extend_from_slice(receipt.receipt_number.as_bytes());
+    out.push(b'\n');
+    out.extend_from_slice(receipt.occurred_at.as_bytes());
+    out.push(b'\n');
+    out.extend_from_slice(b"\x1ba\x00"); // left
+    for line in &receipt.lines {
+        let text = format!(
+            "{} x{}  {}\n",
+            ascii(&line.name),
+            line.quantity_base_units,
+            rupees(line.amount_paisa)
+        );
+        out.extend_from_slice(text.as_bytes());
+    }
+    out.extend_from_slice(format!("TOTAL  {}\n\n\n", rupees(receipt.total_paisa)).as_bytes());
+    out.extend_from_slice(b"\x1bp\x00\x19\xfa"); // cash drawer kick, pin 2
+    out.extend_from_slice(b"\x1dV\x42\x00"); // feed and cut
+    out
+}
+
+fn ascii(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_ascii() && !c.is_ascii_control() {
+                c
+            } else {
+                '?'
+            }
+        })
+        .collect()
+}
+
+/// Sends the bytes to a named Windows printer as a RAW spooler job.
+#[cfg(windows)]
+pub struct WindowsPrinter {
+    pub printer_name: String,
+}
+
+#[cfg(windows)]
+impl Printer for WindowsPrinter {
+    fn print(&self, escpos: &[u8]) -> Result<(), String> {
+        use windows::core::{PCWSTR, PWSTR};
+        use windows::Win32::Graphics::Printing::{
+            ClosePrinter, EndDocPrinter, EndPagePrinter, OpenPrinterW, StartDocPrinterW,
+            StartPagePrinter, WritePrinter, DOC_INFO_1W, PRINTER_HANDLE,
+        };
+
+        fn wide(text: &str) -> Vec<u16> {
+            text.encode_utf16().chain(std::iter::once(0)).collect()
+        }
+
+        let name = wide(&self.printer_name);
+        let mut doc_name = wide("PharmicaPro receipt");
+        let mut datatype = wide("RAW");
+        let mut handle = PRINTER_HANDLE::default();
+        unsafe {
+            OpenPrinterW(PCWSTR(name.as_ptr()), &mut handle, None).map_err(|e| e.to_string())?;
+            let info = DOC_INFO_1W {
+                pDocName: PWSTR(doc_name.as_mut_ptr()),
+                pOutputFile: PWSTR::null(),
+                pDatatype: PWSTR(datatype.as_mut_ptr()),
+            };
+            let result = (|| {
+                if StartDocPrinterW(handle, 1, &info) == 0 {
+                    return Err("StartDocPrinter failed".to_string());
+                }
+                let page = StartPagePrinter(handle).as_bool();
+                let mut written = 0u32;
+                let ok = page
+                    && WritePrinter(
+                        handle,
+                        escpos.as_ptr() as *const _,
+                        escpos.len() as u32,
+                        &mut written,
+                    )
+                    .as_bool();
+                if page {
+                    let _ = EndPagePrinter(handle);
+                }
+                let _ = EndDocPrinter(handle);
+                if !ok || written as usize != escpos.len() {
+                    return Err("WritePrinter failed".to_string());
+                }
+                Ok(())
+            })();
+            let _ = ClosePrinter(handle);
+            result
+        }
+    }
+}

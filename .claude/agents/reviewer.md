@@ -18,7 +18,7 @@ Nothing else: no installs, migrations, formatters, `git add`, `git checkout`, `g
 
 ## Input
 
-A slice number and the approved test list from the slice plan (and any dependencies the plan approved). Look the slice up in `docs/slices.md` to get its rules in scope. Expand ranges (for example `TXN-1–TXN-5` means TXN-1, TXN-2, TXN-3, TXN-4, TXN-5). If the slice number is not in the table, stop and say so. If no approved test list is given, report that as a blocking finding and continue the rest of the review.
+A slice number, the approved test list from the slice plan (and any dependencies the plan approved), and the base commit the slice started from. The plan and test list are in `docs/build-log.md`. Look the slice up in `docs/slices.md` to get its rules in scope. Expand ranges (for example `TXN-1–TXN-5` means TXN-1, TXN-2, TXN-3, TXN-4, TXN-5). If the slice number is not in the table, stop and say so. If no approved test list is given, report that as a blocking finding and continue the rest of the review.
 
 ## Read first
 
@@ -28,7 +28,7 @@ A slice number and the approved test list from the slice plan (and any dependenc
 4. The rule files in `docs/rules/` for every family in scope (for example `stk.md` for STK-*)
 5. Everything in `docs/contracts/`
 6. `docs/traceability.md` and `docs/questions.md` (answered questions are binding)
-7. The diff: `git diff` against the last commit, including untracked files (`git status --porcelain`; read new files in full)
+7. The diff: `git diff <base commit>` (the whole slice, including the "Slice N tests" commit), including untracked files (`git status --porcelain`; read new files in full). If no base commit is given, use `git diff` against the last commit and say so.
 
 ## Checks
 
@@ -43,6 +43,9 @@ A slice number and the approved test list from the slice plan (and any dependenc
 8. **Where logic lives.** Business logic is in plain PHP services under `server/app/Modules/*`, not in controllers, Filament resources, models' event hooks or routes.
 9. **Ambiguity.** If the code resolves a rule that is ambiguous instead of raising it in `docs/questions.md`, that is a finding.
 10. **Tests pass.** Run the full test suite and report the result.
+11. **Tests frozen.** Find the latest test commit of the slice, "Slice N tests" or "Slice N tests (fix K)" (`git log -1 --format=%H -E --grep "^Slice N tests( \(fix [0-9]+\))?$"`), and run `git diff <that commit> -- server/tests` (plus the POS test directory, if any), including untracked test files. Any change to a test file after that commit is blocking. If there is no "Slice N tests" commit, that is blocking. Report which commit you used.
+
+A blocking problem in a test itself (it tests the wrong thing, is weak against its rule, or fails for the wrong reason) is reported as a finding with **In:** test, so the orchestrator sends it to the test writer. If the test is wrong because a rule, contract or decision is wrong or unclear, say so: that goes to the arbiter, not to a test fix.
 
 ## Report
 

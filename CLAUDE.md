@@ -13,16 +13,37 @@ The design is frozen. Your job is to implement it, not improve it.
 - Do not add dependencies, tables, endpoints or columns outside the task without asking.
 - Keep business logic in plain PHP services under `server/app/Modules/*`, not in controllers or Filament resources.
 
-## Slice workflow
+## Orchestrated build
 
-Slices and their rules in scope are listed in `docs/slices.md`.
+The main session is the orchestrator. It does not write code or tests itself. `docs/build-log.md` is the state file: re-read it after any context reset, before doing anything else.
 
-1. Plan the slice and list the tests per rule ID. Stop for my approval.
-2. Write the tests, see them fail, then implement until they pass.
-3. Run the full test suite and lint. If a command under "Commands" is still `<fill in>` and this slice creates it, fill it in.
-4. Run the `reviewer` subagent on the diff, passing it the slice number and the approved test list. Fix blocking findings and run it again, up to 3 rounds. If it still finds blocking issues, stop and show me.
-5. Show me the reviewer's final report and the diff summary. Stop for my approval before committing.
-6. Never resolve an ambiguous or wrong-seeming rule yourself: add it to `docs/questions.md` and stop.
+Each slice gets its own branch off up-to-date `main` (for example `slice-6-khata-tenders-closing`). Run the remaining slices in `docs/slices.md` in the order 4, 6, 7, then 5. For each slice:
+
+0. Create the slice branch from up-to-date `main`. Start only once the previous slice's PR is merged.
+
+1. Write the plan and test list to `docs/build-log.md`.
+2. Run the `test-writer` subagent. It commits the tests as "Slice N tests".
+3. Run the `implementer` subagent until the slice's tests pass.
+4. Run the full suite and lint. If a command under "Commands" is still `<fill in>` and this slice creates it, the implementer fills it in.
+5. Run the `reviewer` subagent with the slice number, the approved test list and the slice's base commit. Send blocking findings in code to the implementer and blocking findings in a test to the test writer, then review again, up to 3 rounds.
+6. Commit the implementation on the slice branch as small commits, one per function or task (each migration, module, command, screen, fix). Never put the whole slice in one commit.
+7. Log the slice result in `docs/build-log.md`, push the slice branch and open a PR. Stop there: I review and merge it. The next slice starts only after the merge.
+
+Slices 4 and 7 build and run their automated tests on this Mac. A real Windows PC is needed only for manual acceptance (silent printing, cash drawer, install and update on Windows 10 or 11). List those checks under the slice in `docs/build-log.md` as "manual acceptance pending" and continue.
+
+Test fixes: when the reviewer finds a blocking problem in a test, or the implementer reports a wrong test and the arbiter confirms it is wrong, send it to the test writer. The test writer fixes it and commits "Slice N tests (fix K)". The implementer's no-change check and the reviewer's tests-frozen check use the latest "Slice N tests" commit, fix commits included. If the arbiter says the test is right, the implementer carries on. If a test is wrong because of a rule, contract or decision, that is an arbiter `ESCALATE`, not a test fix.
+
+Open questions go to the `arbiter` subagent. Record its answers in `docs/questions.md` as "answered by arbiter <date>, pending owner review", and list them in the build log.
+
+Hard stops (stop and tell me):
+
+- an arbiter `ESCALATE`;
+- the reviewer still blocking after round 3;
+- a dependency outside the fixed stack;
+- slice 5, until I provide the accountant's worked examples (ENG-2);
+- anything else needing a person (manual acceptance on Windows for slices 4 and 7 is logged, not a stop);
+- an open slice PR waiting for my review and merge;
+- a push to `main`, or merging a PR, which you never do.
 
 ## Layout
 - `server/`: Laravel API, stage-2 posting, Filament back office
@@ -31,7 +52,7 @@ Slices and their rules in scope are listed in `docs/slices.md`.
 
 ## Commands
 - Server tests: `cd server && composer test` (recreates `pharmica_test` as a PostgreSQL superuser, migrates as `pharmica_owner`, runs PHPUnit as `pharmica_app`; superuser from `PGSUPER_URL`, default the local socket)
-- POS tests: `<fill in>`
-- Lint: `cd server && vendor/bin/pint --test && php artisan rules:check --env=testing && php artisan migrations:checksums --check --env=testing`
+- POS tests: `cd pos && npm test && (cd src-tauri && cargo test)` (Node from `pos/.nvmrc`, e.g. `nvm use`)
+- Lint: `cd server && vendor/bin/pint --test && php artisan rules:check --env=testing && php artisan migrations:checksums --check --env=testing`; POS: `cd pos && npx tsc --noEmit && (cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings)`
 - Migrate: `cd server && php artisan migrate --database=pgsql_owner` (new migration: then `php artisan migrations:checksums --write`)
 - Local PostgreSQL: there is no compose.yaml. Tests use the Homebrew `postgresql@18` server (18.4; CI pins `postgres:18.7`) on `127.0.0.1:5432`, data in `/opt/homebrew/var/postgresql@18`. Start it with `LC_ALL=en_US.UTF-8 /opt/homebrew/opt/postgresql@18/bin/pg_ctl -D /opt/homebrew/var/postgresql@18 -l /opt/homebrew/var/log/postgresql@18.log start` (without `LC_ALL` it refuses to start).

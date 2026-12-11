@@ -1,0 +1,197 @@
+# Build log
+
+State file for the orchestrated build (see "Orchestrated build" in `CLAUDE.md`). Re-read it after any context reset.
+
+Branches: one per slice off `main`, small commits, a PR per slice; the next slice starts only after the PR is merged (CLAUDE.md, owner rule).
+
+## Status
+
+| # | Slice | State | Commit |
+|---|---|---|---|
+| 1 | Contracts | done (before orchestrated mode) | cd029bc |
+| 2 | Foundation | done (before orchestrated mode) | 641df5a |
+| 3 | Walking skeleton | PR open, branch `slice-3-walking-skeleton` (22 small commits) | |
+| 4 | Shell skeleton | PR open, branch `slice-4-shell-skeleton` (stacked on slice 3); manual acceptance pending on Windows | |
+| 6 | Khata, tenders and cash closing | not started; waits for the slice 3 and 4 merges; questions Q-063–Q-069 go on its branch | |
+| 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
+| 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
+
+Order: 4, 6, 7, then 5.
+
+Current slice: 4 (PR open; slice 6 starts after the merge)
+
+## Arbiter answers pending owner review
+
+None (Q-057 and Q-058 owner confirmed 2026-12-11).
+
+## Slices
+
+### Slice 4: Shell skeleton (SYN-2, SYN-3, SYN-5)
+
+Base commit: 22aac7c. State: stopped before the plan and test list.
+
+Hard stops hit on 2026-12-11:
+
+- Arbiter ESCALATE on Q-047 (journal tenant key and which slice builds the journal), Q-048 (database key recovery wrap), Q-049 (branch code for the receipt number), Q-050 (whether slice 4 builds `/devices/register` and `/sync/state`).
+- Dependencies outside the named stack, awaiting the owner's approval (none added yet):
+  - Rust: `rusqlite` with `bundled-sqlcipher` (encrypted SQLite), `ed25519-dalek` (Q-001 signing), `keyring` (Windows secure storage), `reqwest` (HTTPS to the sync API), `sha2`, `uuid`, `base64`, `rand`; for raw ESC/POS to a Windows printer, the `windows` crate (winspool).
+  - Journal encryption crate depends on Q-047 (for example `crypto_box` for X25519 sealed boxes).
+  - Front end and tests: `vite`, `vitest`, `@testing-library/react`, `jsdom` alongside React, TypeScript and `@tauri-apps/api`.
+
+Manual acceptance pending (Windows 10 or 11): silent receipt printing, cash drawer kick, install of the shell.
+
+Resumed 2026-12-11 after the owner answered Q-047–Q-050 (c7b128e: `branch_code` on RegisterResponse; journal and key backup moved to slice 7) and approved the dependencies listed above, with `rusqlite` using `bundled-sqlcipher-vendored-openssl`, `reqwest` with `rustls-tls` and default features off, and printing on the Mac through a test double. `crypto_box` is approved for slice 7 only.
+
+Stopped again at planning on 2026-12-11: arbiter ESCALATE on Q-051 (new device code), Q-052 (`created_by_user_id` for command-line codes), Q-053 (rate-limit numbers), Q-054 (state change and deletion tracking; product and branch scope).
+
+Resumed 2026-12-11 after the owner answered Q-051–Q-054 (8499615).
+
+#### Plan
+
+Base commit: 8499615. Rules in scope: SYN-2 (SQLite full-sync save before printing, database key in secure storage; Q-047), SYN-3, SYN-5. SYN-7 tests only for the registration parts built here; SYN-7 stays `not_yet` (Q-050).
+
+Server (`server/`):
+
+- Migrations: `enrolment_codes` and `find_enrolment(code_hash)` as in core-tables.md; `change_xid xid8` with trigger and index on `products`, `packs`, `batches`, `stock_balances` (Q-054). Grants as contracted.
+- `App\Modules\Devices`: enrolment code creation (8 characters, peppered SHA-256, retry on unique violation up to 5 times, 15-minute expiry, optional bound device in the same branch), registration (find_enrolment, set tenant, atomic claim, unbound: new device `W{n}` under `SELECT … FOR UPDATE` on the branch row; bound: next epoch on the same device and revoke the previous epoch's token; `device_epochs` row and new device token in one transaction). Response per RegisterResponse including `branch_code`.
+- `POST /devices/register` (no token) with Laravel rate limiter on Redis: 10 per IP per minute, 5 per code per 15 minutes, both 429 (Q-053). Errors carry ServerMeta.
+- Artisan `devices:enrolment-code {tenant} {branch} {--device=} {--user=}`; `--user` required, manager or owner of that tenant (Q-052).
+- `App\Modules\Sync\StateFeed` and `GET /sync/state` (device token): full state without cursor; with cursor, rows with `change_xid >= cursor`; cursor from `pg_snapshot_xmin(pg_current_snapshot())` in the same read transaction (opaque string to the device). Products and packs: whole global catalog; batches and stock_snapshot: the device's branch; `pack_prices`, `credit_limits`, `deletions`: empty arrays; `posted_through` per (device, install epoch) in the branch. ProductItem `capture_level` and `controlled` from the concept's classification under the rule version in force; `presumed_gone` and `recalled` are false until their sources exist (STK-2, RX-5 slices).
+
+Shell (`pos/`, new): Tauri 2 + React + TypeScript (Vite), Rust crate in `pos/src-tauri`.
+
+- Encrypted SQLite through `rusqlite` with SQLCipher, `PRAGMA synchronous = FULL`; the 32-byte database key is created once and kept in secure storage (`keyring`; a `KeyStore` trait with an in-memory double for tests).
+- Registration: enrolment code entry, Ed25519 key pair (`ed25519-dalek`), private key in secure storage, identity (device id, branch code, device code, install epoch, token) stored.
+- Sale: one sale screen (scan or pick a pack from synced state, quantity, cash tender), builds the envelope and sale body per envelope.md and sale.schema.json (integer paisa and base units), UUIDv7 `doc_id`, next `device_sequence` (restarts at 1 per epoch, no gaps), receipt number `B2-W3-E2-000453` (sequence zero-padded to 6), signs the exact bytes, saves bytes and signature in one committed transaction before printing. A minimal device shift (`shift_id`, business date = local date) only to fill the envelope; shift open and close and clock checks are SYN-6 and SYN-8.
+- Printing: a `Printer` trait; ESC/POS receipt bytes; Windows raw printing through `windows` (winspool); tests use a recording double.
+- Sync: `POST /sync/documents` in batches of at most 100 via `reqwest` (rustls); acknowledgements stored; unacknowledged documents kept and re-sent with the exact same bytes; acknowledged documents purged after 14 days; on a server epoch change, re-send everything held and pull full state; `/sync/state` cursor stored and applied; own documents above `posted_through` re-applied to local stock. HTTP behind a `Transport` trait with a double in tests.
+- Commands: POS tests `cd pos && npm test && (cd src-tauri && cargo test)`; lint gains `cd pos && npx tsc --noEmit && (cd src-tauri && cargo fmt --check && cargo clippy -- -D warnings)`. CI gets a POS job.
+
+#### Approved test list
+
+Server, `tests/Feature/Devices/RegistrationTest.php`:
+
+- `test_SYN_3_unbound_code_creates_device_with_epoch_1_and_code_w1`
+- `test_SYN_3_new_device_code_is_one_above_highest_ever_issued_in_branch`
+- `test_SYN_3_concurrent_unbound_registrations_get_distinct_codes`
+- `test_SYN_3_bound_code_gives_same_device_next_epoch_and_revokes_old_token`
+- `test_SYN_3_register_response_carries_branch_code_device_code_and_epoch`
+- `test_SYN_3_tenant_and_branch_come_from_code_not_request`
+- `test_SYN_3_documents_signed_under_earlier_epoch_still_verify_after_reenrolment`
+- `test_SYN_3_lock_function_refuses_other_tenants_branch` (Q-056, fix 2)
+- `test_SYN_7_enrolment_code_is_single_use`
+- `test_SYN_7_expired_or_unknown_code_returns_422`
+- `test_SYN_7_concurrent_claims_of_one_code_register_once`
+- `test_SYN_7_registration_rate_limited_per_ip`
+- `test_SYN_7_registration_rate_limited_per_code`
+- `test_SYN_7_enrolment_code_stored_only_as_peppered_hash`
+- `test_SYN_7_find_enrolment_returns_only_tenant_and_code_id`
+- `test_SYN_7_malformed_register_request_returns_400`
+
+Server, `tests/Feature/Devices/EnrolmentCodeCommandTest.php`:
+
+- `test_SYN_7_enrolment_code_command_prints_code_for_manager_or_owner`
+- `test_SYN_7_enrolment_code_command_refuses_other_users`
+- `test_SYN_7_enrolment_code_command_refuses_device_from_another_branch`
+
+Server, `tests/Feature/Sync/StateTest.php`:
+
+- `test_SYN_5_full_state_without_cursor`
+- `test_SYN_5_incremental_pull_returns_rows_changed_since_cursor`
+- `test_SYN_5_state_cursor_never_misses_a_late_committing_transaction`
+- `test_SYN_5_change_xid_set_by_trigger_on_insert_and_update`
+- `test_SYN_5_products_and_packs_are_whole_global_catalog`
+- `test_SYN_5_stock_snapshot_covers_device_branch_only`
+- `test_SYN_5_empty_lists_for_pack_prices_credit_limits_and_deletions`
+- `test_SYN_5_posted_through_per_device_and_epoch_in_branch`
+- `test_SYN_5_state_requires_device_token`
+- `test_SYN_5_malformed_cursor_returns_400`
+- `test_SYN_5_unclassified_product_sent_as_acknowledgement` (Q-055, fix 1)
+- `test_SYN_5_classification_change_resends_product` (Q-055, fix 1)
+
+Shell, Rust (`pos/src-tauri`):
+
+- `test_SYN_2_sale_saved_and_synced_to_disk_before_print`
+- `test_SYN_2_save_failure_prints_nothing`
+- `test_SYN_2_print_failure_keeps_saved_sale`
+- `test_SYN_2_database_encrypted_at_rest`
+- `test_SYN_2_database_key_created_once_in_secure_storage`
+- `test_SYN_2_wrong_key_cannot_open_database`
+- `test_SYN_3_registration_stores_identity_and_device_key`
+- `test_SYN_3_receipt_number_is_branch_device_epoch_sequence`
+- `test_SYN_3_sequence_starts_at_1_and_has_no_gaps`
+- `test_SYN_3_sequence_restarts_at_1_for_new_epoch`
+- `test_SYN_3_envelope_fields_and_signature_match_contract`
+- `test_SYN_5_unacknowledged_documents_are_kept`
+- `test_SYN_5_retry_resends_exact_same_bytes`
+- `test_SYN_5_batches_hold_at_most_100_documents`
+- `test_SYN_5_acknowledged_documents_purged_after_14_days`
+- `test_SYN_5_server_epoch_change_resends_all_held_and_pulls_full_state`
+- `test_SYN_5_state_cursor_stored_and_sent_on_next_pull`
+- `test_SYN_5_own_documents_above_posted_through_reapplied_to_stock`
+
+Shell, front end (Vitest):
+
+- `test_SYN_2_sale_screen_shows_receipt_only_after_save_confirmed`
+- `test_SYN_2_sale_screen_totals_are_integer_paisa`
+
+Added by fix 3 (Q-059, Q-060):
+
+- `test_SAF_2_line_amount_rounds_down`
+- `test_STK_2_unconfirmed_batch_priced_at_lowest_mrp_on_hand`
+- `test_STK_2_falls_back_to_reference_mrp`
+
+Added by fix 4 (review round 2, ENG-1 checker counts Rust tests under `pos/`):
+
+- `test_ENG_1_checker_counts_rust_tests`
+- `test_ENG_1_checker_ignores_rust_names_in_line_comments_and_helpers`
+- `test_ENG_1_checker_ignores_rust_tests_in_block_comments`
+- `test_ENG_1_checker_ignores_ignored_rust_tests`
+
+Added by fix 5 (Q-061):
+
+- `test_STK_2_batch_mrp_prorated_from_largest_pack`
+
+Manual acceptance pending (Windows 10 or 11): silent receipt printing on an 80 mm ESC/POS printer, cash drawer kick, install of the shell, database key in Windows Credential Manager.
+
+#### Progress
+
+- Tests committed: c6e02c3 "Slice 4 tests" (48 approved tests; 28 server tests fail on missing command, routes and `change_xid`; Rust tests fail to compile on missing API items; Vitest fails on missing `SaleScreen`; the 78 earlier tests pass). SYN-2, SYN-3, SYN-5 marked `required`; SYN-7 stays `not_yet`.
+- Interfaces the tests fix are written in `pos/src-tauri/tests/support/mod.rs` and `pos/src/SaleScreen.test.tsx`. The Artisan command takes IDs: `devices:enrolment-code {tenant} {branch} --user= --device=`.
+- Tooling treated as standard for the fixed stack (logged for owner review): `tauri-build` (build dependency of Tauri 2), `@types/react` and `@types/react-dom` (TypeScript types for React), `@testing-library/dom` (peer of `@testing-library/react`). The POS front end needs Node 22.12 or later (`pos/.nvmrc` = 24) for Vitest 5 and jsdom 31.
+- Rate limiter: Laravel's `cache.limiter` store is Redis outside tests and the array store in tests (no Redis on this Mac).
+- Stopped 2026-12-11 before the implementer: arbiter ESCALATE on Q-055 (classification tables, defaults for unlinked or unclassified products, change tracking for classifications).
+- Owner answered Q-055 on 2026-12-11 (contract amendment). Plan addition: slice 4 creates `rule_versions` and `concept_classifications` as contracted, with `change_xid`; two tests added through "Slice 4 tests (fix 1)".
+- Tests fix 1 committed: 82860f9 (Q-055 tests).
+- First implementer run was stopped by the owner before any change. Second run stopped before writing code and reported two slice-2 tests that the contracted slice-4 tables break, plus the `FOR UPDATE` grant question. Arbiter: both tests wrong (Q-057, Q-058, pending owner review; to be fixed as "Slice 4 tests (fix 2)"); grant question ESCALATE (Q-056). Stopped 2026-12-11.
+- Owner answered Q-056 (lock function, contract amendment) and confirmed Q-057, Q-058 on 2026-12-11. Next: "Slice 4 tests (fix 2)" for the two slice-2 tests and `test_SYN_3_lock_function_refuses_other_tenants_branch`, then the implementer.
+- Tests fix 2: 8ecb491 (Q-057, Q-058 slice-2 tests; Q-056 lock test).
+- Implementer done (uncommitted in the working tree): server 109/109, Rust 18/18, Vitest 2/2; pint, rules:check, checksums, tsc, cargo fmt and clippy clean. Posting does not read classifications yet, so the Q-055 posting default is not applied there.
+- Review round 1 (2026-12-11), three blocking:
+  1. `pos/src/SaleScreen.tsx`: displayed line amounts and total use JS `number` arithmetic (fractional, can pass 2^53). Code fix for the implementer.
+  2. Line amount rounded half up (`pos.rs`, `SaleScreen.tsx`): SAF-2 leaves the direction open. Arbiter ESCALATE, Q-059.
+  3. `pack_mrp_paisa` is the reference MRP, not the lowest batch MRP on hand (sale.schema.json, STK-2). Arbiter ESCALATE, Q-060.
+  Minor: lines sent with rx `capture_level` `none` (will flag `CAPTURE_INCOMPLETE` once posting checks it); controlled products sellable without a batch; `captured_offline` means "last sync attempt failed"; enrolment code upper-cased before hashing.
+- Implementer notes for the owner: a partial unique index `rule_versions_one_in_force` enforces "one in force" (Q-027); "in force" read as `in_force_from <= current_date`, so a future-dated version taking force by date alone re-sends nothing; Windows printing and keyring untested on Windows; server URL and printer name from `PHARMICA_API_URL` and `PHARMICA_PRINTER`; cashier ID typed by hand until SYN-7; `server_epoch` still the config value (Q-039).
+- Stopped 2026-12-11 on Q-059 and Q-060.
+- Owner answered Q-059 (round down; SAF-2 and sale.schema.json amended) and Q-060 on 2026-12-11. STK-2 partial, pricing only; batch tracking comes in its own slice. Rules in scope now add SAF-2 (line rounding) and STK-2 (pricing only). Next: "Slice 4 tests (fix 3)", then the implementer fixes review round 1, then review round 2.
+- Tests fix 3: fe83fa4 (Q-059 rounding, Q-060 pricing). Implementer fixed round 1 (BigInt screen arithmetic, round-down lines, Q-060 pricing, server copy of the amended sale schema) and extended the ENG-1 checker to count Rust `#[test]` functions (STK-2 has only Rust tests). Server 109/109, Rust 21/21, Vitest 3/3, lint clean.
+- Review round 2 (2026-12-11), two blocking:
+  1. Batch MRP used unchanged as every pack's `pack_mrp_paisa` whatever its `pack_units`; no proration is defined. Arbiter ESCALATE, Q-061.
+  2. ENG-1 checker extension not in the plan and untested. Orchestrator added it to the plan (needed for STK-2's Rust-only tests; ENG-1 "CI fails if a rule has no test"). Tests fix 4: 6b4e0c3, four ENG-1 Rust-path tests; the block-comment and `#[ignore]` cases fail against the current checker and go to the implementer.
+  Minor: SAF-2 marked `required` with only the shell's line rounding built (no "partial" note); controlled products sell with no batch and rx `none`; `captured_offline` reading; `rule_versions_one_in_force` forbids storing a future-dated version.
+- Stopped 2026-12-11 on Q-061. After the answer: implementer fixes the checker (block comments, `#[ignore]`) and the pack MRP, then review round 3.
+- Owner answered Q-061 on 2026-12-11: option 1, batch MRP is for the largest current pack, prorated down to smaller packs (sale.schema.json amended). Next: "Slice 4 tests (fix 5)" with `test_STK_2_batch_mrp_prorated_from_largest_pack`, then the implementer (proration, server schema copy, ENG-1 checker block comments and `#[ignore]`), then review round 3.
+- Tests fix 5: df78ac0 (Q-061 proration). Implementer fixed round 2: batch MRP prorated from the largest pack in i128; server schema copy; ENG-1 checker ignores Rust block comments and `#[ignore]` tests; SAF-2 registry note "line rounding only so far".
+- Review round 3 (2026-12-11): no blocking. Minor: "largest current pack" read as all synced pack rows (Q-062, open, not blocking); the Rust checker skips but does not blank string literals, and misses a one-line `#[test] fn` (safe side); round-2 minors unchanged (controlled products sell without a batch; rx `none`; `captured_offline` reading; `rule_versions_one_in_force`).
+- Result: server 113/113, Rust 22/22, Vitest 3/3; pint, rules:check (15 required rules), migration checksums, tsc, cargo fmt, clippy clean.
+- STK-2 partial, pricing only; batch tracking comes in its own slice. SAF-2 partial, line rounding only.
+- Manual acceptance pending (Windows 10 or 11): silent receipt printing on an 80 mm ESC/POS printer (WindowsPrinter, never compiled for Windows here), cash drawer kick, install of the shell, database key and device key in Windows Credential Manager.
+
+### Branch and PR correction (2026-12-11)
+
+Slices 3 and 4 had each been committed with their implementation in one large commit (slice 4 on a shared `build/r1` branch), against the owner's rule of one branch, small commits and a PR per slice. Redone on 2026-12-11 without changing any code:
+
+- `slice-3-walking-skeleton` off `origin/main`: 22 small commits; final tree identical to the old slice 3 commits; 78/78 server tests, lint clean.
+- `slice-4-shell-skeleton` off `slice-3-walking-skeleton`: the workflow, questions, plan and test commits replayed as they were, then the implementation split into 22 small commits; final code identical to the old slice 4 commit. CLAUDE.md's workflow now ends each slice at an open PR.
+- The old local `build/r1` branch is kept only as a reference and is not pushed.
