@@ -12,7 +12,7 @@ use crate::Error;
 /// Name of the database key in secure storage.
 pub const DATABASE_KEY: &str = "pharmica-pos-database-key";
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 const SCHEMA: &str = "
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -63,6 +63,40 @@ const SCHEMA: &str = "
     );
 ";
 
+/// Schema version 2 (slice 6; ACC-1, ACC-4, SYN-6; Q-063, Q-064, Q-066): the doc_type of each
+/// held document, the device's shifts with their running totals, cached credit limits and the
+/// udhaar of the device's own sales (re-applied to the cached balance above the posted-through
+/// mark, like stock).
+const SCHEMA_V2: &str = "
+    ALTER TABLE documents ADD COLUMN doc_type TEXT NOT NULL DEFAULT 'sale';
+    -- At most one open shift (closing_doc_id NULL), with its opening float and the totals of
+    -- the device's own documents in it, kept in the same transaction as each document (SYN-6).
+    CREATE TABLE shifts (
+        shift_id TEXT PRIMARY KEY,
+        opened_at TEXT NOT NULL,
+        business_date TEXT NOT NULL,
+        opening_float_paisa INTEGER NOT NULL,
+        sale_count INTEGER NOT NULL DEFAULT 0,
+        payout_total_paisa INTEGER NOT NULL DEFAULT 0,
+        closing_doc_id TEXT
+    );
+    CREATE UNIQUE INDEX shifts_one_open ON shifts ((closing_doc_id IS NULL)) WHERE closing_doc_id IS NULL;
+    -- Sale tenders per method in each shift, udhaar included (ACC-4).
+    CREATE TABLE shift_tenders (
+        shift_id TEXT NOT NULL, method TEXT NOT NULL, amount_paisa INTEGER NOT NULL,
+        PRIMARY KEY (shift_id, method)
+    );
+    -- Synced state (sync-api.yaml CreditLimitItem, Q-066).
+    CREATE TABLE credit_limits (
+        customer_id INTEGER PRIMARY KEY, limit_paisa INTEGER NOT NULL, balance_paisa INTEGER NOT NULL
+    );
+    CREATE TABLE document_udhaar (
+        doc_id TEXT NOT NULL, customer_id INTEGER NOT NULL, amount_paisa INTEGER NOT NULL
+    );
+    -- The slice-4 business-date shift is replaced by the shifts table.
+    DELETE FROM meta WHERE key IN ('shift_id', 'shift_business_date');
+";
+
 /// A document the shell holds (SYN-5).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeldDocument {
@@ -70,6 +104,8 @@ pub struct HeldDocument {
     pub install_epoch: i64,
     pub device_sequence: i64,
     pub receipt_number: String,
+    /// `sale`, `payout` or `shift_close` (envelope.md, Q-063, Q-064).
+    pub doc_type: String,
     /// The exact bytes first signed and sent (TXN-2).
     pub bytes: Vec<u8>,
     pub signature: Vec<u8>,
@@ -118,8 +154,9 @@ impl LocalDb {
 
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version < SCHEMA_VERSION {
+            let v1 = if version < 1 { SCHEMA } else { "" };
             conn.execute_batch(&format!(
-                "BEGIN IMMEDIATE; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
+                "BEGIN IMMEDIATE; {v1} {SCHEMA_V2} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
             ))?;
         }
 
@@ -136,7 +173,7 @@ impl LocalDb {
     /// Held documents, ordered by install epoch, then device sequence.
     pub fn held_documents(&self) -> Result<Vec<HeldDocument>, Error> {
         let mut stmt = self.conn.prepare(
-            "SELECT doc_id, install_epoch, device_sequence, receipt_number, bytes, signature,
+            "SELECT doc_id, install_epoch, device_sequence, receipt_number, doc_type, bytes, signature,
                     acknowledged_at IS NOT NULL
              FROM documents ORDER BY install_epoch, device_sequence",
         )?;
@@ -146,9 +183,10 @@ impl LocalDb {
                 install_epoch: r.get(1)?,
                 device_sequence: r.get(2)?,
                 receipt_number: r.get(3)?,
-                bytes: r.get(4)?,
-                signature: r.get(5)?,
-                acknowledged: r.get(6)?,
+                doc_type: r.get(4)?,
+                bytes: r.get(5)?,
+                signature: r.get(6)?,
+                acknowledged: r.get(7)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
