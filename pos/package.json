@@ -4,7 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "test": "vitest run"
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "tauri": "tauri"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
@@ -12,7 +15,10 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
     "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "jsdom": "^31.2.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
