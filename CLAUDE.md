@@ -13,16 +13,30 @@ The design is frozen. Your job is to implement it, not improve it.
 - Do not add dependencies, tables, endpoints or columns outside the task without asking.
 - Keep business logic in plain PHP services under `server/app/Modules/*`, not in controllers or Filament resources.
 
-## Slice workflow
+## Orchestrated build
 
-Slices and their rules in scope are listed in `docs/slices.md`.
+The main session is the orchestrator. It does not write code or tests itself. `docs/build-log.md` is the state file: re-read it after any context reset, before doing anything else.
 
-1. Plan the slice and list the tests per rule ID. Stop for my approval.
-2. Write the tests, see them fail, then implement until they pass.
-3. Run the full test suite and lint. If a command under "Commands" is still `<fill in>` and this slice creates it, fill it in.
-4. Run the `reviewer` subagent on the diff, passing it the slice number and the approved test list. Fix blocking findings and run it again, up to 3 rounds. If it still finds blocking issues, stop and show me.
-5. Show me the reviewer's final report and the diff summary. Stop for my approval before committing.
-6. Never resolve an ambiguous or wrong-seeming rule yourself: add it to `docs/questions.md` and stop.
+All work is on branch `build/r1`. For each slice in `docs/slices.md`, from the current one through slice 7:
+
+1. Write the plan and test list to `docs/build-log.md`.
+2. Run the `test-writer` subagent. It commits the tests as "Slice N tests".
+3. Run the `implementer` subagent until the slice's tests pass.
+4. Run the full suite and lint. If a command under "Commands" is still `<fill in>` and this slice creates it, the implementer fills it in.
+5. Run the `reviewer` subagent with the slice number, the approved test list and the slice's base commit. Have the implementer fix blocking findings and review again, up to 3 rounds.
+6. Commit as "Slice N: <name>" on branch `build/r1`.
+7. Log the slice result in `docs/build-log.md` and continue to the next slice.
+
+Open questions go to the `arbiter` subagent. Record its answers in `docs/questions.md` as "answered by arbiter <date>, pending owner review", and list them in the build log.
+
+Hard stops (stop and tell me):
+
+- an arbiter `ESCALATE`;
+- the reviewer still blocking after round 3;
+- a dependency outside the fixed stack;
+- the implementer reporting a wrong test;
+- anything needing a person (before slice 5, the accountant must confirm weighted-average cost under D4; slices 4 and 7 need a real Windows PC);
+- a push to `main`, which you never do.
 
 ## Layout
 - `server/`: Laravel API, stage-2 posting, Filament back office
