@@ -13,8 +13,9 @@ use Illuminate\Support\Facades\DB;
  * transaction. Every transaction not visible to that snapshot has an ID at or above it, so a
  * pull from that cursor returns any row such a transaction wrote, however late it commits;
  * duplicates are expected. Products and packs are the whole global catalog; batches and stock
- * are the device's branch only (row-level security limits them to the tenant). pack_prices,
- * credit_limits and deletions stay empty until the slices that create their sources.
+ * are the device's branch only (row-level security limits them to the tenant); credit_limits
+ * cover the whole tenant (Q-066). pack_prices and deletions stay empty until the slices that
+ * create their sources.
  */
 final class StateFeed
 {
@@ -44,7 +45,7 @@ final class StateFeed
                 'pack_prices' => [],
                 'batches' => $this->batches($device->branchId, $cursor),
                 'stock_snapshot' => $this->stock($device->branchId, $cursor),
-                'credit_limits' => [],
+                'credit_limits' => $this->creditLimits($cursor),
                 'deletions' => [],
             ],
             'posted_through' => $this->postedThrough($device->branchId),
@@ -138,6 +139,31 @@ final class StateFeed
              from stock_balances where branch_id = ? {$where} order by product_id, stock_state",
             [$branchId, ...$bindings],
         ));
+    }
+
+    /**
+     * Every customer of the tenant except the suspense customer, with its limit and khata
+     * balance (0 with no entries). A customer is re-sent when its own row or its khata_balances
+     * row changed at or above the cursor (SYN-1, ACC-1, Q-066).
+     */
+    private function creditLimits(?string $cursor): array
+    {
+        $sql = 'select c.id, c.credit_limit_paisa, coalesce(b.balance_paisa, 0) as balance_paisa
+                from customers c
+                left join khata_balances b on b.tenant_id = c.tenant_id and b.customer_id = c.id
+                where not c.is_suspense';
+        $bindings = [];
+
+        if ($cursor !== null) {
+            $sql .= ' and (c.change_xid >= ?::xid8 or b.change_xid >= ?::xid8)';
+            $bindings = [$cursor, $cursor];
+        }
+
+        return array_map(fn (object $c) => [
+            'customer_id' => (int) $c->id,
+            'limit_paisa' => (int) $c->credit_limit_paisa,
+            'balance_paisa' => (int) $c->balance_paisa,
+        ], DB::select($sql.' order by c.id', $bindings));
     }
 
     /**
