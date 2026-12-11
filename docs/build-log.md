@@ -13,13 +13,13 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 3 | Walking skeleton | merged 2026-12-11 (asadalihaider/pharmica#1) | b4addc8 |
 | 4 | Shell skeleton | merged 2026-12-11 (asadalihaider/pharmica#2); manual acceptance pending on Windows | 892d9d4 |
 | 6 | Khata, tenders and cash closing | merged 2026-12-11 (asadalihaider/pharmica#4); manual acceptance pending on Windows | cfe5189 |
-| 6b | Customer selection | PR open, branch `slice-6b-customer-selection`; manual acceptance pending on Windows | |
-| 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
+| 6b | Customer selection | merged 2026-12-11 (asadalihaider/pharmica#5); manual acceptance pending on Windows | 6586884 |
+| 7 | Offline hardening | branch `slice-7-offline-hardening`; stopped at planning: arbiter ESCALATE on Q-077–Q-082 | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
 
 Order: 4, 6, 6b, 7, then 5.
 
-Current slice: 6b (PR open; slice 7 starts after the merge)
+Current slice: 7 (waiting for the owner's answers to Q-077–Q-082)
 
 ## Arbiter answers pending owner review
 
@@ -374,3 +374,9 @@ Shell, Vitest (`pos/src`):
 - Implementation choices the reviewer found fine: a negative credit remaining is shown as is; a "Remove customer" button on the sale screen; an empty search returns everyone (the UI never sends one); a credit limit item without `name` fails the pull.
 - Result: server 146/146, Rust 46/46, Vitest 7/7; pint, rules:check (18 required rules), migration checksums, tsc, cargo fmt, clippy clean.
 - Manual acceptance pending (Windows 10 or 11): customer search and creation on the installed shell, an udhaar sale for a synced customer, and the customer linking after sync.
+
+### Slice 7: Offline hardening (SYN-2 journal and key backup, SYN-4, SYN-7, SYN-8, SYN-9)
+
+Branch: `slice-7-offline-hardening`, base commit 6586884 (main after PR #5). State: stopped before the plan and test list.
+
+Stopped 2026-12-11: arbiter ESCALATE on Q-077 (journal location, format and owner alert), Q-078 (licence lease), Q-079 (cashier PINs and the lock), Q-080 (posting a sequence fork), Q-081 (clock threshold, confirmation record, late-closing flag), Q-082 (what slice 7 builds of safe updates). Each has suggested options in `docs/questions.md`. Q-076 (SYN-1 in the registry) is also still open.
