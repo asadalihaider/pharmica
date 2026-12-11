@@ -49,7 +49,7 @@ Hard stops (stop and tell me):
 
 ## Commands
 - Server tests: `cd server && composer test` (recreates `pharmica_test` as a PostgreSQL superuser, migrates as `pharmica_owner`, runs PHPUnit as `pharmica_app`; superuser from `PGSUPER_URL`, default the local socket)
-- POS tests: `<fill in>`
-- Lint: `cd server && vendor/bin/pint --test && php artisan rules:check --env=testing && php artisan migrations:checksums --check --env=testing`
+- POS tests: `cd pos && npm test && (cd src-tauri && cargo test)` (Node from `pos/.nvmrc`, e.g. `nvm use`)
+- Lint: `cd server && vendor/bin/pint --test && php artisan rules:check --env=testing && php artisan migrations:checksums --check --env=testing`; POS: `cd pos && npx tsc --noEmit && (cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings)`
 - Migrate: `cd server && php artisan migrate --database=pgsql_owner` (new migration: then `php artisan migrations:checksums --write`)
 - Local PostgreSQL: there is no compose.yaml. Tests use the Homebrew `postgresql@18` server (18.4; CI pins `postgres:18.7`) on `127.0.0.1:5432`, data in `/opt/homebrew/var/postgresql@18`. Start it with `LC_ALL=en_US.UTF-8 /opt/homebrew/opt/postgresql@18/bin/pg_ctl -D /opt/homebrew/var/postgresql@18 -l /opt/homebrew/var/log/postgresql@18.log start` (without `LC_ALL` it refuses to start).
