@@ -2,6 +2,9 @@
 
 namespace Tests\Feature\Devices;
 
+use App\Modules\Tenancy\TenantContext;
+use App\Modules\Tenancy\TenantTransaction;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Tests\Support\DeviceFixtures;
@@ -10,7 +13,7 @@ use Tests\TestCase;
 /**
  * POST /devices/register with one-time enrolment codes (SYN-3, SYN-7; sync-api.yaml;
  * core-tables.md devices, device_epochs, enrolment_codes, find_enrolment; Q-023, Q-024,
- * Q-049, Q-050, Q-051, Q-053).
+ * Q-049, Q-050, Q-051, Q-053, Q-056).
  */
 class RegistrationTest extends TestCase
 {
@@ -249,6 +252,71 @@ class RegistrationTest extends TestCase
                 'select install_epoch, device_sequence from inbox order by install_epoch',
             )),
         );
+    }
+
+    /** Calls lock_branch_for_device_code as the app role in acme's tenant transaction; returns the error, if any. */
+    private function lockBranchAsAcme(int $branchId, ?callable $whileLocked = null): ?QueryException
+    {
+        try {
+            app(TenantTransaction::class)->run(
+                new TenantContext(tenantId: $this->acme['tenant_id'], role: 'manager'),
+                function () use ($branchId, $whileLocked) {
+                    DB::select('select lock_branch_for_device_code(?::bigint)', [$branchId]);
+                    if ($whileLocked !== null) {
+                        $whileLocked();
+                    }
+                },
+            );
+        } catch (QueryException $e) {
+            return $e;
+        }
+
+        return null;
+    }
+
+    public function test_SYN_3_lock_function_refuses_other_tenants_branch(): void
+    {
+        $bravo = $this->makeTenant('bravo');
+
+        // The function exists as contracted: SECURITY DEFINER, owned by the owner role,
+        // fixed search_path, EXECUTE for the application role only (core-tables.md, Q-056).
+        $fn = $this->fixture()->selectOne(
+            "select p.prosecdef, pg_get_userbyid(p.proowner) as owner, p.proconfig::text as config, p.proacl::text as acl
+             from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+             where n.nspname = 'public' and p.proname = 'lock_branch_for_device_code'",
+        );
+        $this->assertNotNull($fn, 'lock_branch_for_device_code does not exist.');
+        $this->assertTrue($fn->prosecdef);
+        $this->assertSame('pharmica_owner', $fn->owner);
+        $this->assertStringContainsString('search_path=', (string) $fn->config);
+        $this->assertNotNull($fn->acl, 'EXECUTE must not be left to PUBLIC');
+        $this->assertDoesNotMatchRegularExpression('/(^|[{,])=X/', $fn->acl, 'PUBLIC must not have EXECUTE');
+        $this->assertStringContainsString('pharmica_app=X', $fn->acl);
+
+        // No UPDATE grant on branches, on the table or any column (Q-056).
+        $this->assertFalse(DB::selectOne("select has_table_privilege('branches', 'UPDATE') as u")->u);
+        $this->assertFalse(DB::selectOne("select has_any_column_privilege('branches', 'UPDATE') as u")->u);
+
+        // Acme's own branch: the call succeeds and the row stays locked until the transaction ends.
+        $lockedElsewhere = null;
+        $error = $this->lockBranchAsAcme($this->acme['branch_id'], function () use (&$lockedElsewhere) {
+            try {
+                $this->fixture()->select('select 1 from branches where id = ? for update nowait', [$this->acme['branch_id']]);
+                $lockedElsewhere = false;
+            } catch (QueryException $e) {
+                $lockedElsewhere = str_contains($e->getMessage(), '55P03'); // lock_not_available
+            }
+        });
+        $this->assertNull($error, 'Locking the tenant\'s own branch failed: '.$error?->getMessage());
+        $this->assertTrue($lockedElsewhere, 'The branch row was not locked FOR UPDATE.');
+
+        // Another tenant's branch, and a branch id that does not exist, raise an error.
+        $missing = $this->fixture()->selectOne('select coalesce(max(id), 0) + 1000 as id from branches')->id;
+        foreach (['bravo\'s branch' => $bravo['branch_id'], 'nonexistent branch' => $missing] as $case => $branchId) {
+            $error = $this->lockBranchAsAcme($branchId);
+            $this->assertNotNull($error, "lock_branch_for_device_code accepted {$case}.");
+            $this->assertStringNotContainsString('42883', $error->getMessage(), $case); // undefined_function
+        }
     }
 
     public function test_SYN_7_enrolment_code_is_single_use(): void
