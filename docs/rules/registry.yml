@@ -4,11 +4,11 @@
 #   not_yet   its slice is not built yet
 # Each slice flips its in-scope rules to required as part of that slice.
 
-TXN-1: not_yet
-TXN-2: not_yet
+TXN-1: required
+TXN-2: required
 TXN-3: not_yet
 TXN-4: not_yet
-TXN-5: not_yet
+TXN-5: required
 
 SYN-1: not_yet
 SYN-2: not_yet
@@ -20,7 +20,7 @@ SYN-7: not_yet
 SYN-8: not_yet
 SYN-9: not_yet
 
-STK-1: not_yet
+STK-1: required
 STK-2: not_yet
 STK-3: not_yet
 STK-4: not_yet
