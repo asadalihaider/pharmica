@@ -13,13 +13,13 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 3 | Walking skeleton | merged 2026-12-11 (asadalihaider/pharmica#1) | b4addc8 |
 | 4 | Shell skeleton | merged 2026-12-11 (asadalihaider/pharmica#2); manual acceptance pending on Windows | 892d9d4 |
 | 6 | Khata, tenders and cash closing | merged 2026-12-11 (asadalihaider/pharmica#4); manual acceptance pending on Windows | cfe5189 |
-| 6b | Customer selection | in progress on branch `slice-6b-customer-selection` | |
+| 6b | Customer selection | PR open, branch `slice-6b-customer-selection`; manual acceptance pending on Windows | |
 | 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
 
 Order: 4, 6, 6b, 7, then 5.
 
-Current slice: 6b (in progress); then 7
+Current slice: 6b (PR open; slice 7 starts after the merge)
 
 ## Arbiter answers pending owner review
 
@@ -365,3 +365,12 @@ Shell, Vitest (`pos/src`):
 
 - `SYN_1 sale screen searches customers and shows credit remaining`
 - `SYN_1 sale screen creates a new customer and adds it to the sale`
+
+#### Progress and result
+
+- Tests: "Slice 6b tests" (6d1ad2a); no fixes needed.
+- Implementation in 5 small commits: state feed customer details; shell local customers table; shell search, creation, linking and credit remaining; Tauri commands; sale screen customer picker.
+- Review round 1: no blocking findings. Three minor code findings fixed before committing: a device upgraded from slice 6 now drops its state cursor so the next pull is full and fills customer names; `phone` and `client_uuid` must be present (null allowed) in a credit limit item; credit remaining uses the same wide arithmetic as the udhaar check. One minor finding left for the owner: SYN-1 stays `not_yet` in the registry (Q-076).
+- Implementation choices the reviewer found fine: a negative credit remaining is shown as is; a "Remove customer" button on the sale screen; an empty search returns everyone (the UI never sends one); a credit limit item without `name` fails the pull.
+- Result: server 146/146, Rust 46/46, Vitest 7/7; pint, rules:check (18 required rules), migration checksums, tsc, cargo fmt, clippy clean.
+- Manual acceptance pending (Windows 10 or 11): customer search and creation on the installed shell, an udhaar sale for a synced customer, and the customer linking after sync.

@@ -374,3 +374,7 @@ Question: a customer created offline travels inline with a device-made `client_u
 Options seen: add `client_uuid` (nullable) to `CreditLimitItem`. When it arrives, the device links its local customer to the server ID and uses kind `existing` from then on; until then it keeps kind `new` with the same `client_uuid` and limit 0.
 Status: answered by owner 2026-12-11 (option accepted). `CreditLimitItem` gains `client_uuid` (nullable). When it arrives the device links its local customer to the server ID and sends kind `existing` from then on; until then it keeps kind `new` with the same `client_uuid` and limit 0. Amended sync-api.yaml.
 
+## Q-076 SYN-1, ENG-1, Q-031: SYN-1 in the registry after slice 6b
+Question: slice 6b adds tests named `test_SYN_1_*` (customer search, offline creation, credit remaining), but the approved plan kept SYN-1 `not_yet` in `docs/rules/registry.yml` because most of SYN-1 (offline prescriptions, controlled medicines, provisional items, returns) belongs to other slices. Q-031 says a rule in scope becomes `required`. Should SYN-1 become `required` now (with a note on what is covered), or stay `not_yet` until its last part is built?
+Status: open (reviewer minor finding, slice 6b round 1); not blocking slice 6b.
+
