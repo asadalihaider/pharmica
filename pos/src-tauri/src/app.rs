@@ -1,5 +1,5 @@
 //! The Tauri app: opens the shell on the counter's data directory and exposes it to the
-//! React sale screen as commands. Calls run on blocking threads, never on the UI thread.
+//! React sale screen and shift panel as commands. Calls run on blocking threads, never on the UI thread.
 
 use std::sync::{Arc, Mutex};
 
@@ -9,7 +9,10 @@ use tauri::Manager;
 use crate::keystore::SystemKeyStore;
 use crate::printer::Printer;
 use crate::transport::HttpTransport;
-use crate::{CatalogPack, Identity, Pos, SaleInput, SaleLineInput};
+use crate::{
+    CatalogPack, CompletedPayout, CustomerInput, Identity, PayoutInput, Pos, SaleInput,
+    SaleLineInput, Shift, ShiftClosing, TenderInput,
+};
 
 type Shell = Arc<Mutex<Pos>>;
 
@@ -20,6 +23,31 @@ const KEY_SERVICE: &str = "PharmicaPro POS";
 struct SaleDraft {
     cashier_user_id: Option<i64>,
     lines: Vec<SaleLineInput>,
+    #[serde(default)]
+    tenders: Vec<TenderInput>,
+    #[serde(default)]
+    customer: Option<CustomerInput>,
+    #[serde(default)]
+    cash_rounding_paisa: i64,
+}
+
+#[derive(Deserialize)]
+struct PayoutDraft {
+    cashier_user_id: Option<i64>,
+    amount_paisa: i64,
+    reason: String,
+    #[serde(default)]
+    note: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct CloseDraft {
+    cashier_user_id: Option<i64>,
+    counted_cash_paisa: i64,
+}
+
+fn cashier(id: Option<i64>) -> Result<i64, String> {
+    id.ok_or_else(|| "enter the cashier's user ID first".to_string())
 }
 
 #[derive(Serialize)]
@@ -53,12 +81,12 @@ async fn complete_sale(
     sale: SaleDraft,
     utc_offset_minutes: i32,
 ) -> Result<Completed, String> {
-    let cashier_user_id = sale
-        .cashier_user_id
-        .ok_or_else(|| "enter the cashier's user ID first".to_string())?;
     let input = SaleInput {
-        cashier_user_id,
+        cashier_user_id: cashier(sale.cashier_user_id)?,
         lines: sale.lines,
+        tenders: sale.tenders,
+        customer: sale.customer,
+        cash_rounding_paisa: sale.cash_rounding_paisa,
     };
     with_shell(shell.inner().clone(), move |pos| {
         pos.set_utc_offset_minutes(utc_offset_minutes);
@@ -67,6 +95,57 @@ async fn complete_sale(
             receipt_number: done.receipt_number,
             printed: done.printed,
         })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn record_payout(
+    shell: tauri::State<'_, Shell>,
+    payout: PayoutDraft,
+    utc_offset_minutes: i32,
+) -> Result<CompletedPayout, String> {
+    let input = PayoutInput {
+        cashier_user_id: cashier(payout.cashier_user_id)?,
+        amount_paisa: payout.amount_paisa,
+        reason: payout.reason,
+        note: payout.note,
+    };
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.set_utc_offset_minutes(utc_offset_minutes);
+        pos.record_payout(&input)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn open_shift(
+    shell: tauri::State<'_, Shell>,
+    opening_float_paisa: i64,
+    utc_offset_minutes: i32,
+) -> Result<Shift, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.set_utc_offset_minutes(utc_offset_minutes);
+        pos.open_shift(opening_float_paisa)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn current_shift(shell: tauri::State<'_, Shell>) -> Result<Option<Shift>, String> {
+    with_shell(shell.inner().clone(), |pos| pos.current_shift()).await
+}
+
+#[tauri::command]
+async fn close_shift(
+    shell: tauri::State<'_, Shell>,
+    close: CloseDraft,
+    utc_offset_minutes: i32,
+) -> Result<ShiftClosing, String> {
+    let cashier_user_id = cashier(close.cashier_user_id)?;
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.set_utc_offset_minutes(utc_offset_minutes);
+        pos.close_shift(cashier_user_id, close.counted_cash_paisa)
     })
     .await
 }
@@ -131,6 +210,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             catalog,
             complete_sale,
+            record_payout,
+            open_shift,
+            current_shift,
+            close_shift,
             register,
             sync,
             identity
