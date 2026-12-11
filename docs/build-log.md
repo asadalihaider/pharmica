@@ -13,13 +13,13 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 3 | Walking skeleton | merged 2026-12-11 (asadalihaider/pharmica#1) | b4addc8 |
 | 4 | Shell skeleton | merged 2026-12-11 (asadalihaider/pharmica#2); manual acceptance pending on Windows | 892d9d4 |
 | 6 | Khata, tenders and cash closing | merged 2026-12-11 (asadalihaider/pharmica#4); manual acceptance pending on Windows | cfe5189 |
-| 6b | Customer selection | branch `slice-6b-customer-selection`; stopped at planning: arbiter ESCALATE on Q-074, Q-075 | |
+| 6b | Customer selection | in progress on branch `slice-6b-customer-selection` | |
 | 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
 
 Order: 4, 6, 6b, 7, then 5.
 
-Current slice: 6b (waiting for the owner's answers to Q-074, Q-075); then 7
+Current slice: 6b (in progress); then 7
 
 ## Arbiter answers pending owner review
 
@@ -322,3 +322,46 @@ Shell, Vitest (`pos/src`):
 Branch: `slice-6b-customer-selection`, base commit cfe5189 (main after PR #4). Scope from Q-073: search the synced customers, create a new customer offline, show the credit remaining. State: stopped before the plan and test list.
 
 Stopped 2026-12-11: arbiter ESCALATE on Q-074 (customer names and phones in `/sync/state`) and Q-075 (how the device learns the server ID of a customer it created offline). Both have suggested options in `docs/questions.md`.
+
+Resumed 2026-12-11 after the owner accepted the options for Q-074 and Q-075 (9882fe4: `name`, `phone`, `client_uuid` on `CreditLimitItem`).
+
+#### Plan
+
+Base commit: 9882fe4. Scope (Q-073): search the synced customers, create a new customer offline, show the credit remaining. Rules touched: SYN-1 (udhaar within the cached credit limit; stays `not_yet` in the registry, as most of SYN-1 is other slices), ACC-1, SYN-5 (state contents). No new server tables, endpoints or dependencies.
+
+Server (`server/`):
+
+- `StateFeed`: each `credit_limits` item gains `name`, `phone` (null when not recorded) and `client_uuid` (null unless created offline), from `customers` (Q-074, Q-075). Change tracking is unchanged (a name or phone edit already re-sends the customer, Q-066).
+
+Shell (`pos/`):
+
+- Local customers: `credit_limits` rows keep `name`, `phone` and `client_uuid` from `/sync/state`; customers created on this device are kept locally (`client_uuid`, name, phone, server ID null) until a `credit_limits` item with the same `client_uuid` arrives, which links them to the server ID (Q-075).
+- `search_customers(query)`: case-insensitive match on name or phone over synced customers and this device's unlinked offline customers; the suspense customer never appears (it is not sent). Each result gives the customer reference (existing server ID, or new with its `client_uuid`), name, phone, limit, balance and credit remaining.
+- `create_customer(name, phone)`: makes a `client_uuid` and stores the customer locally with limit 0; it travels inline (kind `new`) with the next sale, as slice 6 does. Name required; phone required by `sale.schema.json`.
+- Credit remaining = cached limit − cached balance − this device's own udhaar not yet reflected in the cached balance (the same figure slice 6 uses to refuse udhaar); 0 for an unlinked offline customer.
+- Sales for a customer created offline keep kind `new` with the same `client_uuid` until linked, then use kind `existing` with the server ID, even if the caller still passes the `client_uuid`.
+- UI: the sale screen gains a customer picker (search box, results with credit remaining, "New customer" with name and phone); the chosen customer goes into the sale draft. No other screens.
+
+#### Approved test list
+
+Server, `tests/Feature/Sync/StateTest.php` (additions):
+
+- `test_SYN_5_credit_limits_carry_name_phone_and_client_uuid`
+- `test_SYN_5_credit_limit_client_uuid_null_for_server_created_customer`
+
+Shell, Rust (`pos/src-tauri`):
+
+- `test_SYN_1_search_customers_by_name_or_phone`
+- `test_SYN_1_search_shows_credit_remaining`
+- `test_SYN_1_credit_remaining_counts_own_unsynced_udhaar`
+- `test_SYN_1_create_customer_offline_has_zero_credit`
+- `test_SYN_1_offline_customer_found_by_search_before_sync`
+- `test_ACC_1_offline_customer_sent_inline_until_linked`
+- `test_ACC_1_offline_customer_linked_by_client_uuid_from_state`
+- `test_ACC_1_linked_customer_sent_as_existing`
+- `test_SYN_1_create_customer_requires_name_and_phone`
+
+Shell, Vitest (`pos/src`):
+
+- `SYN_1 sale screen searches customers and shows credit remaining`
+- `SYN_1 sale screen creates a new customer and adds it to the sale`
