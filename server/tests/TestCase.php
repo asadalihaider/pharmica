@@ -76,13 +76,6 @@ abstract class TestCase extends BaseTestCase
             [$tenantId, $legalEntityId, 'B1'],
         )->id;
 
-        // Every tenant has one suspense customer, created with the tenant (core-tables.md section 3).
-        $db->insert(
-            "insert into customers (tenant_id, legal_entity_id, branch_id, name, credit_limit_paisa, is_suspense)
-             values (?, ?, ?, 'Suspense customer', 0, true)",
-            [$tenantId, $legalEntityId, $branchId],
-        );
-
         return ['tenant_id' => $tenantId, 'legal_entity_id' => $legalEntityId, 'branch_id' => $branchId, 'slug' => $slug];
     }
 

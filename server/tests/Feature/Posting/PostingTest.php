@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Posting;
 
+use App\Modules\Posting\DeviceStreamPoster;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -331,6 +333,84 @@ class PostingTest extends TestCase
         $suspense = $this->fixture()->selectOne('select id from customers where tenant_id = ? and is_suspense', [$this->acme['tenant_id']])->id;
         $details = json_decode($this->fixture()->selectOne('select details from document_flags')->details, true);
         $this->assertSame(['customer_id' => 424242, 'suspense_customer_id' => $suspense], $details);
+    }
+
+    public function test_TXN_1_suspense_customer_created_on_first_unknown_customer(): void
+    {
+        $suspenseCount = fn (array $tenant) => $this->fixture()->selectOne(
+            'select count(*) as n from customers where tenant_id = ? and is_suspense', [$tenant['tenant_id']],
+        )->n;
+        $unknownCustomer = fn (array $device, int $sequence) => $this->sale($device, $sequence,
+            [$this->saleLine($this->product['product_id'], $this->product['pack_id'], 1)],
+            body: ['customer' => ['kind' => 'existing', 'customer_id' => 424242]]);
+        $flaggedSuspense = fn (array $sale) => json_decode($this->fixture()->selectOne(
+            "select f.details from document_flags f
+             join documents d on d.tenant_id = f.tenant_id and d.id = f.document_id
+             join inbox i on i.tenant_id = d.tenant_id and i.id = d.inbox_id
+             where i.doc_id = ? and f.code = 'UNKNOWN_CUSTOMER'", [$sale['doc_id']],
+        )->details)->suspense_customer_id;
+
+        // A tenant starts without one; the first unknown customer creates it, with the document's legal entity and branch.
+        $this->assertSame(0, $suspenseCount($this->acme));
+        $first = $unknownCustomer($this->device, 1);
+        $this->sendSale($this->device, $first)->assertOk();
+        $this->assertSame('posted_flagged', $this->postingOf($first['doc_id'])->status);
+
+        $created = $this->fixture()->selectOne('select * from customers where tenant_id = ? and is_suspense', [$this->acme['tenant_id']]);
+        $this->assertSame($created->id, $flaggedSuspense($first));
+        $this->assertSame(
+            [$this->acme['legal_entity_id'], $this->acme['branch_id'], 0],
+            [$created->legal_entity_id, $created->branch_id, $created->credit_limit_paisa],
+        );
+
+        // Later postings reuse it.
+        $second = $unknownCustomer($this->device, 2);
+        $this->sendSale($this->device, $second)->assertOk();
+        $this->assertSame($created->id, $flaggedSuspense($second));
+        $this->assertSame(1, $suspenseCount($this->acme));
+
+        // Two postings in another tenant run at the same time on separate connections and create exactly one.
+        $globex = $this->makeTenant('globex');
+        $deviceA = $this->makeDevice($globex, 'G1');
+        $deviceB = $this->makeDevice($globex, 'G2');
+        $saleA = $unknownCustomer($deviceA, 1);
+        $saleB = $unknownCustomer($deviceB, 1);
+        Queue::fake();
+        $this->sendSale($deviceA, $saleA)->assertOk();
+        $this->sendSale($deviceB, $saleB)->assertOk();
+
+        // Each posting holds its transaction open after creating the customer, so the other's insert overlaps it.
+        $this->fixture()->unprepared(<<<'SQL'
+            CREATE FUNCTION test_slow_flag() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN PERFORM pg_sleep(1); RETURN NEW; END $$;
+            CREATE TRIGGER test_slow_flag BEFORE INSERT ON document_flags FOR EACH ROW EXECUTE FUNCTION test_slow_flag();
+        SQL);
+
+        try {
+            DB::disconnect('pgsql');
+            DB::disconnect('pgsql_fixture');
+            $pid = pcntl_fork();
+
+            if ($pid === 0) {
+                DB::purge('pgsql');
+                DB::purge('pgsql_fixture');
+                app(DeviceStreamPoster::class)->run($globex['tenant_id'], $deviceA['device_id'], 1);
+                posix_kill(posix_getpid(), SIGKILL);
+            }
+
+            // Both start together; each sleeps 1s after its insert, so the other's insert lands while it is open.
+            app(DeviceStreamPoster::class)->run($globex['tenant_id'], $deviceB['device_id'], 1);
+            pcntl_waitpid($pid, $status);
+        } finally {
+            $this->fixture()->unprepared('DROP TRIGGER test_slow_flag ON document_flags; DROP FUNCTION test_slow_flag();');
+        }
+
+        $this->assertSame('posted_flagged', $this->postingOf($saleA['doc_id'])->status);
+        $this->assertSame('posted_flagged', $this->postingOf($saleB['doc_id'])->status);
+        $this->assertSame(1, $suspenseCount($globex));
+        $this->assertSame($flaggedSuspense($saleA), $flaggedSuspense($saleB));
+        $this->assertNotSame($created->id, $flaggedSuspense($saleA));
+        $this->assertSame(1, $suspenseCount($this->acme));
     }
 
     public function test_TXN_1_device_documents_post_in_sequence_order(): void

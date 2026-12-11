@@ -97,6 +97,7 @@ class RowLevelSecurityTest extends TestCase
             $this->makeUser($tenant);
             $device = $this->makeDevice($tenant);
             $this->makeBatch($tenant, $product['product_id']);
+            $this->makeCustomer($tenant);
 
             // A posted, flagged sale and a hash conflict fill the inbox and ledger tables.
             $sale = $this->sale($device, 1, [$this->saleLine(999_999, 1, 1)]);
