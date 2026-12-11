@@ -252,3 +252,23 @@ Status: answered 2026-12-11 by the owner. **Contract amendment** (sync-api.yaml)
 Question: The server has only `POST /sync/documents`. Slice 4 is "sync with the skeleton" with SYN-3 (epoch issued at registration) and SYN-5 (re-download full state after a server epoch change). Q-039 says "SYN-5 is slice 4"; `/devices/register` is also tagged SYN-7 (slice 7), and Q-030 only says it is out of slice 2.
 Options seen: slice 4 builds both endpoints as contracted (registration with enrolment codes, rate limits and token revocation; `/sync/state` with the gap-safe cursor and full state); or slice 4 builds only `/devices/register`, with `/sync/state` returning what exists so far; or slice 4 syncs documents only, and registration and state come in a later slice.
 Status: answered 2026-12-11 by the owner. Slice 4 builds `/devices/register` and `/sync/state` as contracted. Registration: `enrolment_codes`, `find_enrolment`, the atomic claim, bound and unbound codes, revoking the old epoch's token, and rate limits. State: the gap-safe cursor and full state; lists whose tables do not exist yet (`pack_prices`, `credit_limits`) return empty arrays. An Artisan command `devices:enrolment-code {tenant} {branch} {--device=}` prints a new code; the Filament UI comes later. SYN-7 tests are added only for what slice 4 builds, and SYN-7 stays `not_yet` in the registry until slice 7.
+
+## Q-051 SYN-3, Q-023, Q-050: How a new device's code is chosen
+Question: An unbound enrolment code creates a new device with epoch 1, but nothing says how its `devices.code` (the `W3` in `B2-W3-E2-000453`) is chosen: format, numbering or who picks it. `enrolment_codes` has no device-code column and `devices:enrolment-code {tenant} {branch} {--device=}` takes no code.
+Options seen: the server numbers devices per branch at registration, `W{n}` with n one more than the branch's highest (under a lock or retry on the unique index); the manager supplies the code when creating the enrolment code (a new `--code=` option and an `enrolment_codes.device_code` column).
+Status: open. Arbiter ESCALATE 2026-12-11: no format, numbering or input is given; any answer adds behaviour or a field.
+
+## Q-052 SYN-7, Q-019, Q-050: created_by_user_id for codes made by the Artisan command
+Question: `enrolment_codes.created_by_user_id` is NOT NULL ("manager or owner who created it"), but `devices:enrolment-code {tenant} {branch} {--device=}` has no user.
+Options seen: add a required `--user=` option, checked to be a manager or owner of that tenant; use the tenant's owner; make the column nullable for command-line codes.
+Status: open. Arbiter ESCALATE 2026-12-11: each option changes the contract or the Q-050 answer.
+
+## Q-053 SYN-7, Q-024: Registration rate-limit numbers
+Question: `POST /devices/register` is rate-limited per IP address and per code, returning 429, but no attempt counts or windows are written down.
+Options seen: for example 10 attempts per IP per minute and 5 attempts per code per 15 minutes (the code's lifetime), using Laravel's rate limiter on Redis.
+Status: open. Arbiter ESCALATE 2026-12-11: the numbers would be a new limit.
+
+## Q-054 SYN-5, Q-050: How /sync/state finds changes and deletions, and what it covers
+Question: The cursor is "a transaction-snapshot watermark" that is gap-safe and "includes deletions", but core-tables.md has no change-tracking columns and no tombstone table. Also: (a) does `products` (and `packs`) carry all global products, or only the tenant's `tenant_products`; (b) is `stock_snapshot` the device's own branch only (`stock_balances` rows for that branch, one per product and stock state)?
+Options seen: (1) changes found with PostgreSQL's `xmin` and `pg_current_snapshot()`: the cursor holds the snapshot's xmin, and rows whose `xmin` is at or above it, or in the snapshot's in-progress list, are re-sent (no new columns), with deletions recorded by triggers into a new insert-only `state_deletions` table (tenancy columns, entity, entity id, txid); (2) a `change_seq` column on each synced table, set from a sequence by trigger, with a tombstone table; for both, since nothing deletes catalog rows in slice 4, the deletions list may stay empty until catalog editing exists. Scope: products and packs of the tenant's `tenant_products`; stock for the device's branch only.
+Status: open. Arbiter ESCALATE 2026-12-11: the change and deletion mechanism needs columns or tables not in the contract, and the product and branch scope is not written down.
