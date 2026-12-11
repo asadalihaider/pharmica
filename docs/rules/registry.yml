@@ -11,10 +11,10 @@ TXN-4: not_yet
 TXN-5: required
 
 SYN-1: not_yet
-SYN-2: not_yet
-SYN-3: not_yet
+SYN-2: required
+SYN-3: required
 SYN-4: not_yet
-SYN-5: not_yet
+SYN-5: required
 SYN-6: not_yet
 SYN-7: not_yet
 SYN-8: not_yet
