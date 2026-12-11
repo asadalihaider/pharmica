@@ -11,7 +11,7 @@ Branch: `build/r1`
 | 1 | Contracts | done (before orchestrated mode) | cd029bc |
 | 2 | Foundation | done (before orchestrated mode) | 641df5a |
 | 3 | Walking skeleton | done (before orchestrated mode) | 6e1d5bd, 9176130 |
-| 4 | Shell skeleton | in progress (owner answered Q-056, confirmed Q-057, Q-058) | |
+| 4 | Shell skeleton | review round 1 blocking; stopped on arbiter ESCALATE Q-059, Q-060 | |
 | 6 | Khata, tenders and cash closing | not started | |
 | 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
@@ -148,3 +148,12 @@ Manual acceptance pending (Windows 10 or 11): silent receipt printing on an 80 m
 - Tests fix 1 committed: 82860f9 (Q-055 tests).
 - First implementer run was stopped by the owner before any change. Second run stopped before writing code and reported two slice-2 tests that the contracted slice-4 tables break, plus the `FOR UPDATE` grant question. Arbiter: both tests wrong (Q-057, Q-058, pending owner review; to be fixed as "Slice 4 tests (fix 2)"); grant question ESCALATE (Q-056). Stopped 2026-12-11.
 - Owner answered Q-056 (lock function, contract amendment) and confirmed Q-057, Q-058 on 2026-12-11. Next: "Slice 4 tests (fix 2)" for the two slice-2 tests and `test_SYN_3_lock_function_refuses_other_tenants_branch`, then the implementer.
+- Tests fix 2: 8ecb491 (Q-057, Q-058 slice-2 tests; Q-056 lock test).
+- Implementer done (uncommitted in the working tree): server 109/109, Rust 18/18, Vitest 2/2; pint, rules:check, checksums, tsc, cargo fmt and clippy clean. Posting does not read classifications yet, so the Q-055 posting default is not applied there.
+- Review round 1 (2026-12-11), three blocking:
+  1. `pos/src/SaleScreen.tsx`: displayed line amounts and total use JS `number` arithmetic (fractional, can pass 2^53). Code fix for the implementer.
+  2. Line amount rounded half up (`pos.rs`, `SaleScreen.tsx`): SAF-2 leaves the direction open. Arbiter ESCALATE, Q-059.
+  3. `pack_mrp_paisa` is the reference MRP, not the lowest batch MRP on hand (sale.schema.json, STK-2). Arbiter ESCALATE, Q-060.
+  Minor: lines sent with rx `capture_level` `none` (will flag `CAPTURE_INCOMPLETE` once posting checks it); controlled products sellable without a batch; `captured_offline` means "last sync attempt failed"; enrolment code upper-cased before hashing.
+- Implementer notes for the owner: a partial unique index `rule_versions_one_in_force` enforces "one in force" (Q-027); "in force" read as `in_force_from <= current_date`, so a future-dated version taking force by date alone re-sends nothing; Windows printing and keyring untested on Windows; server URL and printer name from `PHARMICA_API_URL` and `PHARMICA_PRINTER`; cashier ID typed by hand until SYN-7; `server_epoch` still the config value (Q-039).
+- Stopped 2026-12-11 on Q-059 and Q-060.

@@ -290,3 +290,13 @@ Status: answered 2026-12-11 (owner confirmed). The test is wrong: its list is ou
 ## Q-058 TEN-1, TEN-2, Q-050: Slice-2 test has no enrolment code fixtures
 Question: `test_TEN_1_raw_sql_as_app_role_sees_only_current_tenant` requires fixture rows from more than one tenant in every tenant-owned table. Slice 4 creates the tenant-owned `enrolment_codes`, but the test's fixtures create no enrolment codes. The implementer reported it as a wrong test.
 Status: answered 2026-12-11 (owner confirmed). The test is wrong: its fixtures are incomplete. They must create an enrolment code for each tenant, so `enrolment_codes` gets the same cross-tenant check; the table stays tenant-owned with forced row-level security. Relies on core-tables.md §1 ("Row-level security is enabled and `FORCE`d") and §2 `enrolment_codes` (tenancy columns), and TEN-3, whose single exception covers only the unique index. To be fixed by the test writer as "Slice 4 tests (fix 2)".
+
+## Q-059 SAF-2: Rounding direction of a fractional line amount
+Question: A line sold in loose units has amount quantity_base_units × pack price ÷ pack_units, which can be fractional. SAF-2 says "rounded once per line" and "Until legal advice decides the rounding stance, a bill may exceed the exact total by at most Rs 1, and such bills are flagged", but gives no direction. The slice-4 shell rounds half up, which the reviewer flagged as resolving an open rule in code (half up can put a line above the exact MRP amount).
+Options seen: round down (never above the exact amount; the store loses under one paisa per line); round half up (within SAF-2's Rs 1 tolerance, flagged `MRP_TOLERANCE_EXCEEDED` when the bill exceeds it); round up.
+Status: open. Arbiter ESCALATE 2026-12-11: no source gives a direction, and "Selling above that is blocked" against the Rs 1 tolerance supports more than one reading.
+
+## Q-060 STK-2, SAF-2, sale.schema.json: Pack MRP on the slice-4 sale screen
+Question: sale.schema.json says `pack_mrp_paisa` for an unknown batch is "the lowest MRP that may be on hand or the picked batch's MRP (STK-2)". STK-2 is not in any slice yet (registry `not_yet`). The slice-4 shell sends the pack's `reference_mrp_paisa` with `batch_source` `unconfirmed` and ignores the synced batches, so it can charge more than the lowest printed batch MRP on hand.
+Options seen: slice 4 implements the lowest-MRP selection from the synced batches (STK-2's pricing part only, with a test); or slice 4 keeps the reference MRP and STK-2 pricing comes in a named later slice (an interim exception to sale.schema.json, written down).
+Status: open. Arbiter ESCALATE 2026-12-11: sale.schema.json requires the lowest MRP, but STK-2 is not in slice 4's rules and no source allows an interim price.
