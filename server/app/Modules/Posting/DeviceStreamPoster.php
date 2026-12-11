@@ -14,16 +14,18 @@ use Throwable;
 
 /**
  * Stage 2 for one (device, install epoch): posts its pending documents one at a time in
- * device-sequence order, each in its own tenant transaction (TXN-1, TXN-5, Q-004).
+ * device-sequence order, each in its own tenant transaction (TXN-1, TXN-5, Q-004), whatever
+ * their doc_type: sales, pay-outs and shift closings share one sequence (Q-063, Q-064).
  *
  * A gap in the sequence is waited on until the timeout (Q-035), counted from the earliest
  * document waiting behind it; then the next document posts with SEQUENCE_GAP. A document
  * that fills a gap late posts when it arrives. A document under review does not stop the
- * stream; nothing in sale schema_version 1 depends on another document, so nothing is held
- * (Q-034). A posting that fails is rolled back and the stream stops there so order is kept;
- * the sweeper retries it. Temporary failures (serialisation, deadlock, lost connection) do not
- * count. After 5 counted failures the document goes to review as POSTING_FAILED and the
- * stream moves on; a document later resolved from review posts out of order (Q-042).
+ * stream; nothing in sale, payout or shift_close schema_version 1 depends on another
+ * document, so nothing is held (Q-034). A posting that fails is rolled back and the stream
+ * stops there so order is kept; the sweeper retries it. Temporary failures (serialisation,
+ * deadlock, lost connection) do not count. After 5 counted failures the document goes to
+ * review as POSTING_FAILED and the stream moves on; a document later resolved from review
+ * posts out of order (Q-042).
  */
 final class DeviceStreamPoster
 {
@@ -35,7 +37,10 @@ final class DeviceStreamPoster
     public function __construct(
         private readonly TenantTransaction $transaction,
         private readonly DatabaseManager $db,
-        private readonly SalePoster $poster,
+        private readonly PostingRecorder $recorder,
+        private readonly SalePoster $sales,
+        private readonly PayoutPoster $payouts,
+        private readonly ShiftClosePoster $closings,
     ) {}
 
     public function run(int $tenantId, int $deviceId, int $installEpoch): void
@@ -142,7 +147,7 @@ final class DeviceStreamPoster
         )->s;
 
         $next = $db->selectOne(
-            "select i.id, i.tenant_id, i.legal_entity_id, i.branch_id, i.doc_id, i.doc_type, i.schema_version,
+            "select i.id, i.tenant_id, i.legal_entity_id, i.branch_id, i.device_id, i.doc_id, i.doc_type, i.schema_version,
                     i.install_epoch, i.device_sequence, encode(i.raw_bytes, 'hex') as raw_hex
              from inbox i join document_postings p on p.tenant_id = i.tenant_id and p.inbox_id = i.id
              where i.device_id = ? and i.install_epoch = ? and p.status = 'pending'
@@ -175,7 +180,16 @@ final class DeviceStreamPoster
         }
 
         $current = $next->id;
-        $this->poster->post($db, $next, $gap);
+        $document = $this->recorder->decode($db, $next);
+
+        // Each doc_type has its own poster; each creates its documents row (TXN-5, Q-063, Q-064).
+        if ($document !== null) {
+            match ($document->doc_type) {
+                'sale' => $this->sales->post($db, $next, $document, $gap),
+                'payout' => $this->payouts->post($db, $next, $document, $gap),
+                'shift_close' => $this->closings->post($db, $next, $document, $gap),
+            };
+        }
 
         return true;
     }
