@@ -58,7 +58,7 @@ final class SalePoster
 
         $customer = $document->body->customer ?? null;
         if ($customer !== null && $customer->kind === 'existing' && ! $this->exists($db, 'customers', (int) $customer->customer_id)) {
-            $suspense = $db->selectOne('select id from customers where is_suspense')->id;
+            $suspense = $this->suspenseCustomer($db, $row);
             $flags[] = [null, 'UNKNOWN_CUSTOMER', ['customer_id' => (int) $customer->customer_id, 'suspense_customer_id' => $suspense]];
         }
 
@@ -114,6 +114,23 @@ final class SalePoster
         }
 
         return $db->selectOne('select id from products where is_suspense')->id;
+    }
+
+    /**
+     * Gets or creates the tenant's suspense customer inside the posting transaction, with the
+     * legal entity and branch of the document being posted. Concurrent postings create exactly
+     * one: the insert waits on the per-tenant partial unique index (Q-046).
+     */
+    private function suspenseCustomer(Connection $db, object $row): int
+    {
+        $db->insert(
+            "insert into customers (tenant_id, legal_entity_id, branch_id, name, credit_limit_paisa, is_suspense)
+             values (?, ?, ?, 'Suspense customer', 0, true)
+             on conflict (tenant_id) where is_suspense do nothing",
+            [$row->tenant_id, $row->legal_entity_id, $row->branch_id],
+        );
+
+        return $db->selectOne('select id from customers where is_suspense')->id;
     }
 
     /** The batch is recorded only when the line names this branch's batch of the same product. */
