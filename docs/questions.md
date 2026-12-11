@@ -232,3 +232,23 @@ Status: answered 2026-12-11. **Contract amendment** (sync-api.yaml): a batch hol
 ## Q-046 TXN-1, core-tables.md: Who creates the tenant's suspense customer
 Question: core-tables.md says the suspense customer is "created with the tenant", but there is no tenant-creation path yet, so only the test fixture created it. A tenant without one could not post a sale with an unknown customer.
 Status: answered 2026-12-11 (the founder's instruction labelled it Q-045; recorded here because Q-045 is the batch-maximum question). **Contract amendment** (core-tables.md `customers`): posting gets or creates the tenant's suspense customer inside the posting transaction, with `INSERT … ON CONFLICT DO NOTHING` on the per-tenant partial unique index and then a select. Its legal entity and branch come from the document being posted. The fixture-only creation is removed. The application role gets `INSERT` on `customers` for this.
+
+## Q-047 SYN-2: Tenant public key for the journal
+Question: SYN-2 says each journal entry is "encrypted to a tenant public key". No contract carries a tenant public key to the device, no table holds a tenant key pair, and no encryption scheme is named. Also, slices.md puts "journal drive" in slice 7, but SYN-2 is in slice 4: which slice builds the journal?
+Options seen: a `journal_public_key` (for example X25519, sealed-box encryption) on RegisterResponse or in the state payload, with a per-tenant key pair on the server; or build the journal in slice 7 and leave it out of slice 4.
+Status: open. Arbiter ESCALATE 2026-12-11: the docs set no key transport, format or slice; answering needs a new field or table and a design choice.
+
+## Q-048 SYN-2: Wrapping the local database key with the tenant recovery key
+Question: SYN-2 says the local database key is "wrapped with a tenant recovery key held on the server". No endpoint, field, table or column covers how the wrapped key reaches the server, or how the device gets the recovery key.
+Options seen: the server sends a tenant recovery public key and the device uploads the wrapped database key (a new endpoint or a field on registration, plus storage per device and epoch); or the device uploads the database key and the server wraps it.
+Status: open. Arbiter ESCALATE 2026-12-11: needs a new endpoint, fields or table, and a choice between designs.
+
+## Q-049 SYN-3: How the device learns its branch code
+Question: The receipt number is `branch-device-epoch-sequence` (`B2-W3-E2-000453`). `branches.code` holds the branch part, but RegisterResponse returns only `device_id`, `device_code`, `install_epoch` and `device_token`, and the state payload carries no branch field.
+Options seen: add `branch_code` to RegisterResponse; or add it to StateResponse.
+Status: open. Arbiter ESCALATE 2026-12-11: the contract never sends the branch code; any answer amends sync-api.yaml.
+
+## Q-050 SYN-3, SYN-5: Does slice 4 build /devices/register and /sync/state on the server?
+Question: The server has only `POST /sync/documents`. Slice 4 is "sync with the skeleton" with SYN-3 (epoch issued at registration) and SYN-5 (re-download full state after a server epoch change). Q-039 says "SYN-5 is slice 4"; `/devices/register` is also tagged SYN-7 (slice 7), and Q-030 only says it is out of slice 2.
+Options seen: slice 4 builds both endpoints as contracted (registration with enrolment codes, rate limits and token revocation; `/sync/state` with the gap-safe cursor and full state); or slice 4 builds only `/devices/register`, with `/sync/state` returning what exists so far; or slice 4 syncs documents only, and registration and state come in a later slice.
+Status: open. Arbiter ESCALATE 2026-12-11: slice scope is not settled by the decisions, rules, contracts or answers.
