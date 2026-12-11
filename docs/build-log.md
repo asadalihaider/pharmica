@@ -11,7 +11,7 @@ Branch: `build/r1`
 | 1 | Contracts | done (before orchestrated mode) | cd029bc |
 | 2 | Foundation | done (before orchestrated mode) | 641df5a |
 | 3 | Walking skeleton | done (before orchestrated mode) | 6e1d5bd, 9176130 |
-| 4 | Shell skeleton | stopped after tests (c6e02c3): arbiter ESCALATE on Q-055 | |
+| 4 | Shell skeleton | in progress (owner answered Q-055) | |
 | 6 | Khata, tenders and cash closing | not started | |
 | 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
@@ -105,6 +105,8 @@ Server, `tests/Feature/Sync/StateTest.php`:
 - `test_SYN_5_posted_through_per_device_and_epoch_in_branch`
 - `test_SYN_5_state_requires_device_token`
 - `test_SYN_5_malformed_cursor_returns_400`
+- `test_SYN_5_unclassified_product_sent_as_acknowledgement` (Q-055, fix 1)
+- `test_SYN_5_classification_change_resends_product` (Q-055, fix 1)
 
 Shell, Rust (`pos/src-tauri`):
 
@@ -141,3 +143,4 @@ Manual acceptance pending (Windows 10 or 11): silent receipt printing on an 80 m
 - Tooling treated as standard for the fixed stack (logged for owner review): `tauri-build` (build dependency of Tauri 2), `@types/react` and `@types/react-dom` (TypeScript types for React), `@testing-library/dom` (peer of `@testing-library/react`). The POS front end needs Node 22.12 or later (`pos/.nvmrc` = 24) for Vitest 5 and jsdom 31.
 - Rate limiter: Laravel's `cache.limiter` store is Redis outside tests and the array store in tests (no Redis on this Mac).
 - Stopped 2026-12-11 before the implementer: arbiter ESCALATE on Q-055 (classification tables, defaults for unlinked or unclassified products, change tracking for classifications).
+- Owner answered Q-055 on 2026-12-11 (contract amendment). Plan addition: slice 4 creates `rule_versions` and `concept_classifications` as contracted, with `change_xid`; two tests added through "Slice 4 tests (fix 1)".

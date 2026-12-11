@@ -1,6 +1,6 @@
 # Core tables (contract)
 
-Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051 and Q-054. Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
+Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051, Q-054 and Q-055. Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
 
 Conventions:
 
@@ -223,7 +223,7 @@ Primary key `id`. Classification is not stored on the concept; it lives per rule
 
 ### Change tracking for `/sync/state` (SYN-5, Q-054)
 
-Every table that `/sync/state` serves (`products`, `packs`, `batches`, `stock_balances`) has:
+Every table that `/sync/state` serves (`products`, `packs`, `batches`, `stock_balances`, and for product classification `rule_versions` and `concept_classifications`, Q-055) has:
 
 | Column | Type | Null | Rule |
 |---|---|---|---|
@@ -233,6 +233,8 @@ Every table that `/sync/state` serves (`products`, `packs`, `batches`, `stock_ba
 - Not the system `xmin` column and not a sequence.
 - The cursor is `pg_snapshot_xmin(pg_current_snapshot())`, taken in the same read transaction as the pull. A pull returns rows with `change_xid >= cursor`; duplicates are expected.
 - `deletions` stays an empty list until a slice deletes synced rows; `state_deletions` is built then.
+- A product is re-sent when its own `change_xid` or its concept's classification `change_xid` (under the rule version in force) is at or above the cursor; a change to which rule version is in force re-sends every product (Q-055).
+- A product with no concept, or whose concept has no classification under the rule version in force, is sent and posted as `capture_level` `acknowledgement`, `controlled` false (Q-055).
 
 ## 4. `inbox` (stage 1)
 
