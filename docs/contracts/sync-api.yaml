@@ -4,7 +4,7 @@ info:
   version: "1"
   description: |
     Device-facing API for the POS shell.
-    Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-041, Q-044 and Q-045. Changes need a questions.md entry.
+    Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-041, Q-044, Q-045 and Q-049. Changes need a questions.md entry.
     Every response, including errors, carries `server_epoch` and `server_time`.
     Every schema property carries `x-rule` with the rule IDs it traces to.
     Money is integer paisa; quantity is integer base units.
@@ -216,12 +216,16 @@ components:
       allOf:
         - $ref: "#/components/schemas/ServerMeta"
         - type: object
-          required: [device_id, device_code, install_epoch, device_token]
+          required: [device_id, branch_code, device_code, install_epoch, device_token]
           properties:
             device_id:
               allOf:
                 - $ref: "#/components/schemas/ServerId"
               x-rule: [SYN-7]
+            branch_code:
+              type: string
+              description: Branch part of the printed receipt number (branches.code, e.g. B2; Q-049).
+              x-rule: [SYN-3]
             device_code:
               type: string
               description: Device part of the printed receipt number (e.g. W3).
