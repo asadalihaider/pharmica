@@ -17,15 +17,17 @@ The design is frozen. Your job is to implement it, not improve it.
 
 The main session is the orchestrator. It does not write code or tests itself. `docs/build-log.md` is the state file: re-read it after any context reset, before doing anything else.
 
-All work is on branch `build/r1`. Run the remaining slices in `docs/slices.md` in the order 4, 6, 7, then 5. For each slice:
+Each slice gets its own branch off up-to-date `main` (for example `slice-6-khata-tenders-closing`). Run the remaining slices in `docs/slices.md` in the order 4, 6, 7, then 5. For each slice:
+
+0. Create the slice branch from up-to-date `main`. Start only once the previous slice's PR is merged.
 
 1. Write the plan and test list to `docs/build-log.md`.
 2. Run the `test-writer` subagent. It commits the tests as "Slice N tests".
 3. Run the `implementer` subagent until the slice's tests pass.
 4. Run the full suite and lint. If a command under "Commands" is still `<fill in>` and this slice creates it, the implementer fills it in.
 5. Run the `reviewer` subagent with the slice number, the approved test list and the slice's base commit. Send blocking findings in code to the implementer and blocking findings in a test to the test writer, then review again, up to 3 rounds.
-6. Commit as "Slice N: <name>" on branch `build/r1`.
-7. Log the slice result in `docs/build-log.md` and continue to the next slice.
+6. Commit the implementation on the slice branch as small commits, one per function or task (each migration, module, command, screen, fix). Never put the whole slice in one commit.
+7. Log the slice result in `docs/build-log.md`, push the slice branch and open a PR. Stop there: I review and merge it. The next slice starts only after the merge.
 
 Slices 4 and 7 build and run their automated tests on this Mac. A real Windows PC is needed only for manual acceptance (silent printing, cash drawer, install and update on Windows 10 or 11). List those checks under the slice in `docs/build-log.md` as "manual acceptance pending" and continue.
 
@@ -40,7 +42,8 @@ Hard stops (stop and tell me):
 - a dependency outside the fixed stack;
 - slice 5, until I provide the accountant's worked examples (ENG-2);
 - anything else needing a person (manual acceptance on Windows for slices 4 and 7 is logged, not a stop);
-- a push to `main`, which you never do.
+- an open slice PR waiting for my review and merge;
+- a push to `main`, or merging a PR, which you never do.
 
 ## Layout
 - `server/`: Laravel API, stage-2 posting, Filament back office
