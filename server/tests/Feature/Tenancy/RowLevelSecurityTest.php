@@ -101,11 +101,15 @@ class RowLevelSecurityTest extends TestCase
             $this->makeBatch($tenant, $product['product_id']);
             $customer = $this->makeCustomer($tenant);
 
-            // A posted, flagged sale (cash and udhaar, slice 6), a shift closing and a hash
-            // conflict fill the inbox and ledger tables, khata and tender sub-ledgers included.
+            // A posted, flagged sale (cash and udhaar, and cash rounding for a CASH_ROUNDING
+            // posting fact, slice 6), a shift closing and a hash conflict fill the inbox and
+            // ledger tables, khata, tender and posting-fact tables included. The line is 100
+            // paisa, rounded by -4 to a total of 96, paid 46 cash + 50 udhaar (no TENDER_MISMATCH).
             $sale = $this->sale($device, 1, [$this->saleLine(999_999, 1, 1)], body: [
                 'customer' => ['kind' => 'existing', 'customer_id' => $customer],
-                'tenders' => [['method' => 'cash', 'amount_paisa' => 50], ['method' => 'udhaar', 'amount_paisa' => 50]],
+                'tenders' => [['method' => 'cash', 'amount_paisa' => 46], ['method' => 'udhaar', 'amount_paisa' => 50]],
+                'cash_rounding_paisa' => -4,
+                'total_paisa' => 96,
             ]);
             $this->sendSale($device, $sale)->assertOk();
             $this->sendSale($device, $this->shiftClose($device, 2))->assertOk();
