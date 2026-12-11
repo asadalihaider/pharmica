@@ -536,6 +536,80 @@ class StateTest extends TestCase
         $this->assertSame($xid, $db->selectOne('select change_xid::text as x from customers where id = ?', [$sana])->x);
     }
 
+    /** @return array<int, array{name: mixed, phone: mixed, client_uuid: mixed}> by customer ID; each key must be present (sync-api.yaml CreditLimitItem, Q-074, Q-075) */
+    private function customerDetailsOf(TestResponse $response): array
+    {
+        $details = [];
+        foreach ($response->json('changes.credit_limits') as $item) {
+            foreach (['name', 'phone', 'client_uuid'] as $key) {
+                $this->assertArrayHasKey($key, $item, "credit_limits item {$key} (sync-api.yaml CreditLimitItem)");
+            }
+            $details[$item['customer_id']] = ['name' => $item['name'], 'phone' => $item['phone'], 'client_uuid' => $item['client_uuid']];
+        }
+        ksort($details);
+
+        return $details;
+    }
+
+    public function test_SYN_5_credit_limits_carry_name_phone_and_client_uuid(): void
+    {
+        $bilal = $this->makeCustomer($this->acme, 'Bilal Ahmed');
+        $this->fixture()->update("update customers set phone = '03211234567' where id = ?", [$bilal]);
+        $this->setCreditLimit($bilal, 50_000);
+        // No phone recorded: phone is null (Q-074).
+        $sana = $this->makeCustomer($this->acme, 'Sana');
+
+        // A customer created offline carries the client_uuid it was created with (Q-075),
+        // and the name and phone from the document (Q-069).
+        $uuid = (string) Str::uuid7();
+        $this->udhaarSale($this->device, 1, $this->newCustomer($uuid, 'Ayesha Khan', '03001234567'), 400);
+        $offline = $this->fixture()->selectOne('select id from customers where client_uuid = ?', [$uuid])->id;
+
+        $full = $this->state($this->device);
+
+        $full->assertOk()->assertJsonPath('full', true);
+        $expected = [
+            $bilal => ['name' => 'Bilal Ahmed', 'phone' => '03211234567', 'client_uuid' => null],
+            $sana => ['name' => 'Sana', 'phone' => null, 'client_uuid' => null],
+            $offline => ['name' => 'Ayesha Khan', 'phone' => '03001234567', 'client_uuid' => $uuid],
+        ];
+        ksort($expected);
+        $this->assertSame($expected, $this->customerDetailsOf($full));
+        // Limits and balances are unchanged by the new keys (Q-066).
+        $limits = [$bilal => [50_000, 0], $sana => [0, 0], $offline => [0, 400]];
+        ksort($limits);
+        $this->assertSame($limits, $this->creditLimitsOf($full));
+
+        // A name or phone edit re-sends the customer with the new values (Q-066, Q-074).
+        $this->fixture()->update("update customers set name = 'Sana Iqbal', phone = '03451112222' where id = ?", [$sana]);
+        $incremental = $this->state($this->device, $full->json('cursor'));
+        $incremental->assertOk()->assertJsonPath('full', false);
+        $this->assertSame(
+            [$sana => ['name' => 'Sana Iqbal', 'phone' => '03451112222', 'client_uuid' => null]],
+            $this->customerDetailsOf($incremental),
+        );
+    }
+
+    public function test_SYN_5_credit_limit_client_uuid_null_for_server_created_customer(): void
+    {
+        $serverCreated = $this->makeCustomer($this->acme, 'Imran');
+        $this->setCreditLimit($serverCreated, 10_000);
+        $this->udhaarSale($this->device, 1, $this->existingCustomer($serverCreated), 1_000);
+        $uuid = (string) Str::uuid7();
+        $this->udhaarSale($this->device, 2, $this->newCustomer($uuid, 'Offline Ayesha', '03001234567'), 200);
+
+        $response = $this->state($this->device);
+
+        $response->assertOk();
+        $details = $this->customerDetailsOf($response);
+        $this->assertArrayHasKey($serverCreated, $details);
+        $this->assertNull($details[$serverCreated]['client_uuid']);
+        $this->assertSame('Imran', $details[$serverCreated]['name']);
+        // Only the customer created offline carries a client_uuid, and it is its own.
+        $withUuid = array_filter($details, fn ($d) => $d['client_uuid'] !== null);
+        $this->assertSame([$uuid], array_values(array_map(fn ($d) => $d['client_uuid'], $withUuid)));
+    }
+
     public function test_SYN_5_posted_through_per_device_and_epoch_in_branch(): void
     {
         config()->set('sync.sequence_gap_timeout_seconds', 600);

@@ -12,7 +12,7 @@ use crate::Error;
 /// Name of the database key in secure storage.
 pub const DATABASE_KEY: &str = "pharmica-pos-database-key";
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA: &str = "
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -97,6 +97,21 @@ const SCHEMA_V2: &str = "
     DELETE FROM meta WHERE key IN ('shift_id', 'shift_business_date');
 ";
 
+/// Schema version 3 (slice 6b; SYN-1, ACC-1; Q-073, Q-074, Q-075): the name, phone and
+/// client_uuid of each cached customer, and the customers created on this device, kept until a
+/// `credit_limits` item with the same client_uuid links them to their server ID.
+const SCHEMA_V3: &str = "
+    ALTER TABLE credit_limits ADD COLUMN name TEXT NOT NULL DEFAULT '';
+    ALTER TABLE credit_limits ADD COLUMN phone TEXT;
+    ALTER TABLE credit_limits ADD COLUMN client_uuid TEXT;
+    CREATE TABLE local_customers (
+        client_uuid TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        customer_id INTEGER
+    );
+";
+
 /// A document the shell holds (SYN-5).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeldDocument {
@@ -155,8 +170,16 @@ impl LocalDb {
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version < SCHEMA_VERSION {
             let v1 = if version < 1 { SCHEMA } else { "" };
+            let v2 = if version < 2 { SCHEMA_V2 } else { "" };
+            // An existing database has cached customers without names or phones: drop the state
+            // cursor so the next pull is a full pull and fills them in (SYN-5, Q-074, Q-075).
+            let refill = if version >= 1 {
+                "DELETE FROM meta WHERE key = 'cursor';"
+            } else {
+                ""
+            };
             conn.execute_batch(&format!(
-                "BEGIN IMMEDIATE; {v1} {SCHEMA_V2} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
+                "BEGIN IMMEDIATE; {v1} {v2} {SCHEMA_V3} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
             ))?;
         }
 

@@ -1,5 +1,5 @@
 //! The Tauri app: opens the shell on the counter's data directory and exposes it to the
-//! React sale screen and shift panel as commands. Calls run on blocking threads, never on the UI thread.
+//! React sale screen (with customer selection) and shift panel as commands. Calls run on blocking threads, never on the UI thread.
 
 use std::sync::{Arc, Mutex};
 
@@ -10,8 +10,8 @@ use crate::keystore::SystemKeyStore;
 use crate::printer::Printer;
 use crate::transport::HttpTransport;
 use crate::{
-    CatalogPack, CompletedPayout, CustomerInput, Identity, PayoutInput, Pos, SaleInput,
-    SaleLineInput, Shift, ShiftClosing, TenderInput,
+    CatalogPack, CompletedPayout, CustomerInput, CustomerSummary, Identity, PayoutInput, Pos,
+    SaleInput, SaleLineInput, Shift, ShiftClosing, TenderInput,
 };
 
 type Shell = Arc<Mutex<Pos>>;
@@ -95,6 +95,29 @@ async fn complete_sale(
             receipt_number: done.receipt_number,
             printed: done.printed,
         })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn search_customers(
+    shell: tauri::State<'_, Shell>,
+    query: String,
+) -> Result<Vec<CustomerSummary>, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.search_customers(&query)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn create_customer(
+    shell: tauri::State<'_, Shell>,
+    name: String,
+    phone: String,
+) -> Result<CustomerSummary, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.create_customer(&name, &phone)
     })
     .await
 }
@@ -210,6 +233,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             catalog,
             complete_sale,
+            search_customers,
+            create_customer,
             record_payout,
             open_shift,
             current_shift,

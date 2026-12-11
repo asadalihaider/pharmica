@@ -44,6 +44,32 @@
 //!   `TenderTotal { method: String, amount_paisa: i64 }`.
 //! - Refusals (udhaar without a customer or beyond the cached credit limit, a non-cash tender
 //!   without a reference, a pay-out of 0) are `Error::Invalid` and save nothing.
+//!
+//! Slice 6b (customer selection; SYN-1, ACC-1; build-log.md slice 6b plan; Q-073, Q-074, Q-075)
+//! adds:
+//!
+//! - `pharmica_pos::CustomerSummary { customer: CustomerInput, name: String,
+//!   phone: Option<String>, limit_paisa: i64, balance_paisa: i64, credit_remaining_paisa: i64 }`
+//!   (deriving at least `Clone`, `Debug`, `PartialEq`), exported from the crate root. `customer` is the reference to put in a sale:
+//!   `CustomerInput::Existing { customer_id }` for a synced customer (or a customer created on
+//!   this device once linked), `CustomerInput::New { client_uuid, name, phone }` for a customer
+//!   created on this device and not yet linked. `limit_paisa` and `balance_paisa` are the cached
+//!   values from `/sync/state` (0 and 0 for an unlinked offline customer);
+//!   `credit_remaining_paisa` is limit - cached balance - this device's own udhaar not yet
+//!   reflected in the cached balance (the figure slice 6 refuses udhaar by), 0 for an unlinked
+//!   offline customer.
+//! - `Pos::search_customers(&self, query: &str) -> Result<Vec<CustomerSummary>, Error>`:
+//!   case-insensitive match on name or phone over the synced customers and this device's
+//!   unlinked offline customers; a linked customer appears once, as `Existing`. Order is not
+//!   specified (tests sort).
+//! - `Pos::create_customer(&mut self, name: &str, phone: &str) -> Result<CustomerSummary, Error>`:
+//!   makes a lowercase `client_uuid`, stores the customer locally (limit 0) and returns its
+//!   summary with `CustomerInput::New`. Works offline and never calls the transport. An empty
+//!   name or phone is `Error::Invalid` and stores nothing.
+//! - `/sync/state` `credit_limits` items carry `name`, `phone` (nullable) and `client_uuid`
+//!   (nullable). An item whose `client_uuid` is one this device created links that customer to
+//!   `customer_id`; from then on a sale given `CustomerInput::New` with that `client_uuid` is
+//!   sent as `{ "kind": "existing", "customer_id": ... }` and checked against the server limit.
 
 #![allow(dead_code)]
 
@@ -586,14 +612,46 @@ pub fn held_documents_json(pos: &Pos) -> Vec<Value> {
         .collect()
 }
 
-/// Sets the credit_limits the fake server returns from /sync/state (sync-api.yaml CreditLimitItem).
+/// Sets the credit_limits the fake server returns from /sync/state (sync-api.yaml CreditLimitItem):
+/// customers named "Customer <id>" with no phone, not created offline.
 pub fn serve_credit_limits(server: &FakeServer, limits: &[(i64, i64, i64)]) {
     let items: Vec<Value> = limits
         .iter()
         .map(|(customer_id, limit_paisa, balance_paisa)| {
-            json!({ "customer_id": customer_id, "limit_paisa": limit_paisa, "balance_paisa": balance_paisa })
+            credit_limit_item(
+                *customer_id,
+                &format!("Customer {customer_id}"),
+                None,
+                None,
+                *limit_paisa,
+                *balance_paisa,
+            )
         })
         .collect();
+    serve_customers(server, items);
+}
+
+/// One sync-api.yaml CreditLimitItem (Q-066, Q-074, Q-075).
+pub fn credit_limit_item(
+    customer_id: i64,
+    name: &str,
+    phone: Option<&str>,
+    client_uuid: Option<&str>,
+    limit_paisa: i64,
+    balance_paisa: i64,
+) -> Value {
+    json!({
+        "customer_id": customer_id,
+        "name": name,
+        "phone": phone,
+        "client_uuid": client_uuid,
+        "limit_paisa": limit_paisa,
+        "balance_paisa": balance_paisa
+    })
+}
+
+/// Sets the credit_limits items the fake server returns from /sync/state.
+pub fn serve_customers(server: &FakeServer, items: Vec<Value>) {
     server.with(|s| s.changes["credit_limits"] = json!(items));
 }
 

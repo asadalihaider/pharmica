@@ -1,5 +1,5 @@
-// The one sale screen (slice 4; tender entry from slice 6, ACC-4). Money is integer paisa and
-// quantities integer base units (sale.schema.json). A receipt shows only after the shell
+// The one sale screen (slice 4; tender entry from slice 6, ACC-4; customer selection from slice
+// 6b, SYN-1, Q-073). Money is integer paisa and quantities integer base units (sale.schema.json). A receipt shows only after the shell
 // confirms the bill is saved (SYN-2).
 import { useEffect, useState } from "react";
 
@@ -16,10 +16,26 @@ export type TenderMethod = "cash" | "card" | "jazzcash" | "easypaisa" | "raast" 
 
 export type Tender = { method: TenderMethod; amount_paisa: number; reference?: string };
 
+/** The sale's customer (sale.schema.json customer): synced, or created on this device (Q-008). */
+export type CustomerRef =
+  | { kind: "existing"; customer_id: number }
+  | { kind: "new"; client_uuid: string; name: string; phone: string };
+
+/** A customer as the shell's search_customers and create_customer return it (Q-073). */
+export type CustomerSummary = {
+  customer: CustomerRef;
+  name: string;
+  phone: string | null;
+  limit_paisa: number;
+  balance_paisa: number;
+  credit_remaining_paisa: number;
+};
+
 export type SaleDraft = {
   cashier_user_id?: number;
   lines: { pack_id: number; quantity_base_units: number }[];
   tenders?: Tender[];
+  customer?: CustomerRef;
 };
 
 const TENDER_METHODS: { value: TenderMethod; label: string }[] = [
@@ -41,7 +57,12 @@ export type Completed = { receipt_number: string; printed: boolean };
 export type SaleApi = {
   catalog(): Promise<CatalogPack[]>;
   completeSale(sale: SaleDraft): Promise<Completed>;
+  searchCustomers?(query: string): Promise<CustomerSummary[]>;
+  createCustomer?(name: string, phone: string): Promise<CustomerSummary>;
 };
+
+/** Wait after the last keystroke before searching. */
+const SEARCH_DEBOUNCE_MS = 150;
 
 type Line = { pack: CatalogPack; quantity_base_units: number };
 
@@ -78,6 +99,12 @@ export function SaleScreen({ api, cashierUserId }: { api: SaleApi; cashierUserId
   const [tenderMethod, setTenderMethod] = useState<TenderMethod>("cash");
   const [tenderAmount, setTenderAmount] = useState("");
   const [reference, setReference] = useState("");
+  const [customer, setCustomer] = useState<CustomerSummary | null>(null);
+  const [customerQuery, setCustomerQuery] = useState("");
+  const [customerResults, setCustomerResults] = useState<CustomerSummary[]>([]);
+  const [creatingCustomer, setCreatingCustomer] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newPhone, setNewPhone] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -89,6 +116,46 @@ export function SaleScreen({ api, cashierUserId }: { api: SaleApi; cashierUserId
       live = false;
     };
   }, [api]);
+
+  // Search as the cashier types; nothing is searched for an empty box.
+  useEffect(() => {
+    const query = customerQuery.trim();
+    if (query === "" || !api.searchCustomers) {
+      setCustomerResults([]);
+      return;
+    }
+    let live = true;
+    const timer = setTimeout(() => {
+      api.searchCustomers?.(query).then(
+        (found) => live && setCustomerResults(found),
+        (e: unknown) => live && setError(String(e instanceof Error ? e.message : e)),
+      );
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [api, customerQuery]);
+
+  function chooseCustomer(chosen: CustomerSummary) {
+    setCustomer(chosen);
+    setCustomerQuery("");
+    setCustomerResults([]);
+    setCreatingCustomer(false);
+    setError(null);
+  }
+
+  async function createCustomer() {
+    if (!api.createCustomer) return;
+    try {
+      const created = await api.createCustomer(newName.trim(), newPhone.trim());
+      setNewName("");
+      setNewPhone("");
+      chooseCustomer(created);
+    } catch (e) {
+      setError(`The customer was not created: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
 
   const parsedQuantity = /^[1-9][0-9]{0,6}$/.test(quantity.trim()) ? Number(quantity.trim()) : null;
   const total = lines.reduce<bigint>(
@@ -136,11 +203,13 @@ export function SaleScreen({ api, cashierUserId }: { api: SaleApi; cashierUserId
     // No tenders entered: the shell takes the whole total in cash.
     if (tenders.length > 0) draft.tenders = tenders;
     if (cashierUserId !== undefined) draft.cashier_user_id = cashierUserId;
+    if (customer !== null) draft.customer = customer.customer;
     try {
       const done = await api.completeSale(draft);
       setReceipt(done);
       setLines([]);
       setTenders([]);
+      setCustomer(null);
     } catch (e) {
       setError(`The bill was not saved: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -172,6 +241,53 @@ export function SaleScreen({ api, cashierUserId }: { api: SaleApi; cashierUserId
       <p data-testid="sale-total" data-paisa={String(total)}>
         Total {rupees(total)}
       </p>
+      {api.searchCustomers && api.createCustomer && (
+        <fieldset>
+          <legend>Customer</legend>
+          {customer && (
+            <p>
+              Customer: {customer.name}
+              {customer.phone ? ` (${customer.phone})` : ""}, credit remaining{" "}
+              {rupees(exact(customer.credit_remaining_paisa))}{" "}
+              <button type="button" onClick={() => setCustomer(null)}>
+                Remove customer
+              </button>
+            </p>
+          )}
+          <label>
+            Customer search
+            <input value={customerQuery} onChange={(e) => setCustomerQuery(e.target.value)} />
+          </label>
+          <ul>
+            {customerResults.map((c) => (
+              <li key={c.customer.kind === "existing" ? `e${c.customer.customer_id}` : `n${c.customer.client_uuid}`}>
+                <button type="button" onClick={() => chooseCustomer(c)}>
+                  {c.name}
+                  {c.phone ? ` ${c.phone}` : ""}: credit {rupees(exact(c.credit_remaining_paisa))}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => setCreatingCustomer(true)}>
+            New customer
+          </button>
+          {creatingCustomer && (
+            <div>
+              <label>
+                Customer name
+                <input value={newName} onChange={(e) => setNewName(e.target.value)} />
+              </label>
+              <label>
+                Customer phone
+                <input inputMode="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} />
+              </label>
+              <button type="button" onClick={createCustomer}>
+                Create customer
+              </button>
+            </div>
+          )}
+        </fieldset>
+      )}
       <fieldset>
         <legend>Tenders</legend>
         <label>

@@ -2,7 +2,14 @@
 // The commands are in src-tauri/src/app.rs.
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useState } from "react";
-import { type CatalogPack, type Completed, type SaleApi, type SaleDraft, SaleScreen } from "./SaleScreen";
+import {
+  type CatalogPack,
+  type Completed,
+  type CustomerSummary,
+  type SaleApi,
+  type SaleDraft,
+  SaleScreen,
+} from "./SaleScreen";
 import { type CloseDraft, type PayoutDraft, type Shift, type ShiftApi, type ShiftClosing, ShiftPanel } from "./ShiftPanel";
 
 type Identity = { device_id: number; branch_code: string; device_code: string; install_epoch: number };
@@ -12,6 +19,8 @@ const utcOffsetMinutes = () => -new Date().getTimezoneOffset();
 const api: SaleApi = {
   catalog: () => invoke<CatalogPack[]>("catalog"),
   completeSale: (sale: SaleDraft) => invoke<Completed>("complete_sale", { sale, utcOffsetMinutes: utcOffsetMinutes() }),
+  searchCustomers: (query: string) => invoke<CustomerSummary[]>("search_customers", { query }),
+  createCustomer: (name: string, phone: string) => invoke<CustomerSummary>("create_customer", { name, phone }),
 };
 
 const shiftApi: ShiftApi = {

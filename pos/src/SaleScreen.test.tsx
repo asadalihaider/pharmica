@@ -17,7 +17,24 @@
 // "Reference" field and an "Add tender" button. A card or wallet tender without a reference is
 // not added and shows a role="alert" message. The draft sent to completeSale carries
 // tenders: { method, amount_paisa, reference? }[] in the order added (sale.schema.json tenders).
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+//
+// SYN-1 (slice 6b, Q-073): customer selection on the same screen. `api` gains two members,
+// optional on SaleApi so screens built without them (the tests above) still type-check:
+//   searchCustomers(query: string): Promise<CustomerSummary[]>   the shell's search_customers
+//   createCustomer(name: string, phone: string): Promise<CustomerSummary>   create_customer
+// CustomerSummary, as the shell sends it: { customer, name, phone: string | null, limit_paisa,
+// balance_paisa, credit_remaining_paisa }, where customer is the reference for the sale:
+// { kind: "existing", customer_id } or { kind: "new", client_uuid, name, phone } (sale.schema.json
+// customer). Nothing is searched until the cashier types.
+// UI: a "Customer search" field; typing searches with the text typed (calling searchCustomers as
+// the cashier types, at most a short debounce). Each result is a button whose accessible name
+// contains the customer's name and whose text shows the credit remaining as rupees() (e.g.
+// "Rs 40.00"). Clicking a result makes it the sale's customer. A "New customer" button shows
+// "Customer name" and "Customer phone" fields and a "Create customer" button, which calls
+// createCustomer and makes the created customer the sale's customer; a failure shows a
+// role="alert" message. The chosen customer's name shows on the screen, and the draft sent to
+// completeSale carries `customer` exactly as the summary's `customer`.
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SaleScreen } from "./SaleScreen";
 
@@ -161,5 +178,111 @@ describe("SaleScreen", () => {
     for (const n of numbersIn(draft)) {
       expect(Number.isInteger(n)).toBe(true);
     }
+  });
+
+  it("SYN_1 sale screen searches customers and shows credit remaining", async () => {
+    const bilal = {
+      customer: { kind: "existing" as const, customer_id: 42 },
+      name: "Bilal Ahmed",
+      phone: "03211234567",
+      limit_paisa: 5000,
+      balance_paisa: 1000,
+      credit_remaining_paisa: 4000,
+    };
+    const ayesha = {
+      customer: { kind: "new" as const, client_uuid: "0190a6f0-0000-7000-8000-00000000abcd", name: "Bilal Ayesha", phone: "03001112222" },
+      name: "Bilal Ayesha",
+      phone: "03001112222",
+      limit_paisa: 0,
+      balance_paisa: 0,
+      credit_remaining_paisa: 0,
+    };
+    const api = {
+      catalog: vi.fn(async () => catalog),
+      completeSale: vi.fn(async (_sale: unknown): Promise<Completed> => ({ receipt_number: "B2-W3-E2-000001", printed: true })),
+      searchCustomers: vi.fn(async (query: string) => (/bil/i.test(query) ? [bilal, ayesha] : [])),
+      createCustomer: vi.fn(async (_name: string, _phone: string) => {
+        throw new Error("not used");
+      }),
+    };
+    render(<SaleScreen api={api} />);
+    await screen.findByRole("button", { name: /panadol/i });
+
+    // Nothing is searched before the cashier types.
+    expect(api.searchCustomers).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/customer search/i), { target: { value: "bil" } });
+
+    // Each result shows the credit remaining in rupees.
+    const result = await screen.findByRole("button", { name: /bilal ahmed/i });
+    expect(api.searchCustomers).toHaveBeenLastCalledWith("bil");
+    expect(result.textContent).toContain("Rs 40.00");
+    const offline = await screen.findByRole("button", { name: /bilal ayesha/i });
+    expect(offline.textContent).toContain("Rs 0.00");
+
+    // Choosing a result puts that customer in the sale, with an udhaar tender up to the credit.
+    fireEvent.click(result);
+    expect(screen.getAllByText(/bilal ahmed/i).length).toBeGreaterThan(0);
+    await addLine(/panadol/i, 4);
+    fireEvent.change(screen.getByLabelText(/tender method/i), { target: { value: "udhaar" } });
+    fireEvent.change(screen.getByLabelText(/tender amount/i), { target: { value: "500" } });
+    fireEvent.click(screen.getByRole("button", { name: /add tender/i }));
+    fireEvent.click(screen.getByRole("button", { name: /complete sale/i }));
+    await act(async () => {});
+
+    expect(api.completeSale).toHaveBeenCalledTimes(1);
+    const draft = api.completeSale.mock.calls[0][0] as { customer?: unknown; tenders?: unknown };
+    expect(draft.customer).toEqual({ kind: "existing", customer_id: 42 });
+    expect(draft.tenders).toEqual([{ method: "udhaar", amount_paisa: 500 }]);
+    expect(api.createCustomer).not.toHaveBeenCalled();
+    for (const n of numbersIn(draft)) {
+      expect(Number.isInteger(n)).toBe(true);
+    }
+  });
+
+  it("SYN_1 sale screen creates a new customer and adds it to the sale", async () => {
+    const clientUuid = "0190a6f0-1111-7000-8000-000000001234";
+    const api = {
+      catalog: vi.fn(async () => catalog),
+      completeSale: vi.fn(async (_sale: unknown): Promise<Completed> => ({ receipt_number: "B2-W3-E2-000001", printed: true })),
+      searchCustomers: vi.fn(async (_query: string) => []),
+      createCustomer: vi.fn(async (name: string, phone: string) => {
+        // As the shell: a name and a phone are required (sale.schema.json customer).
+        if (name.trim() === "" || phone.trim() === "") throw new Error("a new customer needs a name and a phone");
+        return {
+          customer: { kind: "new" as const, client_uuid: clientUuid, name, phone },
+          name,
+          phone,
+          limit_paisa: 0,
+          balance_paisa: 0,
+          credit_remaining_paisa: 0,
+        };
+      }),
+    };
+    render(<SaleScreen api={api} />);
+    await screen.findByRole("button", { name: /panadol/i });
+
+    fireEvent.click(screen.getByRole("button", { name: /new customer/i }));
+
+    // Without a phone the customer is not created and a message shows.
+    fireEvent.change(screen.getByLabelText(/customer name/i), { target: { value: "Zainab Malik" } });
+    fireEvent.click(screen.getByRole("button", { name: /create customer/i }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText(/customer name/i), { target: { value: "Zainab Malik" } });
+    fireEvent.change(screen.getByLabelText(/customer phone/i), { target: { value: "03007654321" } });
+    fireEvent.click(screen.getByRole("button", { name: /create customer/i }));
+
+    await waitFor(() => expect(api.createCustomer).toHaveBeenLastCalledWith("Zainab Malik", "03007654321"));
+    expect((await screen.findAllByText(/zainab malik/i)).length).toBeGreaterThan(0);
+
+    // The new customer travels with the sale, paid in cash (no credit for a new customer, Q-008).
+    await addLine(/brufen/i, 1);
+    fireEvent.click(screen.getByRole("button", { name: /complete sale/i }));
+    await act(async () => {});
+
+    expect(api.completeSale).toHaveBeenCalledTimes(1);
+    const draft = api.completeSale.mock.calls[0][0] as { customer?: unknown };
+    expect(draft.customer).toEqual({ kind: "new", client_uuid: clientUuid, name: "Zainab Malik", phone: "03007654321" });
   });
 });

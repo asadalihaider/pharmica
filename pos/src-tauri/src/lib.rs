@@ -1,5 +1,5 @@
-//! PharmicaPro POS shell (slices 4 and 6): encrypted local database, one sale screen with
-//! tenders and a shift panel, receipt printing, device registration and sync with the server
+//! PharmicaPro POS shell (slices 4, 6 and 6b): encrypted local database, one sale screen with
+//! tenders and customer selection and a shift panel, receipt printing, device registration and sync with the server
 //! (SYN-2, SYN-3, SYN-5, SYN-6, ACC-1, ACC-4).
 
 mod app;
@@ -12,8 +12,9 @@ pub mod transport;
 
 pub use app::run;
 pub use pos::{
-    CatalogPack, CompletedPayout, CompletedSale, CustomerInput, Identity, PayoutInput, Pos,
-    SaleInput, SaleLineInput, Shift, ShiftClosing, TenderInput, TenderTotal, SIGNING_KEY,
+    CatalogPack, CompletedPayout, CompletedSale, CustomerInput, CustomerSummary, Identity,
+    PayoutInput, Pos, SaleInput, SaleLineInput, Shift, ShiftClosing, TenderInput, TenderTotal,
+    SIGNING_KEY,
 };
 
 use std::fmt;
