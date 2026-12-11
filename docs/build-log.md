@@ -11,10 +11,12 @@ Branch: `build/r1`
 | 1 | Contracts | done (before orchestrated mode) | cd029bc |
 | 2 | Foundation | done (before orchestrated mode) | 641df5a |
 | 3 | Walking skeleton | done (before orchestrated mode) | 6e1d5bd, 9176130 |
-| 4 | Shell skeleton | not started; needs a real Windows PC | |
-| 5 | Costing and purchases | not started; needs the accountant to confirm weighted-average cost (D4) first | |
+| 4 | Shell skeleton | not started; manual acceptance on Windows to follow | |
 | 6 | Khata, tenders and cash closing | not started | |
-| 7 | Offline hardening | not started; needs a real Windows PC | |
+| 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
+| 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
+
+Order: 4, 6, 7, then 5.
 
 Current slice: 4
 

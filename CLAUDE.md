@@ -17,15 +17,19 @@ The design is frozen. Your job is to implement it, not improve it.
 
 The main session is the orchestrator. It does not write code or tests itself. `docs/build-log.md` is the state file: re-read it after any context reset, before doing anything else.
 
-All work is on branch `build/r1`. For each slice in `docs/slices.md`, from the current one through slice 7:
+All work is on branch `build/r1`. Run the remaining slices in `docs/slices.md` in the order 4, 6, 7, then 5. For each slice:
 
 1. Write the plan and test list to `docs/build-log.md`.
 2. Run the `test-writer` subagent. It commits the tests as "Slice N tests".
 3. Run the `implementer` subagent until the slice's tests pass.
 4. Run the full suite and lint. If a command under "Commands" is still `<fill in>` and this slice creates it, the implementer fills it in.
-5. Run the `reviewer` subagent with the slice number, the approved test list and the slice's base commit. Have the implementer fix blocking findings and review again, up to 3 rounds.
+5. Run the `reviewer` subagent with the slice number, the approved test list and the slice's base commit. Send blocking findings in code to the implementer and blocking findings in a test to the test writer, then review again, up to 3 rounds.
 6. Commit as "Slice N: <name>" on branch `build/r1`.
 7. Log the slice result in `docs/build-log.md` and continue to the next slice.
+
+Slices 4 and 7 build and run their automated tests on this Mac. A real Windows PC is needed only for manual acceptance (silent printing, cash drawer, install and update on Windows 10 or 11). List those checks under the slice in `docs/build-log.md` as "manual acceptance pending" and continue.
+
+Test fixes: when the reviewer finds a blocking problem in a test, or the implementer reports a wrong test and the arbiter confirms it is wrong, send it to the test writer. The test writer fixes it and commits "Slice N tests (fix K)". The implementer's no-change check and the reviewer's tests-frozen check use the latest "Slice N tests" commit, fix commits included. If the arbiter says the test is right, the implementer carries on. If a test is wrong because of a rule, contract or decision, that is an arbiter `ESCALATE`, not a test fix.
 
 Open questions go to the `arbiter` subagent. Record its answers in `docs/questions.md` as "answered by arbiter <date>, pending owner review", and list them in the build log.
 
@@ -34,8 +38,8 @@ Hard stops (stop and tell me):
 - an arbiter `ESCALATE`;
 - the reviewer still blocking after round 3;
 - a dependency outside the fixed stack;
-- the implementer reporting a wrong test;
-- anything needing a person (before slice 5, the accountant must confirm weighted-average cost under D4; slices 4 and 7 need a real Windows PC);
+- slice 5, until I provide the accountant's worked examples (ENG-2);
+- anything else needing a person (manual acceptance on Windows for slices 4 and 7 is logged, not a stop);
 - a push to `main`, which you never do.
 
 ## Layout

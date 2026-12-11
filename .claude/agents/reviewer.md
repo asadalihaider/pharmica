@@ -43,7 +43,9 @@ A slice number, the approved test list from the slice plan (and any dependencies
 8. **Where logic lives.** Business logic is in plain PHP services under `server/app/Modules/*`, not in controllers, Filament resources, models' event hooks or routes.
 9. **Ambiguity.** If the code resolves a rule that is ambiguous instead of raising it in `docs/questions.md`, that is a finding.
 10. **Tests pass.** Run the full test suite and report the result.
-11. **Tests frozen.** Find the "Slice N tests" commit (`git log --grep "^Slice N tests$"`) and run `git diff <that commit> -- server/tests` (plus the POS test directory, if any), including untracked test files. Any change to a test file after that commit is blocking. If there is no such commit, that is blocking.
+11. **Tests frozen.** Find the latest test commit of the slice, "Slice N tests" or "Slice N tests (fix K)" (`git log -1 --format=%H -E --grep "^Slice N tests( \(fix [0-9]+\))?$"`), and run `git diff <that commit> -- server/tests` (plus the POS test directory, if any), including untracked test files. Any change to a test file after that commit is blocking. If there is no "Slice N tests" commit, that is blocking. Report which commit you used.
+
+A blocking problem in a test itself (it tests the wrong thing, is weak against its rule, or fails for the wrong reason) is reported as a finding with **In:** test, so the orchestrator sends it to the test writer. If the test is wrong because a rule, contract or decision is wrong or unclear, say so: that goes to the arbiter, not to a test fix.
 
 ## Report
 

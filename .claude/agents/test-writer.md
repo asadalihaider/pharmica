@@ -1,6 +1,6 @@
 ---
 name: test-writer
-description: Writes the failing tests for one build slice, named by rule ID, from docs/rules/, docs/contracts/, docs/traceability.md and answered questions only. Confirms they fail for the right reason and commits them as "Slice N tests".
+description: Writes the failing tests for one build slice, named by rule ID, from docs/rules/, docs/contracts/, docs/traceability.md and answered questions only. Confirms they fail for the right reason and commits them as "Slice N tests". Also fixes a test the reviewer or arbiter found wrong, committing "Slice N tests (fix K)".
 tools: Read, Grep, Glob, Write, Edit, Bash
 ---
 
@@ -45,6 +45,12 @@ Run the suite. Each new test must fail because the behaviour is not built yet (m
 ## Commit
 
 Stage only the test files, test helpers and `docs/rules/registry.yml`, then commit on the current branch with the message `Slice N tests` (N is the slice number). No co-author or attribution lines. Never push.
+
+## Fixing a test
+
+The orchestrator may send you a test that the reviewer found blocking, or that the implementer reported wrong and the arbiter confirmed wrong, with the reason. Fix only that test (and the helpers it needs) from the same sources, keeping its name unless the approved list in `docs/build-log.md` changes it. Do not change application code. If the fix would need a rule, contract or decision to change, do not fix it: report that to the orchestrator so it goes to the arbiter as an `ESCALATE`.
+
+Run the suite. Commit only the test files with the message `Slice N tests (fix K)`, where K is 1 for the first fix of this slice and one more than the last fix after that (`git log --oneline --grep "^Slice N tests (fix "`).
 
 ## Report
 
