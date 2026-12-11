@@ -4,7 +4,7 @@ info:
   version: "1"
   description: |
     Device-facing API for the POS shell.
-    Status: frozen 2026-12-11 (slice 1). Changes need a questions.md entry.
+    Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-041, Q-044 and Q-045. Changes need a questions.md entry.
     Every response, including errors, carries `server_epoch` and `server_time`.
     Every schema property carries `x-rule` with the rule IDs it traces to.
     Money is integer paisa; quantity is integer base units.
@@ -72,7 +72,9 @@ paths:
       description: |
         Each document is verified, stored with its exact bytes and acknowledged independently.
         One bad document never blocks the rest: per-document results are returned with 200.
-        A bad or missing signature is the only per-document rejection.
+        The request schema checks only the batch shape; each item is then validated on its own
+        against DocumentItem. A malformed item (rejected_malformed) and a bad signature
+        (rejected_signature) are the only per-document rejections (Q-041, Q-044).
       x-rule: [TXN-1, TXN-2, D2]
       requestBody:
         required: true
@@ -132,7 +134,10 @@ components:
 
   responses:
     BadRequest:
-      description: The request body or parameters are malformed (the whole request fails)
+      description: |
+        The request body or parameters are malformed (the whole request fails). For /sync/documents
+        this means only a batch whose shape is invalid (DocumentBatch); a malformed item gets
+        rejected_malformed instead (Q-041, Q-044).
       content:
         application/json:
           schema:
@@ -239,9 +244,14 @@ components:
         documents:
           type: array
           minItems: 1
+          maxItems: 100
+          description: |
+            Only the shape is checked here: an array of 1 to 100 objects (Q-045).
+            Each object is then validated against DocumentItem on its own; one that fails gets
+            rejected_malformed and the rest are processed normally (Q-041, Q-044).
           items:
-            $ref: "#/components/schemas/DocumentItem"
-          x-rule: [TXN-1]
+            type: object
+          x-rule: [TXN-1, D2]
 
     DocumentItem:
       type: object
@@ -249,7 +259,8 @@ components:
       description: |
         Clear-text copy of the stage-1 key fields, the exact document bytes and a detached signature
         (envelope.md). If the clear-text fields differ from the decoded document, it goes to review
-        as ENVELOPE_MISMATCH.
+        as ENVELOPE_MISMATCH. Validated per item: an item that does not match, or whose bytes or
+        signature are not valid base64url, gets rejected_malformed (Q-041, Q-044).
       required: [doc_id, doc_type, schema_version, install_epoch, device_sequence, bytes, signature]
       properties:
         doc_id:
@@ -264,10 +275,12 @@ components:
         schema_version:
           type: integer
           minimum: 1
+          maximum: 2147483647
           x-rule: [TXN-4]
         install_epoch:
           type: integer
           minimum: 1
+          maximum: 2147483647
           x-rule: [SYN-3]
         device_sequence:
           type: integer
@@ -300,19 +313,28 @@ components:
     DocumentResult:
       type: object
       required: [doc_id, status]
+      description: Results are in request order.
       properties:
         doc_id:
-          allOf:
+          oneOf:
             - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+          description: |
+            The item's doc_id. Null only for rejected_malformed when the item's doc_id is missing
+            or not a UUID (Q-045).
           x-rule: [TXN-2]
         status:
           type: string
-          enum: [acknowledged, duplicate, conflict, rejected_signature]
+          enum: [acknowledged, duplicate, conflict, rejected_signature, rejected_malformed]
           description: |
             acknowledged: stored in the inbox.
             duplicate: same doc_id and hash already stored; ack is the original acknowledgement.
             conflict: same doc_id, different hash; recorded in sync_conflicts for review.
-            rejected_signature: bad or missing signature; not stored.
+            rejected_signature: the signature does not verify; not stored.
+            rejected_malformed: the item does not match DocumentItem (including a missing or empty
+              signature, bytes or signature that are not valid base64url, or a schema_version or
+              install_epoch above 2147483647); not stored. The device treats it like
+              rejected_signature: it keeps the document and raises a local error (Q-041, Q-044).
           x-rule: [TXN-1, TXN-2]
         ack:
           $ref: "#/components/schemas/Ack"

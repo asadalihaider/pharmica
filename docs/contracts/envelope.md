@@ -1,6 +1,6 @@
 # Document envelope (contract)
 
-Status: frozen 2026-12-11 (slice 1). Changes need a questions.md entry. Rules in scope: TXN-1–TXN-5, SYN-3.
+Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-041, Q-043 and Q-044. Changes need a questions.md entry. Rules in scope: TXN-1–TXN-5, SYN-3.
 
 Every document a device sends (in R1 slice 1: only `sale`) is a signed envelope. This file defines what is signed, what is hashed, the envelope fields, and what the server does with them at stage 1.
 
@@ -26,8 +26,8 @@ The device keeps the exact bytes it first sent and re-sends the same bytes on ev
 | `device_sequence` | integer ≥ 1 | yes | Restarts at 1 for each install epoch; increases by 1 per document | TXN-1, SYN-3, SYN-8 (Q-004) |
 | `receipt_number` | string | yes | Printed number `branch-device-epoch-sequence`, as in SYN-3's example `B2-W3-E2-000453`; built from the branch code, device code, install epoch and device sequence | SYN-3 |
 | `captured_offline` | boolean | yes | Set by the device: true if the document was captured while the device was offline | STK-5, SAF-1 (Q-009) |
-| `occurred_at` | string, RFC 3339 date-time with offset | yes | When the document happened, by the device clock | ACC-5 |
-| `business_date` | string, `YYYY-MM-DD` | yes | Business date of the shift the document belongs to | ACC-5, SYN-8 |
+| `occurred_at` | string, RFC 3339 date-time with offset, year 2000 to 2100 (pattern) | yes | When the document happened, by the device clock | ACC-5, TXN-1 (Q-043) |
+| `business_date` | string, `YYYY-MM-DD`, year 2000 to 2100 (pattern) | yes | Business date of the shift the document belongs to | ACC-5, SYN-8, TXN-1 (Q-043) |
 | `shift_id` | string, UUID | yes | Shift the document belongs to, created on the device | SYN-6, SYN-8 |
 | `body` | object | yes | Type-specific payload; for `sale` see `sale.schema.json` at the given `schema_version` | TXN-4 |
 
@@ -50,7 +50,8 @@ If any of them differs from the decoded document, the document goes to review wi
 | Step | Behaviour | Rule |
 |---|---|---|
 | Authenticate | Per-device bearer token identifies device, tenant, legal entity and branch | TEN-3 |
-| Verify | Ed25519 signature over the document bytes against the device's registered public key. A bad or missing signature is rejected (`rejected_signature`); this is the only rejection | TXN-1 |
+| Validate | Each transport item is validated on its own against DocumentItem (sync-api.yaml). An item that does not match, including a missing or empty signature, bytes or signature that are not valid base64url, or a `schema_version` or `install_epoch` above 2147483647, is rejected (`rejected_malformed`) and the rest of the batch is processed. Only an invalid batch shape fails the request (400) | TXN-1 (Q-041, Q-044) |
+| Verify | Ed25519 signature over the document bytes against the device's registered public key. A signature that does not verify is rejected (`rejected_signature`). `rejected_malformed` and `rejected_signature` are the only rejections | TXN-1 |
 | Store | Insert the raw bytes, signature, SHA-256 hash and clear-text fields into `inbox` with `INSERT … ON CONFLICT DO NOTHING` on (tenant_id, device_id, doc_id) | TXN-1, TXN-2 |
 | Duplicate | Same `doc_id` and same hash: return the original acknowledgement (`duplicate`) | TXN-2 (Q-010) |
 | Conflict | Same `doc_id`, different hash: write a `sync_conflicts` row for review and return `conflict`; the original inbox row is unchanged | TXN-2 (Q-012) |
