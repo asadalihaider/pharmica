@@ -210,7 +210,7 @@ Base commit: 41581b5. Rules in scope: ACC-1 (stock, khata, cash and tender sub-l
 
 Server (`server/`):
 
-- Migration: `inbox.doc_type` and `documents.doc_type` CHECKs gain `payout` and `shift_close`; `khata_entries`, `khata_balances`, `tender_entries`, `shift_closings` with tenancy columns, forced row-level security, grants (insert-only; `khata_balances` also UPDATE for the projection, like `stock_balances`), FKs and indexes as contracted; `change_xid` with the Q-054 trigger and index on `customers` and `khata_balances`. Checksums manifest updated.
+- Migration: `inbox.doc_type` and `documents.doc_type` CHECKs gain `payout` and `shift_close`; `khata_entries`, `khata_balances`, `tender_entries`, `shift_closings` with tenancy columns, forced row-level security, grants (insert-only; `khata_balances` also UPDATE for the projection, like `stock_balances`), FKs and indexes as contracted; `change_xid` with the Q-054 trigger and index on `customers` and `khata_balances`. Checksums manifest updated. Also `posting_facts` (core-tables.md section 11, insert-only), which the slice-3 migration left for slice 5: slice 6 writes the `CASH_ROUNDING` fact (Q-068); found by the test writer.
 - Server copies of the schemas: `resources/contracts/payout.v1.schema.json`, `shift_close.v1.schema.json` (byte-identical to docs/contracts).
 - `DocumentDecoder`: validates the body against the schema for its `doc_type` and `schema_version`; anything else is `UNDECODABLE`. Stage 1 accepts the three doc types.
 - `DeviceStreamPoster` dispatches by `doc_type`: `SalePoster`, new `PayoutPoster`, new `ShiftClosePoster`. Each creates its `documents` row in the posting transaction.
