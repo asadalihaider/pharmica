@@ -1,6 +1,6 @@
 # Core tables (contract)
 
-Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051, Q-054, Q-055 and Q-056. Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
+Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051, Q-054, Q-055, Q-056, Q-063, Q-064, Q-065, Q-066 and Q-069. Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
 
 Conventions:
 
@@ -223,14 +223,16 @@ Primary key `id`. Classification is not stored on the concept; it lives per rule
 | `phone` | text | yes | ACC-1 |
 | `credit_limit_paisa` | bigint, `CHECK (>= 0)` | no | SYN-1 (0 for a customer created offline until approved, Q-008) |
 | `is_suspense` | boolean | no | TXN-1 (the tenant's suspense customer for unknown customer references) |
+| `change_xid` | xid8 | no | SYN-5 (change tracking for `credit_limits`, Q-066) |
 
 - Primary key `(tenant_id, id)`.
 - Unique `(tenant_id, client_uuid)` where `client_uuid` is not null.
 - Partial unique index on `(tenant_id) WHERE is_suspense`: one suspense customer per tenant. Posting gets or creates it inside the posting transaction (`INSERT … ON CONFLICT DO NOTHING` on this index, then select), with the legal entity and branch of the document being posted (Q-046).
+- A customer created offline (`customer.kind` `new` in a sale) is created at posting: `INSERT … ON CONFLICT DO NOTHING` on `(tenant_id, client_uuid)`, then select, with the name and phone from the document, the legal entity and branch of the document being posted, `credit_limit_paisa` 0 and `is_suspense` false. A later document carrying the same `client_uuid` reuses the row; its name and phone are not updated (Q-069).
 
 ### Change tracking for `/sync/state` (SYN-5, Q-054)
 
-Every table that `/sync/state` serves (`products`, `packs`, `batches`, `stock_balances`, and for product classification `rule_versions` and `concept_classifications`, Q-055) has:
+Every table that `/sync/state` serves (`products`, `packs`, `batches`, `stock_balances`, for product classification `rule_versions` and `concept_classifications` (Q-055), and for `credit_limits` `customers` and `khata_balances` (Q-066)) has:
 
 | Column | Type | Null | Rule |
 |---|---|---|---|
@@ -242,6 +244,7 @@ Every table that `/sync/state` serves (`products`, `packs`, `batches`, `stock_ba
 - `deletions` stays an empty list until a slice deletes synced rows; `state_deletions` is built then.
 - A product is re-sent when its own `change_xid` or its concept's classification `change_xid` (under the rule version in force) is at or above the cursor; a change to which rule version is in force re-sends every product (Q-055).
 - A product with no concept, or whose concept has no classification under the rule version in force, is sent and posted as `capture_level` `acknowledgement`, `controlled` false (Q-055).
+- A customer is re-sent in `credit_limits` when its own `change_xid` or its `khata_balances` row's `change_xid` is at or above the cursor. The suspense customer is never sent (Q-066).
 
 ## 4. `inbox` (stage 1)
 
@@ -253,7 +256,7 @@ Insert-only. Holds the exact bytes first sent (TXN-1, TXN-2).
 | `id` | bigint | no | TEN-3 (the `inbox_id` in the acknowledgement) |
 | `device_id` | bigint | no | TXN-1, TXN-2 |
 | `doc_id` | uuid | no | TXN-2 |
-| `doc_type` | text, `CHECK IN ('sale')` | no | TXN-1 (clear-text copy, Q-003) |
+| `doc_type` | text, `CHECK IN ('sale','payout','shift_close')` | no | TXN-1 (clear-text copy, Q-003, Q-063, Q-064) |
 | `schema_version` | integer | no | TXN-4 (clear-text copy) |
 | `install_epoch` | integer | no | SYN-3, TXN-1 (clear-text copy) |
 | `device_sequence` | bigint | no | TXN-1 (clear-text copy) |
@@ -306,7 +309,7 @@ Insert-only. One row per posted document of any type, from a device or the back 
 |---|---|---|---|
 | tenancy columns | | no | TEN-3, ACC-1 |
 | `id` | bigint | no | TXN-5 |
-| `doc_type` | text, `CHECK IN ('sale')` | no | TXN-1 (later slices add their types) |
+| `doc_type` | text, `CHECK IN ('sale','payout','shift_close')` | no | TXN-1 (later slices add their types; Q-063, Q-064) |
 | `source` | text, `CHECK IN ('device','back_office')` | no | TXN-1 |
 | `inbox_id` | bigint | yes | TXN-1 (set for device documents) |
 | `created_by_user_id` | bigint | yes | AUD-1 (set for back-office documents) |
@@ -385,8 +388,90 @@ Insert-only. Every amount derived at posting (STK-3, Q-006, Q-018).
 
 Primary key `(tenant_id, id)`; FK `(tenant_id, document_id)` → `documents`.
 
-## 12. Not in this contract
+## 12. `khata_entries`
+
+Insert-only. The khata (customer credit) sub-ledger (ACC-1, Q-065).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3, ACC-1 |
+| `id` | bigint | no | ACC-1 |
+| `customer_id` | bigint | no | ACC-1 |
+| `document_id` | bigint | no | ACC-1, TXN-5 |
+| `amount_paisa` | bigint, `CHECK (<> 0)` | no | ACC-1 (signed: positive owed, negative paid) |
+| `occurred_at` | timestamptz | no | ACC-5 |
+| `business_date` | date | no | ACC-5 |
+| `posted_at` | timestamptz | no | ACC-5 |
+
+- Primary key `(tenant_id, id)`.
+- FKs `(tenant_id, customer_id)` → `customers`, `(tenant_id, document_id)` → `documents`.
+- A sale's `udhaar` tender writes one positive entry for the sale's customer (the existing customer, the customer created offline, or the suspense customer for an unknown customer), in the posting transaction (ACC-1, TXN-5). In R1 slice 6 nothing writes negative entries; khata payments come with their own document.
+
+## 13. `khata_balances`
+
+A projection of `khata_entries` per customer, updated in the same transaction as each entry (like `stock_balances`, Q-065).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3, ACC-1 (those of the customer) |
+| `customer_id` | bigint | no | ACC-1 |
+| `balance_paisa` | bigint | no | ACC-1, SYN-1 (sum of the customer's entries) |
+| `change_xid` | xid8 | no | SYN-5 (Q-066) |
+
+- Primary key `(tenant_id, customer_id)`; FK `(tenant_id, customer_id)` → `customers`.
+- The row is locked when posting (`INSERT … ON CONFLICT … DO UPDATE`).
+- `CREDIT_LIMIT_EXCEEDED` is raised when the balance after the sale's udhaar entry is greater than the customer's `credit_limit_paisa`; the sale still posts (Q-021, Q-068).
+
+## 14. `tender_entries`
+
+Insert-only. The cash and tender sub-ledger together; cash is method `cash` (ACC-1, ACC-4, Q-065).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3, ACC-1 |
+| `id` | bigint | no | ACC-4 |
+| `document_id` | bigint | no | ACC-1, TXN-5 |
+| `device_id` | bigint | no | SYN-6 |
+| `shift_id` | uuid | no | SYN-6 (the envelope's `shift_id`) |
+| `method` | text, `CHECK IN ('cash','card','jazzcash','easypaisa','raast')` | no | ACC-4 |
+| `amount_paisa` | bigint, `CHECK (<> 0)` | no | ACC-4 (signed: positive into the till or account, negative out) |
+| `reference` | text | yes | ACC-4 (set for non-cash tenders) |
+| `occurred_at` | timestamptz | no | ACC-5 |
+| `business_date` | date | no | ACC-5 |
+| `posted_at` | timestamptz | no | ACC-5 |
+
+- Primary key `(tenant_id, id)`; FK `(tenant_id, document_id)` → `documents`.
+- Index `(tenant_id, device_id, shift_id)`.
+- A sale writes one positive entry per tender except `udhaar`, which goes to `khata_entries`. A pay-out writes one negative `cash` entry for its `amount_paisa` (Q-063).
+- `TENDER_MISMATCH` is raised when a sale's tenders (all methods, `udhaar` included) do not add up to `total_paisa`; the sale still posts. A non-zero `cash_rounding_paisa` writes a `CASH_ROUNDING` posting fact (Q-068).
+
+## 15. `shift_closings`
+
+Insert-only. The device's shift closing as sent; the server does not recompute it until reconciliation (SYN-6, ACC-2, Q-064).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3, ACC-1 |
+| `id` | bigint | no | SYN-6 |
+| `document_id` | bigint | no | SYN-6, TXN-5 |
+| `device_id` | bigint | no | SYN-6 |
+| `shift_id` | uuid | no | SYN-6 (the envelope's `shift_id`) |
+| `cashier_user_id` | bigint | no | AUD-1 |
+| `opened_at` | timestamptz | no | SYN-6 |
+| `opening_float_paisa` | bigint | no | SYN-6 |
+| `expected_cash_paisa` | bigint | no | SYN-6 |
+| `counted_cash_paisa` | bigint | no | SYN-6 |
+| `variance_paisa` | bigint | no | SYN-6 |
+| `tender_totals` | jsonb | no | SYN-6, ACC-4 (as sent) |
+| `sale_count` | integer | no | SYN-6 |
+| `payout_total_paisa` | bigint | no | SYN-6 |
+| `refund_total_paisa` | bigint | no | SYN-6 (0 until returns, Q-067) |
+
+- Primary key `(tenant_id, id)`; unique `(tenant_id, document_id)`; FK `(tenant_id, document_id)` → `documents`.
+- Index `(tenant_id, device_id, shift_id)`.
+
+## 16. Not in this contract
 
 - Average cost and counted/uncounted state: slice 5 (STK-3, STK-7).
 - Users, sessions and device tokens: slice 2 (TEN). `created_by_user_id` references the users table defined there.
-- Branch pack selling prices (`pack_prices` in `/sync/state`), khata balances, prescribers, patients and recall records: their own slices.
+- Branch pack selling prices (`pack_prices` in `/sync/state`), khata payments, distributor ledgers, prescribers, patients and recall records: their own slices.

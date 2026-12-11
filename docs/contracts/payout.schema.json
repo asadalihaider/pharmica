@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pharmicapro.invalid/contracts/payout.schema.json",
+  "title": "Pay-out document body, schema_version 1",
+  "description": "The `body` of an envelope with doc_type = payout and schema_version = 1 (envelope.md). Cash paid out of the till; recorded offline like a sale (SYN-1), signed and synced the same way. Posts a negative cash entry to the tender sub-ledger only (ACC-1). Money is integer paisa. Status: frozen 2026-12-11 by Q-063 (slice 6). Changes need a questions.md entry.",
+  "x-doc-type": "payout",
+  "x-schema-version": 1,
+  "x-rule": [
+    "ACC-4",
+    "SYN-1",
+    "TXN-4"
+  ],
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "cashier_user_id",
+    "amount_paisa",
+    "reason"
+  ],
+  "properties": {
+    "cashier_user_id": {
+      "description": "User who paid the cash out.",
+      "x-rule": [
+        "PRM-2",
+        "AUD-1"
+      ],
+      "$ref": "#/$defs/server_id"
+    },
+    "amount_paisa": {
+      "description": "Cash taken out of the till.",
+      "x-rule": [
+        "ACC-4"
+      ],
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000000000
+    },
+    "reason": {
+      "x-rule": [
+        "ACC-4"
+      ],
+      "enum": [
+        "supplier",
+        "expense",
+        "owner_drawing",
+        "other"
+      ]
+    },
+    "note": {
+      "description": "Optional free text.",
+      "x-rule": [
+        "ACC-4"
+      ],
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "approval_id": {
+      "description": "Always null in R1: pay-outs need no approval. A later PRM slice adds limits and approvals (Q-063).",
+      "x-rule": [
+        "PRM-2"
+      ],
+      "type": "null"
+    }
+  },
+  "$defs": {
+    "server_id": {
+      "description": "An ID assigned by the server.",
+      "x-rule": [
+        "TXN-1"
+      ],
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

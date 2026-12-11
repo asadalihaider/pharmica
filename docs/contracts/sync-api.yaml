@@ -4,7 +4,7 @@ info:
   version: "1"
   description: |
     Device-facing API for the POS shell.
-    Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-041, Q-044, Q-045, Q-049, Q-054 and Q-055. Changes need a questions.md entry.
+    Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-041, Q-044, Q-045, Q-049, Q-054, Q-055, Q-063, Q-064 and Q-066. Changes need a questions.md entry.
     Every response, including errors, carries `server_epoch` and `server_time`.
     Every schema property carries `x-rule` with the rule IDs it traces to.
     Money is integer paisa; quantity is integer base units.
@@ -280,7 +280,7 @@ components:
           x-rule: [TXN-2]
         doc_type:
           type: string
-          enum: [sale]
+          enum: [sale, payout, shift_close]
           x-rule: [TXN-1]
         schema_version:
           type: integer
@@ -429,6 +429,9 @@ components:
           x-rule: [STK-1, STK-4]
         credit_limits:
           type: array
+          description: |
+            Every customer of the tenant except the suspense customer, whether or not the limit is 0.
+            Re-sent when the customer row or its khata balance changes (`change_xid`, Q-054, Q-066).
           items: { $ref: "#/components/schemas/CreditLimitItem" }
           x-rule: [SYN-1, ACC-1]
         deletions:
@@ -559,10 +562,11 @@ components:
         limit_paisa:
           type: integer
           minimum: 0
+          description: "`customers.credit_limit_paisa` (Q-066)."
           x-rule: [SYN-1]
         balance_paisa:
           type: integer
-          description: Khata balance owed, as posted.
+          description: Khata balance owed, as posted, from `khata_balances`; 0 when the customer has no khata entries (Q-066).
           x-rule: [SYN-1, ACC-1]
 
     DeletionItem:

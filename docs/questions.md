@@ -314,34 +314,34 @@ Status: open, not blocking. Raised by the slice-4 reviewer (round 3, minor) for 
 ## Q-063 ACC-4, SYN-1: Pay-out document
 Question: ACC-4 says "Pay-outs from the till are documents" and SYN-1 allows them offline, but no `doc_type`, body schema, reasons or approval rule exists; `inbox.doc_type` and `documents.doc_type` allow only `sale`.
 Options seen: doc_type `payout`, schema_version 1, body `{cashier_user_id, amount_paisa > 0, reason (enum: supplier, expense, owner_drawing, other), note (optional text), approval_id (null offline)}`; signed and synced like a sale; posts to the cash sub-ledger only; no approval in R1 (a later PRM slice adds limits).
-Status: open. Arbiter ESCALATE 2026-12-11: no document type or schema is contracted.
+Status: answered by owner 2026-12-11 (option accepted). doc_type `payout`, schema_version 1, `payout.schema.json`: `{cashier_user_id, amount_paisa > 0, reason (supplier, expense, owner_drawing, other), note (optional), approval_id (null in R1)}`. Signed and synced like a sale; posts one negative `cash` entry in `tender_entries` only. No approval in R1; a later PRM slice adds limits. Amended envelope.md, sync-api.yaml, core-tables.md.
 
 ## Q-064 SYN-6, ACC-2: Shift open and cash closing document
 Question: SYN-6 says a shift closes with its sales, pay-outs and refunds and is final on the device, but no closing document, opening float or server table exists. ACC-2 (a later slice) reconciles "cash and tenders against closings".
 Options seen: doc_type `shift_close`, body `{shift_id, opened_at, opening_float_paisa, expected_cash_paisa, counted_cash_paisa, variance_paisa, tender_totals: [{method, amount_paisa}], sale_count, payout_total_paisa, refund_total_paisa}`, computed on the device from its own documents and synced; the server stores it insert-only (no recomputation until ACC-2). Shift open stays device-local (a shift row with opening float); no shift-open document.
-Status: open. Arbiter ESCALATE 2026-12-11: no closing document, table or opening float is contracted.
+Status: answered by owner 2026-12-11 (option accepted). doc_type `shift_close`, schema_version 1, `shift_close.schema.json`, computed on the device from its own documents and synced; stored insert-only in `shift_closings`, not recomputed until ACC-2. The shift is the envelope's `shift_id`, so the body does not repeat it. Shift open stays device-local: the device keeps at most one open shift with its opening float; a document made with no open shift opens one with a float of 0 (as slice 4 did); closing a shift writes the `shift_close` document, and the next document opens a new shift. Amended envelope.md, sync-api.yaml, core-tables.md.
 
 ## Q-065 ACC-1: Khata, cash and tender sub-ledger tables
 Question: ACC-1 requires khata, cash and tender sub-ledgers updated in the posting transaction, but core-tables.md defers khata balances to "their own slices" and defines none of the three.
 Options seen: insert-only `khata_entries` (tenancy columns, customer_id, document_id, amount_paisa signed: + owed, − paid) with a `khata_balances` projection per customer updated in the same transaction (like stock); insert-only `tender_entries` (tenancy columns, document_id, shift_id, method, amount_paisa signed, reference) as the cash and tender sub-ledger together (cash is method `cash`); pay-outs write a negative cash entry.
-Status: open. Arbiter ESCALATE 2026-12-11: no ledger tables are contracted.
+Status: answered by owner 2026-12-11 (option accepted). Insert-only `khata_entries` with a `khata_balances` projection per customer updated in the same transaction; insert-only `tender_entries` as the cash and tender sub-ledger (cash is method `cash`); `udhaar` tenders go to the khata, not to `tender_entries`; pay-outs write a negative cash entry. Amended core-tables.md sections 12–14.
 
 ## Q-066 SYN-1, SYN-5, Q-050: credit_limits in /sync/state
 Question: Q-050 returns `credit_limits` empty until its table exists. Which customers does slice 6 send (tenant-wide, branch, non-zero limits only, the suspense customer or not), where `balance_paisa` comes from, and how changes are tracked (Q-054 lists only catalog and stock tables)?
 Options seen: every customer of the tenant except the suspense customer, `limit_paisa` from `customers.credit_limit_paisa`, `balance_paisa` from the khata balance projection; `customers` and the balance projection get `change_xid` with the Q-054 trigger.
-Status: open. Arbiter ESCALATE 2026-12-11: scope, source and change tracking are not written down.
+Status: answered by owner 2026-12-11 (option accepted). Every customer of the tenant except the suspense customer; `limit_paisa` from `customers.credit_limit_paisa`; `balance_paisa` from `khata_balances` (0 with no entries); `customers` and `khata_balances` get `change_xid` with the Q-054 trigger. Amended sync-api.yaml and core-tables.md.
 
 ## Q-067 SYN-6, RET: Refunds in a slice-6 closing
 Question: SYN-6 includes refunds in a closing, but returns (RET) come in a later slice.
 Options seen: the closing carries `refund_total_paisa` = 0 until RET is built; or the field is added with RET (a new closing schema_version).
-Status: open. Arbiter ESCALATE 2026-12-11: depends on Q-064.
+Status: answered by owner 2026-12-11 (option accepted). The closing carries `refund_total_paisa` = 0 (a `const` in schema_version 1) until RET is built; RET adds refunds in a new schema_version.
 
 ## Q-068 ACC-4, TXN-1, SYN-1: Which slice raises TENDER_MISMATCH, CREDIT_LIMIT_EXCEEDED and the CASH_ROUNDING fact
 Question: flags.md contracts all three, but slice-3 posting raises none of them (SalePoster.php does not mention them). ACC-4 is slice 6; TXN-1 was slice 3; CREDIT_LIMIT_EXCEEDED needs a khata balance (Q-065).
 Options seen: slice 6 raises all three at posting.
-Status: open. Arbiter ESCALATE 2026-12-11: no source assigns them to a slice.
+Status: answered by owner 2026-12-11 (option accepted). Slice 6 raises `TENDER_MISMATCH` and `CREDIT_LIMIT_EXCEEDED` and writes the `CASH_ROUNDING` posting fact at posting. Amended flags.md and core-tables.md.
 
 ## Q-069 ACC-1, Q-008, Q-034: Posting a customer created offline
 Question: Q-008 lets a new customer travel inline (client UUID, name, phone, credit limit 0). No source says that stage 2 creates the `customers` row, which slice builds it, or which legal entity and branch it takes. SalePoster handles only existing customers today.
 Options seen: slice 6 posting gets or creates the customer by `(tenant_id, client_uuid)` with `INSERT … ON CONFLICT DO NOTHING` then select (as Q-046), legal entity and branch from the document, credit limit 0; later documents that carry the same inline customer reuse the row.
-Status: open. Arbiter ESCALATE 2026-12-11: not written down.
+Status: answered by owner 2026-12-11 (option accepted). Slice 6 posting gets or creates the customer by `(tenant_id, client_uuid)` with `INSERT … ON CONFLICT DO NOTHING` then select, legal entity and branch from the document, credit limit 0; later documents carrying the same customer reuse the row without updating it. Amended core-tables.md.

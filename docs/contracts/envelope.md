@@ -1,8 +1,8 @@
 # Document envelope (contract)
 
-Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-041, Q-043 and Q-044. Changes need a questions.md entry. Rules in scope: TXN-1–TXN-5, SYN-3.
+Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-041, Q-043, Q-044, Q-063 and Q-064. Changes need a questions.md entry. Rules in scope: TXN-1–TXN-5, SYN-3.
 
-Every document a device sends (in R1 slice 1: only `sale`) is a signed envelope. This file defines what is signed, what is hashed, the envelope fields, and what the server does with them at stage 1.
+Every document a device sends (`sale`; from slice 6 also `payout` and `shift_close`, Q-063, Q-064) is a signed envelope. This file defines what is signed, what is hashed, the envelope fields, and what the server does with them at stage 1.
 
 ## 1. Bytes, signature and hash
 
@@ -20,7 +20,7 @@ The device keeps the exact bytes it first sent and re-sends the same bytes on ev
 | Field | Type | Required | Meaning | Rule |
 |---|---|---|---|---|
 | `doc_id` | string, UUIDv7 | yes | Created on the device; unique per tenant and device | TXN-2 |
-| `doc_type` | string, enum `sale` | yes | Document type. Later slices add their own types | TXN-1 (Q-017) |
+| `doc_type` | string, enum `sale`, `payout`, `shift_close` | yes | Document type. Later slices add their own types | TXN-1 (Q-017, Q-063, Q-064) |
 | `schema_version` | integer ≥ 1 | yes | Version of this `doc_type`'s body schema the document was created in; starts at 1 per type | TXN-4 (Q-005) |
 | `install_epoch` | integer ≥ 1 | yes | Epoch issued by the server at registration (every install or restore) | SYN-3 |
 | `device_sequence` | integer ≥ 1 | yes | Restarts at 1 for each install epoch; increases by 1 per document | TXN-1, SYN-3, SYN-8 (Q-004) |
@@ -29,7 +29,7 @@ The device keeps the exact bytes it first sent and re-sends the same bytes on ev
 | `occurred_at` | string, RFC 3339 date-time with offset, year 2000 to 2100 (pattern) | yes | When the document happened, by the device clock | ACC-5, TXN-1 (Q-043) |
 | `business_date` | string, `YYYY-MM-DD`, year 2000 to 2100 (pattern) | yes | Business date of the shift the document belongs to | ACC-5, SYN-8, TXN-1 (Q-043) |
 | `shift_id` | string, UUID | yes | Shift the document belongs to, created on the device | SYN-6, SYN-8 |
-| `body` | object | yes | Type-specific payload; for `sale` see `sale.schema.json` at the given `schema_version` | TXN-4 |
+| `body` | object | yes | Type-specific payload at the given `schema_version`: `sale.schema.json`, `payout.schema.json` or `shift_close.schema.json` | TXN-4 |
 
 Not in the envelope:
 
@@ -77,7 +77,7 @@ The acknowledgement is not signed; TLS protects it (Q-010). A duplicate returns 
 |---|---|
 | Each device's documents post one at a time in order of (device_id, install_epoch, device_sequence), each in its own transaction | TXN-1, TXN-5 (Q-004) |
 | A gap in a device's sequence is flagged (`SEQUENCE_GAP`) after a timeout and never waited on | TXN-1 |
-| Any decodable signed sale posts, possibly with flags; unknown references map to the suspense product or the tenant's suspense customer. Valid JSON that fails `sale.schema.json` goes to review as `UNDECODABLE` | TXN-1 |
+| Any decodable signed sale posts, possibly with flags; unknown references map to the suspense product or the tenant's suspense customer. Valid JSON that fails the body schema for its `doc_type` (`sale.schema.json`, `payout.schema.json`, `shift_close.schema.json`) goes to review as `UNDECODABLE` | TXN-1 |
 | Posting a device document creates its `documents` row (source `device`, with `inbox_id`); stock movements, flags and posting facts reference that row | TXN-5 (Q-025) |
 | Documents that depend on one under review are held (`HELD_DEPENDENT`), not failed | TXN-1 |
 | Old schema versions are decoded forever | TXN-4 |
