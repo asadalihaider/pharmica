@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\Sync;
 
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use PDO;
 use Tests\Support\DeviceFixtures;
+use Tests\Support\LedgerFixtures;
 use Tests\TestCase;
 
 /**
@@ -13,7 +15,7 @@ use Tests\TestCase;
  */
 class StateTest extends TestCase
 {
-    use DeviceFixtures;
+    use DeviceFixtures, LedgerFixtures;
 
     private const CHANGE_KEYS = ['products', 'packs', 'pack_prices', 'batches', 'stock_snapshot', 'credit_limits', 'deletions'];
 
@@ -371,7 +373,7 @@ class StateTest extends TestCase
         $this->assertSame([[$p['product_id'], 'saleable', 40]], $this->stockOf($this->state($other)->assertOk()));
     }
 
-    public function test_SYN_5_empty_lists_for_pack_prices_credit_limits_and_deletions(): void
+    public function test_SYN_5_empty_lists_for_pack_prices_and_deletions(): void
     {
         $this->makeProduct();
         $customer = $this->makeCustomer($this->acme);
@@ -384,9 +386,154 @@ class StateTest extends TestCase
 
         foreach ([$full, $incremental] as $response) {
             $this->assertSame([], $response->json('changes.pack_prices'));
-            $this->assertSame([], $response->json('changes.credit_limits'));
             $this->assertSame([], $response->json('changes.deletions'));
         }
+    }
+
+    /** @return array<int, array{0: int, 1: int}> limit_paisa and balance_paisa by customer ID */
+    private function creditLimitsOf(TestResponse $response): array
+    {
+        $limits = [];
+        foreach ($response->json('changes.credit_limits') as $item) {
+            foreach (['customer_id', 'limit_paisa', 'balance_paisa'] as $key) {
+                $this->assertIsInt($item[$key] ?? null, "credit_limits item {$key} (sync-api.yaml CreditLimitItem)");
+            }
+            $limits[$item['customer_id']] = [$item['limit_paisa'], $item['balance_paisa']];
+        }
+        ksort($limits);
+
+        return $limits;
+    }
+
+    /** Posts a sale with an udhaar tender of $amount paisa for the customer (ACC-1). */
+    private function udhaarSale(array $device, int $sequence, array $customer, int $amount): void
+    {
+        $p = $this->product ??= $this->makeProduct('Udhaar product');
+        $sale = $this->sale($device, $sequence, [$this->saleLine($p['product_id'], $p['pack_id'], 1, ['line_amount_paisa' => $amount, 'pack_price_paisa' => $amount * 10, 'pack_mrp_paisa' => $amount * 10])],
+            body: ['customer' => $customer, 'tenders' => [['method' => 'udhaar', 'amount_paisa' => $amount]]]);
+        $this->sendSale($device, $sale)->assertOk();
+        $this->assertContains($this->postingOf($sale['doc_id'])->status, ['posted', 'posted_flagged']);
+    }
+
+    private ?array $product = null;
+
+    public function test_SYN_5_credit_limits_list_every_customer_but_suspense(): void
+    {
+        $withBalance = $this->makeCustomer($this->acme, 'Bilal');
+        $this->setCreditLimit($withBalance, 500_000);
+        $noEntries = $this->makeCustomer($this->acme, 'Sana');
+        $zeroLimit = $this->makeCustomer($this->acme, 'Imran');
+        $this->setCreditLimit($noEntries, 20_000);
+        // Customers are tenant-wide: one made in another branch is listed too (Q-066).
+        $otherBranch = $this->makeCustomer($this->makeBranch($this->acme, 'B2'), 'Other branch');
+        $this->setCreditLimit($otherBranch, 7_000);
+        // Another tenant's customer is never listed.
+        $this->makeCustomer($this->makeTenant('globex'), 'Globex customer');
+
+        $this->udhaarSale($this->device, 1, $this->existingCustomer($withBalance), 1_250);
+        $this->udhaarSale($this->device, 2, $this->existingCustomer($withBalance), 750);
+        // An unknown customer creates the suspense customer, which is never sent.
+        $this->udhaarSale($this->device, 3, $this->existingCustomer(424242), 300);
+        $suspense = $this->suspenseCustomerId($this->acme);
+        $this->assertNotNull($suspense);
+        // A customer created offline is listed once posted, with a limit of 0 (Q-069).
+        $uuid = (string) Str::uuid7();
+        $this->udhaarSale($this->device, 4, $this->newCustomer($uuid), 400);
+        $offline = $this->fixture()->selectOne('select id from customers where client_uuid = ?', [$uuid])->id;
+
+        $response = $this->state($this->device);
+
+        $response->assertOk()->assertJsonPath('full', true);
+        $expected = [
+            $withBalance => [500_000, 2_000],
+            $noEntries => [20_000, 0],
+            $zeroLimit => [0, 0],
+            $otherBranch => [7_000, 0],
+            $offline => [0, 400],
+        ];
+        ksort($expected);
+        $this->assertSame($expected, $this->creditLimitsOf($response));
+        $this->assertArrayNotHasKey($suspense, $this->creditLimitsOf($response));
+    }
+
+    public function test_SYN_5_credit_limit_resent_when_khata_balance_changes(): void
+    {
+        $bilal = $this->makeCustomer($this->acme, 'Bilal');
+        $sana = $this->makeCustomer($this->acme, 'Sana');
+        $this->setCreditLimit($bilal, 10_000);
+        $this->setCreditLimit($sana, 10_000);
+        $this->udhaarSale($this->device, 1, $this->existingCustomer($sana), 100);
+
+        $first = $this->state($this->device);
+        $first->assertOk();
+        $this->assertSame([$bilal => [10_000, 0], $sana => [10_000, 100]], $this->creditLimitsOf($first));
+
+        // Bilal's first udhaar creates his balance row; Sana's second updates hers. No customers row changes.
+        $before = $this->fixture()->select('select id, change_xid::text as x from customers order by id');
+        $this->udhaarSale($this->device, 2, $this->existingCustomer($bilal), 2_500);
+        $second = $this->state($this->device, $first->json('cursor'));
+        $second->assertOk()->assertJsonPath('full', false);
+        $this->assertSame([$bilal => [10_000, 2_500]], $this->creditLimitsOf($second));
+
+        $this->udhaarSale($this->device, 3, $this->existingCustomer($sana), 400);
+        $third = $this->state($this->device, $second->json('cursor'));
+        $third->assertOk();
+        $this->assertSame([$sana => [10_000, 500]], $this->creditLimitsOf($third));
+        $this->assertEquals($before, $this->fixture()->select('select id, change_xid::text as x from customers order by id'), 'customers rows untouched by posting');
+
+        // Nothing changed since.
+        $this->assertSame([], $this->creditLimitsOf($this->state($this->device, $third->json('cursor'))->assertOk()));
+
+        // khata_balances is tracked like the other state tables (Q-054, Q-066).
+        foreach (['customers', 'khata_balances'] as $table) {
+            $column = $this->fixture()->selectOne(
+                "select format_type(a.atttypid, a.atttypmod) as type, a.attnotnull as not_null
+                 from pg_attribute a where a.attrelid = ?::regclass and a.attname = 'change_xid' and not a.attisdropped",
+                [$table],
+            );
+            $this->assertNotNull($column, "{$table}.change_xid");
+            $this->assertSame(['xid8', true], [$column->type, $column->not_null], $table);
+            $index = $this->fixture()->selectOne(
+                "select indexdef from pg_indexes where schemaname = 'public' and tablename = ? and indexdef like '%(tenant_id, change_xid)%'",
+                [$table],
+            );
+            $this->assertNotNull($index, "index (tenant_id, change_xid) on {$table}");
+        }
+    }
+
+    public function test_SYN_5_credit_limit_resent_when_customer_changes(): void
+    {
+        $bilal = $this->makeCustomer($this->acme, 'Bilal');
+        $sana = $this->makeCustomer($this->acme, 'Sana');
+        $this->setCreditLimit($sana, 3_000);
+        $this->udhaarSale($this->device, 1, $this->existingCustomer($sana), 1_000);
+
+        $first = $this->state($this->device);
+        $first->assertOk();
+        $this->assertSame([$bilal => [0, 0], $sana => [3_000, 1_000]], $this->creditLimitsOf($first));
+
+        // The owner raises Bilal's limit; Sana's balance row and customer row are untouched.
+        $this->setCreditLimit($bilal, 15_000);
+        $added = $this->makeCustomer($this->acme, 'Imran');
+
+        $second = $this->state($this->device, $first->json('cursor'));
+
+        $second->assertOk()->assertJsonPath('full', false);
+        $this->assertSame([$bilal => [15_000, 0], $added => [0, 0]], $this->creditLimitsOf($second));
+
+        // A change to the customer row carries the current balance with it.
+        $this->setCreditLimit($sana, 2_000);
+        $third = $this->state($this->device, $second->json('cursor'));
+        $third->assertOk();
+        $this->assertSame([$sana => [2_000, 1_000]], $this->creditLimitsOf($third));
+
+        // The customer's change_xid is set by the trigger, whatever the writer names.
+        $db = $this->fixture();
+        $db->beginTransaction();
+        $db->update("update customers set name = 'Sana B', change_xid = '1'::xid8 where id = ?", [$sana]);
+        $xid = $db->selectOne('select pg_current_xact_id()::text as x')->x;
+        $db->commit();
+        $this->assertSame($xid, $db->selectOne('select change_xid::text as x from customers where id = ?', [$sana])->x);
     }
 
     public function test_SYN_5_posted_through_per_device_and_epoch_in_branch(): void

@@ -153,17 +153,24 @@ class PostingTest extends TestCase
             'occurred_at' => '2000-01-01T00:00:00+23:59',
             'business_date' => '2100-12-31',
         ], [
-            'tenders' => array_fill(0, 20, ['method' => 'cash', 'amount_paisa' => 1_000_000_000_000]),
+            // 20 tenders that add up to the total, so no TENDER_MISMATCH (Q-068).
+            'tenders' => [...array_fill(0, 19, ['method' => 'cash', 'amount_paisa' => 1]), ['method' => 'cash', 'amount_paisa' => 1_000_000_000_000 - 19]],
             'cash_rounding_paisa' => -1_000_000_000_000,
             'total_paisa' => 1_000_000_000_000,
         ]);
         foreach ($sale['body']['lines'] as $i => $l) {
             $sale['body']['lines'][$i]['line_id'] = (string) Str::uuid7();
         }
+        // One tender at the 10^12 maximum, on a bill of that total (Q-068).
+        $other = $this->makeProduct('Edge tender');
+        $maxTender = $this->sale($this->device, 2, [$this->saleLine($other['product_id'], $other['pack_id'], 1, ['line_amount_paisa' => 1_000_000_000_000])], body: [
+            'tenders' => [['method' => 'cash', 'amount_paisa' => 1_000_000_000_000]],
+        ]);
 
-        $this->sendSale($this->device, $sale)->assertOk();
+        $this->send($this->device, [$this->item($this->device, $sale), $this->item($this->device, $maxTender)])->assertOk();
 
         $this->assertSame('posted', $this->postingOf($sale['doc_id'])->status);
+        $this->assertSame('posted', $this->postingOf($maxTender['doc_id'])->status);
         $this->assertSame(-500_000_000, $this->balance($this->acme, $this->product['product_id']));
     }
 

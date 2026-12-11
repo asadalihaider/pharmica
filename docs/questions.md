@@ -310,3 +310,57 @@ Status: answered 2026-12-11 by the owner: option (1). **Contract amendment** (`p
 Question: Q-061 prorates a batch MRP from "the product's largest current pack". core-tables.md `packs` keeps old rows when a conversion changes (a new `conversion_version` row), but does not say which rows are current. The slice-4 shell takes the largest `pack_units` over all of the product's synced pack rows, superseded ones included. This can only lower a price, never raise it above MRP, and no conversion changes exist yet.
 Options seen: all rows (as built); only the highest `conversion_version` per GTIN; a `current` marker on packs.
 Status: open, not blocking. Raised by the slice-4 reviewer (round 3, minor) for the owner before batch tracking.
+
+## Q-063 ACC-4, SYN-1: Pay-out document
+Question: ACC-4 says "Pay-outs from the till are documents" and SYN-1 allows them offline, but no `doc_type`, body schema, reasons or approval rule exists; `inbox.doc_type` and `documents.doc_type` allow only `sale`.
+Options seen: doc_type `payout`, schema_version 1, body `{cashier_user_id, amount_paisa > 0, reason (enum: supplier, expense, owner_drawing, other), note (optional text), approval_id (null offline)}`; signed and synced like a sale; posts to the cash sub-ledger only; no approval in R1 (a later PRM slice adds limits).
+Status: answered by owner 2026-12-11 (option accepted). doc_type `payout`, schema_version 1, `payout.schema.json`: `{cashier_user_id, amount_paisa > 0, reason (supplier, expense, owner_drawing, other), note (optional), approval_id (null in R1)}`. Signed and synced like a sale; posts one negative `cash` entry in `tender_entries` only. No approval in R1; a later PRM slice adds limits. Amended envelope.md, sync-api.yaml, core-tables.md.
+
+## Q-064 SYN-6, ACC-2: Shift open and cash closing document
+Question: SYN-6 says a shift closes with its sales, pay-outs and refunds and is final on the device, but no closing document, opening float or server table exists. ACC-2 (a later slice) reconciles "cash and tenders against closings".
+Options seen: doc_type `shift_close`, body `{shift_id, opened_at, opening_float_paisa, expected_cash_paisa, counted_cash_paisa, variance_paisa, tender_totals: [{method, amount_paisa}], sale_count, payout_total_paisa, refund_total_paisa}`, computed on the device from its own documents and synced; the server stores it insert-only (no recomputation until ACC-2). Shift open stays device-local (a shift row with opening float); no shift-open document.
+Status: answered by owner 2026-12-11 (option accepted). doc_type `shift_close`, schema_version 1, `shift_close.schema.json`, computed on the device from its own documents and synced; stored insert-only in `shift_closings`, not recomputed until ACC-2. The shift is the envelope's `shift_id`, so the body does not repeat it. Shift open stays device-local: the device keeps at most one open shift with its opening float; a document made with no open shift opens one with a float of 0 (as slice 4 did); closing a shift writes the `shift_close` document, and the next document opens a new shift. Amended envelope.md, sync-api.yaml, core-tables.md.
+
+## Q-065 ACC-1: Khata, cash and tender sub-ledger tables
+Question: ACC-1 requires khata, cash and tender sub-ledgers updated in the posting transaction, but core-tables.md defers khata balances to "their own slices" and defines none of the three.
+Options seen: insert-only `khata_entries` (tenancy columns, customer_id, document_id, amount_paisa signed: + owed, − paid) with a `khata_balances` projection per customer updated in the same transaction (like stock); insert-only `tender_entries` (tenancy columns, document_id, shift_id, method, amount_paisa signed, reference) as the cash and tender sub-ledger together (cash is method `cash`); pay-outs write a negative cash entry.
+Status: answered by owner 2026-12-11 (option accepted). Insert-only `khata_entries` with a `khata_balances` projection per customer updated in the same transaction; insert-only `tender_entries` as the cash and tender sub-ledger (cash is method `cash`); `udhaar` tenders go to the khata, not to `tender_entries`; pay-outs write a negative cash entry. Amended core-tables.md sections 12–14.
+
+## Q-066 SYN-1, SYN-5, Q-050: credit_limits in /sync/state
+Question: Q-050 returns `credit_limits` empty until its table exists. Which customers does slice 6 send (tenant-wide, branch, non-zero limits only, the suspense customer or not), where `balance_paisa` comes from, and how changes are tracked (Q-054 lists only catalog and stock tables)?
+Options seen: every customer of the tenant except the suspense customer, `limit_paisa` from `customers.credit_limit_paisa`, `balance_paisa` from the khata balance projection; `customers` and the balance projection get `change_xid` with the Q-054 trigger.
+Status: answered by owner 2026-12-11 (option accepted). Every customer of the tenant except the suspense customer; `limit_paisa` from `customers.credit_limit_paisa`; `balance_paisa` from `khata_balances` (0 with no entries); `customers` and `khata_balances` get `change_xid` with the Q-054 trigger. Amended sync-api.yaml and core-tables.md.
+
+## Q-067 SYN-6, RET: Refunds in a slice-6 closing
+Question: SYN-6 includes refunds in a closing, but returns (RET) come in a later slice.
+Options seen: the closing carries `refund_total_paisa` = 0 until RET is built; or the field is added with RET (a new closing schema_version).
+Status: answered by owner 2026-12-11 (option accepted). The closing carries `refund_total_paisa` = 0 (a `const` in schema_version 1) until RET is built; RET adds refunds in a new schema_version.
+
+## Q-068 ACC-4, TXN-1, SYN-1: Which slice raises TENDER_MISMATCH, CREDIT_LIMIT_EXCEEDED and the CASH_ROUNDING fact
+Question: flags.md contracts all three, but slice-3 posting raises none of them (SalePoster.php does not mention them). ACC-4 is slice 6; TXN-1 was slice 3; CREDIT_LIMIT_EXCEEDED needs a khata balance (Q-065).
+Options seen: slice 6 raises all three at posting.
+Status: answered by owner 2026-12-11 (option accepted). Slice 6 raises `TENDER_MISMATCH` and `CREDIT_LIMIT_EXCEEDED` and writes the `CASH_ROUNDING` posting fact at posting. Amended flags.md and core-tables.md.
+
+## Q-069 ACC-1, Q-008, Q-034: Posting a customer created offline
+Question: Q-008 lets a new customer travel inline (client UUID, name, phone, credit limit 0). No source says that stage 2 creates the `customers` row, which slice builds it, or which legal entity and branch it takes. SalePoster handles only existing customers today.
+Options seen: slice 6 posting gets or creates the customer by `(tenant_id, client_uuid)` with `INSERT … ON CONFLICT DO NOTHING` then select (as Q-046), legal entity and branch from the document, credit limit 0; later documents that carry the same inline customer reuse the row.
+Status: answered by owner 2026-12-11 (option accepted). Slice 6 posting gets or creates the customer by `(tenant_id, client_uuid)` with `INSERT … ON CONFLICT DO NOTHING` then select, legal entity and branch from the document, credit limit 0; later documents carrying the same customer reuse the row without updating it. Amended core-tables.md.
+
+## Q-070 TEN-1, ACC-4, Q-058: Row-level security fixture and `posting_facts`
+Question: slice 6 creates `posting_facts`. `test_TEN_1_raw_sql_as_app_role_sees_only_current_tenant` needs rows in every tenant table, but its fixture sale has `cash_rounding_paisa` 0, so no `CASH_ROUNDING` fact is written. Is the test or the code wrong?
+Status: answered by arbiter 2026-12-11, confirmed by owner 2026-12-11. The test is wrong (incomplete fixture, as Q-058): flags.md section 3 writes `CASH_ROUNDING` only when the rounding is not zero. Fixed in "Slice 6 tests (fix 1)": the fixture sale has rounding -4, total 96, tenders cash 46 + udhaar 50.
+
+## Q-071 SYN-6, SYN-8, ACC-5, Q-064: Can a device shift span business days?
+Question: since slice 6, documents take their shift's business date (envelope.md), and a shift opened automatically with a float of 0 stays open until someone closes it. A counter that never closes keeps stamping later bills with the opening day's business date. Should a shift close or split at a day boundary, and does SYN-8 (slice 7) settle this?
+Options seen: leave it to SYN-8 in slice 7 (business date and clock rules); or the device refuses new documents in a shift whose business date is not today until it is closed.
+Status: answered by owner 2026-12-11. Deferred to slice 7 under SYN-8, with two constraints: a sale is never blocked, and an old shift stays closable, its late closing flagged rather than refused. A bill keeps its shift's business date across midnight.
+
+## Q-072 SYN-6, Q-064: Closing with no open shift
+Question: Q-064 says "a document made with no open shift opens one with a float of 0". Read literally that covers `shift_close` too. The shell refuses to close when no shift is open.
+Options seen: keep the refusal (an empty closing has nothing to report); or allow an empty closing of an automatically opened shift.
+Status: answered by owner 2026-12-11. Keep the refusal: a closing needs an open shift. Q-064's auto-open covers sales and pay-outs, not `shift_close`.
+
+## Q-073 SYN-1, ACC-1: Customer selection on the sale screen
+Question: slice 6 built udhaar in the shell API (existing customer or a new one created offline, checked against the cached credit limit), but the approved plan gave the sale screen only tender entry, so udhaar cannot be used from the UI. Which slice adds customer search and creation on the sale screen?
+Status: answered by owner 2026-12-11. After PR #4 merges, a follow-up PR "Slice 6b: customer selection" on its own branch: search the synced customers, create a new customer offline, and show the credit remaining. It goes through the test writer, the implementer and the reviewer. Slice 7 starts after it merges.
+

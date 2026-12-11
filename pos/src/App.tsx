@@ -1,15 +1,25 @@
-// The shell's window: registration, cashier ID, sync and the sale screen. The commands are
-// in src-tauri/src/app.rs.
+// The shell's window: registration, cashier ID, sync, the sale screen and the shift panel.
+// The commands are in src-tauri/src/app.rs.
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useState } from "react";
 import { type CatalogPack, type Completed, type SaleApi, type SaleDraft, SaleScreen } from "./SaleScreen";
+import { type CloseDraft, type PayoutDraft, type Shift, type ShiftApi, type ShiftClosing, ShiftPanel } from "./ShiftPanel";
 
 type Identity = { device_id: number; branch_code: string; device_code: string; install_epoch: number };
 
+const utcOffsetMinutes = () => -new Date().getTimezoneOffset();
+
 const api: SaleApi = {
   catalog: () => invoke<CatalogPack[]>("catalog"),
-  completeSale: (sale: SaleDraft) =>
-    invoke<Completed>("complete_sale", { sale, utcOffsetMinutes: -new Date().getTimezoneOffset() }),
+  completeSale: (sale: SaleDraft) => invoke<Completed>("complete_sale", { sale, utcOffsetMinutes: utcOffsetMinutes() }),
+};
+
+const shiftApi: ShiftApi = {
+  currentShift: () => invoke<Shift | null>("current_shift"),
+  openShift: (openingFloatPaisa: number) =>
+    invoke<Shift>("open_shift", { openingFloatPaisa, utcOffsetMinutes: utcOffsetMinutes() }),
+  recordPayout: (payout: PayoutDraft) => invoke("record_payout", { payout, utcOffsetMinutes: utcOffsetMinutes() }),
+  closeShift: (close: CloseDraft) => invoke<ShiftClosing>("close_shift", { close, utcOffsetMinutes: utcOffsetMinutes() }),
 };
 
 export function App() {
@@ -24,6 +34,7 @@ export function App() {
   }, []);
 
   const saleApi = useMemo(() => ({ ...api }), [generation]);
+  const panelApi = useMemo(() => ({ ...shiftApi }), [generation]);
 
   async function register() {
     try {
@@ -75,6 +86,7 @@ export function App() {
         {status && <span role="status">{status}</span>}
       </header>
       <SaleScreen api={saleApi} cashierUserId={cashierUserId} />
+      <ShiftPanel api={panelApi} cashierUserId={cashierUserId} />
     </>
   );
 }

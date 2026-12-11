@@ -1,0 +1,115 @@
+<?php
+
+namespace App\Modules\Posting;
+
+use App\Modules\Posting\Exceptions\UndecodableDocument;
+use DateTimeImmutable;
+use DateTimeZone;
+use Illuminate\Database\Connection;
+
+/**
+ * The steps every device document shares at stage 2, inside the caller's transaction
+ * (TXN-1, TXN-5; envelope.md section 6): decode and check the clear-text envelope or send the
+ * document to review, create its documents row, write its flags and set its posting status.
+ */
+final class PostingRecorder
+{
+    /** The clear-text transport fields that must match the decoded envelope (Q-003). */
+    private const CLEAR_TEXT = ['doc_id', 'doc_type', 'schema_version', 'install_epoch', 'device_sequence'];
+
+    public function __construct(private readonly DocumentDecoder $decoder) {}
+
+    /**
+     * The decoded document, or null when it went to review as UNDECODABLE or ENVELOPE_MISMATCH.
+     *
+     * @param  object  $row  the inbox row (tenancy columns, id, clear-text fields, raw bytes as hex)
+     */
+    public function decode(Connection $db, object $row): ?object
+    {
+        try {
+            $document = $this->decoder->decode(hex2bin($row->raw_hex));
+        } catch (UndecodableDocument) {
+            $this->review($db, $row, 'UNDECODABLE');
+
+            return null;
+        }
+
+        foreach (self::CLEAR_TEXT as $field) {
+            if ((string) $document->{$field} !== (string) $row->{$field}) {
+                $this->review($db, $row, 'ENVELOPE_MISMATCH');
+
+                return null;
+            }
+        }
+
+        return $document;
+    }
+
+    /**
+     * Creates the device document's documents row (Q-025).
+     *
+     * @return object id, occurred_at, business_date, posted_at
+     */
+    public function createDocument(Connection $db, object $row, object $document): object
+    {
+        return $db->selectOne(
+            "insert into documents (tenant_id, legal_entity_id, branch_id, doc_type, source, inbox_id, occurred_at, business_date, posted_at)
+             values (?, ?, ?, ?, 'device', ?, ?, ?, now())
+             returning id, occurred_at, business_date, posted_at",
+            [$row->tenant_id, $row->legal_entity_id, $row->branch_id, $document->doc_type, $row->id, self::utc($document->occurred_at), $document->business_date],
+        );
+    }
+
+    /**
+     * Writes the flags and the posting status.
+     *
+     * @param  list<array{0: ?string, 1: string, 2: ?array}>  $flags  line_id, code, details
+     * @return string the new document_postings status
+     */
+    public function finish(Connection $db, object $row, object $documentRow, array $flags): string
+    {
+        foreach ($flags as [$lineId, $code, $details]) {
+            $db->insert(
+                'insert into document_flags (tenant_id, legal_entity_id, branch_id, document_id, line_id, code, details)
+                 values (?, ?, ?, ?, ?, ?, ?::jsonb)',
+                [$row->tenant_id, $row->legal_entity_id, $row->branch_id, $documentRow->id, $lineId, $code, json_encode($details)],
+            );
+        }
+
+        $status = $flags === [] ? 'posted' : 'posted_flagged';
+        $db->update(
+            'update document_postings set status = ?, attempts = attempts + 1, posted_at = ? where inbox_id = ?',
+            [$status, $documentRow->posted_at, $row->id],
+        );
+
+        return $status;
+    }
+
+    /**
+     * The SEQUENCE_GAP flag for a gap posted past (Q-035), if any.
+     *
+     * @param  array{missing_from: int, missing_to: int}|null  $gap
+     * @return list<array{0: ?string, 1: string, 2: ?array}>
+     */
+    public function gapFlags(?array $gap): array
+    {
+        return $gap === null ? [] : [[null, 'SEQUENCE_GAP', $gap]];
+    }
+
+    /**
+     * The instant the device recorded, in UTC. RFC 3339 allows offsets up to ±23:59, wider
+     * than PostgreSQL accepts, so the offset is applied here rather than by the database.
+     */
+    public static function utc(string $dateTime): string
+    {
+        return (new DateTimeImmutable($dateTime))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u\Z');
+    }
+
+    private function review(Connection $db, object $row, string $reason): void
+    {
+        $db->update(
+            "update document_postings set status = 'review', review_reason = ?, attempts = attempts + 1 where inbox_id = ?",
+            [$reason, $row->id],
+        );
+    }
+}

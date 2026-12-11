@@ -2,68 +2,48 @@
 
 namespace App\Modules\Posting;
 
-use App\Modules\Posting\Exceptions\UndecodableDocument;
+use App\Modules\Ledger\KhataLedger;
+use App\Modules\Ledger\TenderLedger;
 use App\Modules\Stock\StockLedger;
-use DateTimeImmutable;
-use DateTimeZone;
 use Illuminate\Database\Connection;
 
 /**
- * Posts one inbox row inside the caller's transaction (TXN-1, TXN-5; envelope.md section 6).
+ * Posts one decoded sale inside the caller's transaction (TXN-1, TXN-5; envelope.md section 6).
  * A decodable sale always posts, possibly with flags: unknown products and provisional items
  * move stock against the suspense product, and an unknown customer maps to the tenant's
- * suspense customer. Only undecodable bytes or a mismatched clear-text envelope go to review.
+ * suspense customer.
+ *
+ * Every sub-ledger is written in the same transaction (ACC-1): stock; one tender entry per
+ * tender except udhaar (ACC-4); one khata entry per udhaar tender for the sale's customer,
+ * flagged CREDIT_LIMIT_EXCEEDED when the balance after it is above the customer's limit; and a
+ * CASH_ROUNDING posting fact when the bill was rounded. Tenders (udhaar included) that do not
+ * add up to total_paisa are flagged TENDER_MISMATCH (Q-021, Q-065, Q-068).
  */
 final class SalePoster
 {
-    /** The clear-text transport fields that must match the decoded envelope (Q-003). */
-    private const CLEAR_TEXT = ['doc_id', 'doc_type', 'schema_version', 'install_epoch', 'device_sequence'];
-
     public function __construct(
-        private readonly DocumentDecoder $decoder,
+        private readonly PostingRecorder $recorder,
         private readonly StockLedger $ledger,
+        private readonly TenderLedger $tenders,
+        private readonly KhataLedger $khata,
     ) {}
 
     /**
-     * @param  object  $row  the inbox row (tenancy columns, id, clear-text fields, raw bytes as hex)
+     * @param  object  $row  the inbox row (tenancy columns, id, device_id, clear-text fields)
+     * @param  object  $document  the decoded sale
      * @param  array{missing_from: int, missing_to: int}|null  $gap  a sequence gap posted past (Q-035)
      * @return string the new document_postings status
      */
-    public function post(Connection $db, object $row, ?array $gap): string
+    public function post(Connection $db, object $row, object $document, ?array $gap): string
     {
-        try {
-            $document = $this->decoder->decode(hex2bin($row->raw_hex));
-        } catch (UndecodableDocument) {
-            return $this->review($db, $row, 'UNDECODABLE');
-        }
+        $documentRow = $this->recorder->createDocument($db, $row, $document);
+        $flags = $this->recorder->gapFlags($gap);
+        $body = $document->body;
 
-        foreach (self::CLEAR_TEXT as $field) {
-            if ((string) $document->{$field} !== (string) $row->{$field}) {
-                return $this->review($db, $row, 'ENVELOPE_MISMATCH');
-            }
-        }
-
-        $documentRow = $db->selectOne(
-            "insert into documents (tenant_id, legal_entity_id, branch_id, doc_type, source, inbox_id, occurred_at, business_date, posted_at)
-             values (?, ?, ?, ?, 'device', ?, ?, ?, now())
-             returning id, occurred_at, business_date, posted_at",
-            [$row->tenant_id, $row->legal_entity_id, $row->branch_id, $document->doc_type, $row->id, self::utc($document->occurred_at), $document->business_date],
-        );
-
-        $flags = [];
-
-        if ($gap !== null) {
-            $flags[] = [null, 'SEQUENCE_GAP', $gap];
-        }
-
-        $customer = $document->body->customer ?? null;
-        if ($customer !== null && $customer->kind === 'existing' && ! $this->exists($db, 'customers', (int) $customer->customer_id)) {
-            $suspense = $this->suspenseCustomer($db, $row);
-            $flags[] = [null, 'UNKNOWN_CUSTOMER', ['customer_id' => (int) $customer->customer_id, 'suspense_customer_id' => $suspense]];
-        }
+        $customer = $this->customerFor($db, $row, $body->customer ?? null, $flags);
 
         $movements = [];
-        foreach ($document->body->lines as $line) {
+        foreach ($body->lines as $line) {
             $productId = $this->productFor($db, $line, $flags);
             $movements[] = [
                 'product_id' => $productId,
@@ -74,23 +54,94 @@ final class SalePoster
             ];
         }
 
-        foreach ($flags as [$lineId, $code, $details]) {
+        $this->ledger->record($db, $row, $documentRow, $movements);
+
+        $tendered = 0;
+        $entries = [];
+        $udhaar = [];
+        foreach ($body->tenders as $tender) {
+            $tendered += (int) $tender->amount_paisa;
+
+            if ($tender->method === 'udhaar') {
+                $udhaar[] = (int) $tender->amount_paisa;
+            } else {
+                $entries[] = ['method' => $tender->method, 'amount_paisa' => (int) $tender->amount_paisa, 'reference' => $tender->reference ?? null];
+            }
+        }
+
+        $this->tenders->record($db, $row, $documentRow, (int) $row->device_id, $document->shift_id, $entries);
+
+        // The schema requires a customer with any udhaar tender (Q-021).
+        if ($udhaar !== [] && $customer !== null) {
+            $balance = $this->khata->record($db, $row, $documentRow, $customer, $udhaar);
+
+            if ($balance > (int) $customer->credit_limit_paisa) {
+                $flags[] = [null, 'CREDIT_LIMIT_EXCEEDED', [
+                    'customer_id' => (int) $customer->id,
+                    'balance_paisa' => $balance,
+                    'credit_limit_paisa' => (int) $customer->credit_limit_paisa,
+                ]];
+            }
+        }
+
+        if ($tendered !== (int) $body->total_paisa) {
+            $flags[] = [null, 'TENDER_MISMATCH', ['tendered_paisa' => $tendered, 'total_paisa' => (int) $body->total_paisa]];
+        }
+
+        $rounding = (int) $body->cash_rounding_paisa;
+        if ($rounding !== 0) {
             $db->insert(
-                'insert into document_flags (tenant_id, legal_entity_id, branch_id, document_id, line_id, code, details)
-                 values (?, ?, ?, ?, ?, ?, ?::jsonb)',
-                [$row->tenant_id, $row->legal_entity_id, $row->branch_id, $documentRow->id, $lineId, $code, json_encode($details)],
+                "insert into posting_facts (tenant_id, legal_entity_id, branch_id, document_id, line_id, product_id, category, amount_paisa)
+                 values (?, ?, ?, ?, null, null, 'CASH_ROUNDING', ?)",
+                [$row->tenant_id, $row->legal_entity_id, $row->branch_id, $documentRow->id, $rounding],
             );
         }
 
-        $this->ledger->record($db, $row, $documentRow, $movements);
+        return $this->recorder->finish($db, $row, $documentRow, $flags);
+    }
 
-        $status = $flags === [] ? 'posted' : 'posted_flagged';
-        $db->update(
-            'update document_postings set status = ?, attempts = attempts + 1, posted_at = ? where inbox_id = ?',
-            [$status, $documentRow->posted_at, $row->id],
+    /**
+     * The sale's customer: an existing customer; the tenant's suspense customer for an unknown
+     * one, flagged UNKNOWN_CUSTOMER (TXN-1); or a customer created offline, got or created by
+     * (tenant_id, client_uuid) with the document's legal entity and branch and a limit of 0, and
+     * never updated by later documents (Q-069). Null when the sale names no customer.
+     *
+     * @param  list<array{0: ?string, 1: string, 2: ?array}>  $flags
+     * @return object|null id, legal_entity_id, branch_id, credit_limit_paisa
+     */
+    private function customerFor(Connection $db, object $row, ?object $customer, array &$flags): ?object
+    {
+        if ($customer === null) {
+            return null;
+        }
+
+        if ($customer->kind === 'new') {
+            $db->insert(
+                'insert into customers (tenant_id, legal_entity_id, branch_id, client_uuid, name, phone, credit_limit_paisa, is_suspense)
+                 values (?, ?, ?, ?, ?, ?, 0, false)
+                 on conflict (tenant_id, client_uuid) where client_uuid is not null do nothing',
+                [$row->tenant_id, $row->legal_entity_id, $row->branch_id, $customer->client_uuid, $customer->name, $customer->phone],
+            );
+
+            return $db->selectOne(
+                'select id, legal_entity_id, branch_id, credit_limit_paisa from customers where client_uuid = ?',
+                [$customer->client_uuid],
+            );
+        }
+
+        $known = $db->selectOne(
+            'select id, legal_entity_id, branch_id, credit_limit_paisa from customers where id = ?',
+            [(int) $customer->customer_id],
         );
 
-        return $status;
+        if ($known !== null) {
+            return $known;
+        }
+
+        $suspense = $this->suspenseCustomer($db, $row);
+        $flags[] = [null, 'UNKNOWN_CUSTOMER', ['customer_id' => (int) $customer->customer_id, 'suspense_customer_id' => (int) $suspense->id]];
+
+        return $suspense;
     }
 
     /**
@@ -121,7 +172,7 @@ final class SalePoster
      * legal entity and branch of the document being posted. Concurrent postings create exactly
      * one: the insert waits on the per-tenant partial unique index (Q-046).
      */
-    private function suspenseCustomer(Connection $db, object $row): int
+    private function suspenseCustomer(Connection $db, object $row): object
     {
         $db->insert(
             "insert into customers (tenant_id, legal_entity_id, branch_id, name, credit_limit_paisa, is_suspense)
@@ -130,7 +181,7 @@ final class SalePoster
             [$row->tenant_id, $row->legal_entity_id, $row->branch_id],
         );
 
-        return $db->selectOne('select id from customers where is_suspense')->id;
+        return $db->selectOne('select id, legal_entity_id, branch_id, credit_limit_paisa from customers where is_suspense');
     }
 
     /** The batch is recorded only when the line names this branch's batch of the same product. */
@@ -150,27 +201,8 @@ final class SalePoster
         return $batch?->id;
     }
 
-    /**
-     * The instant the device recorded, in UTC. RFC 3339 allows offsets up to ±23:59, wider
-     * than PostgreSQL accepts, so the offset is applied here rather than by the database.
-     */
-    private static function utc(string $occurredAt): string
-    {
-        return (new DateTimeImmutable($occurredAt))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u\Z');
-    }
-
     private function exists(Connection $db, string $table, int $id): bool
     {
         return $db->selectOne("select exists (select 1 from {$table} where id = ?) as e", [$id])->e;
-    }
-
-    private function review(Connection $db, object $row, string $reason): string
-    {
-        $db->update(
-            "update document_postings set status = 'review', review_reason = ?, attempts = attempts + 1 where inbox_id = ?",
-            [$reason, $row->id],
-        );
-
-        return 'review';
     }
 }
