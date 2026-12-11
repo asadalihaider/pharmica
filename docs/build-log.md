@@ -141,6 +141,13 @@ Added by fix 3 (Q-059, Q-060):
 - `test_STK_2_unconfirmed_batch_priced_at_lowest_mrp_on_hand`
 - `test_STK_2_falls_back_to_reference_mrp`
 
+Added by fix 4 (review round 2, ENG-1 checker counts Rust tests under `pos/`):
+
+- `test_ENG_1_checker_counts_rust_tests`
+- `test_ENG_1_checker_ignores_rust_names_in_line_comments_and_helpers`
+- `test_ENG_1_checker_ignores_rust_tests_in_block_comments`
+- `test_ENG_1_checker_ignores_ignored_rust_tests`
+
 Manual acceptance pending (Windows 10 or 11): silent receipt printing on an 80 mm ESC/POS printer, cash drawer kick, install of the shell, database key in Windows Credential Manager.
 
 #### Progress
