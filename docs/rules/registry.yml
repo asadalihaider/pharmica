@@ -21,7 +21,7 @@ SYN-8: not_yet
 SYN-9: not_yet
 
 STK-1: required
-STK-2: not_yet
+STK-2: required # pricing only so far (Q-060); batch tracking in its own slice
 STK-3: not_yet
 STK-4: not_yet
 STK-5: not_yet
@@ -51,7 +51,7 @@ PRM-5: not_yet
 PRM-6: not_yet
 
 SAF-1: not_yet
-SAF-2: not_yet
+SAF-2: required
 SAF-3: not_yet
 SAF-4: not_yet
 SAF-5: not_yet

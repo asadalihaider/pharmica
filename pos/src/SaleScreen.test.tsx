@@ -102,4 +102,21 @@ describe("SaleScreen", () => {
       expect(Number.isInteger(n)).toBe(true);
     }
   });
+
+  it("test_SAF_2_line_amount_rounds_down", async () => {
+    // SAF-2 (Q-059): intdiv(quantity_base_units x pack_price_paisa, pack_units) per line.
+    const api = {
+      catalog: vi.fn(async () => [
+        { pack_id: 23, product_id: 13, name: "Augmentin 625mg", gtin: null, pack_units: 10, pack_price_paisa: 1006 },
+      ]),
+      completeSale: vi.fn(async (_sale: unknown): Promise<Completed> => ({ receipt_number: "B2-W3-E2-000001", printed: true })),
+    };
+    render(<SaleScreen api={api} />);
+
+    // 3 units = 301.8 paisa -> 301; 8 units = 804.8 paisa -> 804.
+    await addLine(/augmentin/i, 3);
+    expect(screen.getByTestId("sale-total").getAttribute("data-paisa")).toBe("301");
+    await addLine(/augmentin/i, 8);
+    expect(screen.getByTestId("sale-total").getAttribute("data-paisa")).toBe("1105");
+  });
 });
