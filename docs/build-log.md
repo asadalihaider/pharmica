@@ -11,7 +11,7 @@ Branch: `build/r1`
 | 1 | Contracts | done (before orchestrated mode) | cd029bc |
 | 2 | Foundation | done (before orchestrated mode) | 641df5a |
 | 3 | Walking skeleton | done (before orchestrated mode) | 6e1d5bd, 9176130 |
-| 4 | Shell skeleton | stopped at planning: arbiter ESCALATE on Q-051–Q-054 | |
+| 4 | Shell skeleton | in progress | |
 | 6 | Khata, tenders and cash closing | not started | |
 | 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
@@ -43,3 +43,93 @@ Manual acceptance pending (Windows 10 or 11): silent receipt printing, cash draw
 Resumed 2026-12-11 after the owner answered Q-047–Q-050 (c7b128e: `branch_code` on RegisterResponse; journal and key backup moved to slice 7) and approved the dependencies listed above, with `rusqlite` using `bundled-sqlcipher-vendored-openssl`, `reqwest` with `rustls-tls` and default features off, and printing on the Mac through a test double. `crypto_box` is approved for slice 7 only.
 
 Stopped again at planning on 2026-12-11: arbiter ESCALATE on Q-051 (new device code), Q-052 (`created_by_user_id` for command-line codes), Q-053 (rate-limit numbers), Q-054 (state change and deletion tracking; product and branch scope).
+
+Resumed 2026-12-11 after the owner answered Q-051–Q-054 (8499615).
+
+#### Plan
+
+Base commit: 8499615. Rules in scope: SYN-2 (SQLite full-sync save before printing, database key in secure storage; Q-047), SYN-3, SYN-5. SYN-7 tests only for the registration parts built here; SYN-7 stays `not_yet` (Q-050).
+
+Server (`server/`):
+
+- Migrations: `enrolment_codes` and `find_enrolment(code_hash)` as in core-tables.md; `change_xid xid8` with trigger and index on `products`, `packs`, `batches`, `stock_balances` (Q-054). Grants as contracted.
+- `App\Modules\Devices`: enrolment code creation (8 characters, peppered SHA-256, retry on unique violation up to 5 times, 15-minute expiry, optional bound device in the same branch), registration (find_enrolment, set tenant, atomic claim, unbound: new device `W{n}` under `SELECT … FOR UPDATE` on the branch row; bound: next epoch on the same device and revoke the previous epoch's token; `device_epochs` row and new device token in one transaction). Response per RegisterResponse including `branch_code`.
+- `POST /devices/register` (no token) with Laravel rate limiter on Redis: 10 per IP per minute, 5 per code per 15 minutes, both 429 (Q-053). Errors carry ServerMeta.
+- Artisan `devices:enrolment-code {tenant} {branch} {--device=} {--user=}`; `--user` required, manager or owner of that tenant (Q-052).
+- `App\Modules\Sync\StateFeed` and `GET /sync/state` (device token): full state without cursor; with cursor, rows with `change_xid >= cursor`; cursor from `pg_snapshot_xmin(pg_current_snapshot())` in the same read transaction (opaque string to the device). Products and packs: whole global catalog; batches and stock_snapshot: the device's branch; `pack_prices`, `credit_limits`, `deletions`: empty arrays; `posted_through` per (device, install epoch) in the branch. ProductItem `capture_level` and `controlled` from the concept's classification under the rule version in force; `presumed_gone` and `recalled` are false until their sources exist (STK-2, RX-5 slices).
+
+Shell (`pos/`, new): Tauri 2 + React + TypeScript (Vite), Rust crate in `pos/src-tauri`.
+
+- Encrypted SQLite through `rusqlite` with SQLCipher, `PRAGMA synchronous = FULL`; the 32-byte database key is created once and kept in secure storage (`keyring`; a `KeyStore` trait with an in-memory double for tests).
+- Registration: enrolment code entry, Ed25519 key pair (`ed25519-dalek`), private key in secure storage, identity (device id, branch code, device code, install epoch, token) stored.
+- Sale: one sale screen (scan or pick a pack from synced state, quantity, cash tender), builds the envelope and sale body per envelope.md and sale.schema.json (integer paisa and base units), UUIDv7 `doc_id`, next `device_sequence` (restarts at 1 per epoch, no gaps), receipt number `B2-W3-E2-000453` (sequence zero-padded to 6), signs the exact bytes, saves bytes and signature in one committed transaction before printing. A minimal device shift (`shift_id`, business date = local date) only to fill the envelope; shift open and close and clock checks are SYN-6 and SYN-8.
+- Printing: a `Printer` trait; ESC/POS receipt bytes; Windows raw printing through `windows` (winspool); tests use a recording double.
+- Sync: `POST /sync/documents` in batches of at most 100 via `reqwest` (rustls); acknowledgements stored; unacknowledged documents kept and re-sent with the exact same bytes; acknowledged documents purged after 14 days; on a server epoch change, re-send everything held and pull full state; `/sync/state` cursor stored and applied; own documents above `posted_through` re-applied to local stock. HTTP behind a `Transport` trait with a double in tests.
+- Commands: POS tests `cd pos && npm test && (cd src-tauri && cargo test)`; lint gains `cd pos && npx tsc --noEmit && (cd src-tauri && cargo fmt --check && cargo clippy -- -D warnings)`. CI gets a POS job.
+
+#### Approved test list
+
+Server, `tests/Feature/Devices/RegistrationTest.php`:
+
+- `test_SYN_3_unbound_code_creates_device_with_epoch_1_and_code_w1`
+- `test_SYN_3_new_device_code_is_one_above_highest_ever_issued_in_branch`
+- `test_SYN_3_concurrent_unbound_registrations_get_distinct_codes`
+- `test_SYN_3_bound_code_gives_same_device_next_epoch_and_revokes_old_token`
+- `test_SYN_3_register_response_carries_branch_code_device_code_and_epoch`
+- `test_SYN_3_tenant_and_branch_come_from_code_not_request`
+- `test_SYN_3_documents_signed_under_earlier_epoch_still_verify_after_reenrolment`
+- `test_SYN_7_enrolment_code_is_single_use`
+- `test_SYN_7_expired_or_unknown_code_returns_422`
+- `test_SYN_7_concurrent_claims_of_one_code_register_once`
+- `test_SYN_7_registration_rate_limited_per_ip`
+- `test_SYN_7_registration_rate_limited_per_code`
+- `test_SYN_7_enrolment_code_stored_only_as_peppered_hash`
+- `test_SYN_7_find_enrolment_returns_only_tenant_and_code_id`
+- `test_SYN_7_malformed_register_request_returns_400`
+
+Server, `tests/Feature/Devices/EnrolmentCodeCommandTest.php`:
+
+- `test_SYN_7_enrolment_code_command_prints_code_for_manager_or_owner`
+- `test_SYN_7_enrolment_code_command_refuses_other_users`
+- `test_SYN_7_enrolment_code_command_refuses_device_from_another_branch`
+
+Server, `tests/Feature/Sync/StateTest.php`:
+
+- `test_SYN_5_full_state_without_cursor`
+- `test_SYN_5_incremental_pull_returns_rows_changed_since_cursor`
+- `test_SYN_5_state_cursor_never_misses_a_late_committing_transaction`
+- `test_SYN_5_change_xid_set_by_trigger_on_insert_and_update`
+- `test_SYN_5_products_and_packs_are_whole_global_catalog`
+- `test_SYN_5_stock_snapshot_covers_device_branch_only`
+- `test_SYN_5_empty_lists_for_pack_prices_credit_limits_and_deletions`
+- `test_SYN_5_posted_through_per_device_and_epoch_in_branch`
+- `test_SYN_5_state_requires_device_token`
+- `test_SYN_5_malformed_cursor_returns_400`
+
+Shell, Rust (`pos/src-tauri`):
+
+- `test_SYN_2_sale_saved_and_synced_to_disk_before_print`
+- `test_SYN_2_save_failure_prints_nothing`
+- `test_SYN_2_print_failure_keeps_saved_sale`
+- `test_SYN_2_database_encrypted_at_rest`
+- `test_SYN_2_database_key_created_once_in_secure_storage`
+- `test_SYN_2_wrong_key_cannot_open_database`
+- `test_SYN_3_registration_stores_identity_and_device_key`
+- `test_SYN_3_receipt_number_is_branch_device_epoch_sequence`
+- `test_SYN_3_sequence_starts_at_1_and_has_no_gaps`
+- `test_SYN_3_sequence_restarts_at_1_for_new_epoch`
+- `test_SYN_3_envelope_fields_and_signature_match_contract`
+- `test_SYN_5_unacknowledged_documents_are_kept`
+- `test_SYN_5_retry_resends_exact_same_bytes`
+- `test_SYN_5_batches_hold_at_most_100_documents`
+- `test_SYN_5_acknowledged_documents_purged_after_14_days`
+- `test_SYN_5_server_epoch_change_resends_all_held_and_pulls_full_state`
+- `test_SYN_5_state_cursor_stored_and_sent_on_next_pull`
+- `test_SYN_5_own_documents_above_posted_through_reapplied_to_stock`
+
+Shell, front end (Vitest):
+
+- `test_SYN_2_sale_screen_shows_receipt_only_after_save_confirmed`
+- `test_SYN_2_sale_screen_totals_are_integer_paisa`
+
+Manual acceptance pending (Windows 10 or 11): silent receipt printing on an 80 mm ESC/POS printer, cash drawer kick, install of the shell, database key in Windows Credential Manager.
