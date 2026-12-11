@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pharmicapro.invalid/contracts/sale.schema.json",
   "title": "Sale document body, schema_version 1",
-  "description": "The `body` of an envelope with doc_type = sale and schema_version = 1 (envelope.md). Money is integer paisa; quantity is integer base units. The device sends no cost: cost is a COGS posting fact created at posting (Q-006). Status: frozen 2026-12-11 (slice 1). Changes need a questions.md entry.",
+  "description": "The `body` of an envelope with doc_type = sale and schema_version = 1 (envelope.md). Money is integer paisa; quantity is integer base units. The device sends no cost: cost is a COGS posting fact created at posting (Q-006). Status: frozen 2026-12-11 (slice 1); limits added in place 2026-12-11 by Q-043 (no device had shipped). Changes need a questions.md entry.",
   "x-doc-type": "sale",
   "x-schema-version": 1,
   "x-rule": ["TXN-1", "TXN-3", "TXN-4"],
@@ -51,24 +51,29 @@
       "x-rule": ["TXN-3"],
       "type": "array",
       "minItems": 1,
+      "maxItems": 500,
       "items": { "$ref": "#/$defs/line" }
     },
     "tenders": {
       "description": "How the bill was paid; more than one entry is a split tender (for example cash plus udhaar). Each amount is the amount applied to the bill, not the cash handed over. Credit is only ever an explicit udhaar tender, never inferred from an unpaid amount (Q-021). Tenders that do not add up to total_paisa still post, flagged TENDER_MISMATCH.",
       "x-rule": ["ACC-4", "SYN-1", "ACC-1"],
       "type": "array",
+      "maxItems": 20,
       "items": { "$ref": "#/$defs/tender" }
     },
     "cash_rounding_paisa": {
       "description": "Cash rounding recorded on this bill (positive or negative). Zero when none.",
       "x-rule": ["ACC-4"],
-      "type": "integer"
+      "type": "integer",
+      "minimum": -1000000000000,
+      "maximum": 1000000000000
     },
     "total_paisa": {
       "description": "Bill total: sum over lines of (line_amount_paisa - discount_paisa), plus cash_rounding_paisa. May exceed the exact MRP total by at most Rs 1 (100 paisa); such bills are flagged MRP_TOLERANCE_EXCEEDED. A bill exceeding it by more still posts, flagged MRP_EXCEEDED.",
       "x-rule": ["SAF-2", "ACC-4"],
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 1000000000000
     }
   },
   "$defs": {
@@ -119,37 +124,43 @@
           "description": "Quantity sold in the product's base unit (tablet, mL, piece).",
           "x-rule": ["STK-1"],
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 1000000
         },
         "pack_units": {
           "description": "Base units per pack under the conversion version used. 1 for a provisional item.",
           "x-rule": ["SAF-2", "CAT-1", "STK-1"],
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 1000000
         },
         "pack_mrp_paisa": {
           "description": "Pack MRP used: the batch's printed MRP when the batch is known (authoritative, CAT-1), otherwise the lowest MRP that may be on hand or the picked batch's MRP (STK-2). For a provisional item, the MRP entered.",
           "x-rule": ["SAF-2", "CAT-1", "STK-2", "CAT-3"],
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 1000000000000
         },
         "pack_price_paisa": {
           "description": "Selling price per pack actually used: the branch's pack price, or the MRP when the branch has none. Never above pack_mrp_paisa.",
           "x-rule": ["TXN-3", "SAF-2", "STK-8"],
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 1000000000000
         },
         "line_amount_paisa": {
           "description": "quantity_base_units x pack_price_paisa / pack_units, rounded once for the line, before discount. Unit prices are never stored rounded.",
           "x-rule": ["SAF-2"],
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 1000000000000
         },
         "discount_paisa": {
           "description": "Discount on this line. Zero when none. Offline, the device refuses discounts above the limit (Q-007).",
           "x-rule": ["PRM-2"],
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 1000000000000
         },
         "approval_ref": {
           "description": "ID of a server-side approval. Used only online, for a stock override or a discount above the limit; otherwise null.",
@@ -174,7 +185,7 @@
               "required": ["number", "expiry"],
               "properties": {
                 "number": { "type": "string", "minLength": 1, "x-rule": ["STK-2", "CAT-1"] },
-                "expiry": { "type": "string", "format": "date", "x-rule": ["STK-2", "CAT-1", "SAF-1"] }
+                "expiry": { "type": "string", "format": "date", "pattern": "^(20[0-9]{2}|2100)-[0-9]{2}-[0-9]{2}$", "description": "Year 2000 to 2100 (Q-043).", "x-rule": ["STK-2", "CAT-1", "SAF-1", "TXN-1"] }
               }
             }
           ]
@@ -204,7 +215,8 @@
               "description": "Output tax recorded on the line. Always 0 under unregistered_retailer.",
               "x-rule": ["ACC-3"],
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "maximum": 1000000000000
             }
           }
         },
@@ -256,7 +268,7 @@
           "x-rule": ["ACC-4", "SYN-1", "ACC-1"],
           "enum": ["cash", "card", "jazzcash", "easypaisa", "raast", "udhaar"]
         },
-        "amount_paisa": { "x-rule": ["ACC-4"], "type": "integer", "minimum": 1 },
+        "amount_paisa": { "x-rule": ["ACC-4"], "type": "integer", "minimum": 1, "maximum": 1000000000000 },
         "reference": { "description": "Payment reference; required for card and wallet tenders, which can be recorded offline. Not used for cash or udhaar.", "x-rule": ["ACC-4", "SYN-1"], "type": "string", "minLength": 1 }
       },
       "if": { "properties": { "method": { "enum": ["card", "jazzcash", "easypaisa", "raast"] } }, "required": ["method"] },

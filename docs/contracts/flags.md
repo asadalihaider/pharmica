@@ -1,6 +1,6 @@
 # Flag codes, review reasons and posting-fact categories (contract)
 
-Status: frozen 2026-12-11 (slice 1). Changes need a questions.md entry. These lists are fixed: code that raises or stores a value not listed here is a contract violation. Adding a value needs a change to this file.
+Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-042. Changes need a questions.md entry. These lists are fixed: code that raises or stores a value not listed here is a contract violation. Adding a value needs a change to this file.
 
 Flags are stored in `document_flags` and posting facts in `posting_facts`, both referencing `documents`. Review reasons are stored in `document_postings.review_reason` (core-tables.md).
 
@@ -51,6 +51,7 @@ Review reasons are not flags. A document under review is not posted. The reason 
 | `UNDECODABLE` | The document bytes cannot be decoded with any known decoder for their `doc_type` and `schema_version`. This includes bytes that are valid JSON but fail validation against the schema for that `doc_type` and `schema_version` (for a sale, `sale.schema.json`) | TXN-1, TXN-4 |
 | `ENVELOPE_MISMATCH` | The clear-text transport fields differ from the decoded envelope | TXN-1 (Q-003) |
 | `HELD_DEPENDENT` | The document depends on a document under review; it is held, not failed, and posts when that one is resolved (status `held`) | TXN-1 |
+| `POSTING_FAILED` | Posting failed 5 times with errors that are not temporary (SQLSTATE 40001, 40P01 and connection errors retry without counting). The error is logged and the device's later documents keep posting; once resolved, the document posts out of order | TXN-1 (Q-042) |
 
 A hash conflict (same `doc_id`, different hash) is not a review reason. It is recorded in `sync_conflicts` and the original document is unaffected (TXN-2, Q-012).
 

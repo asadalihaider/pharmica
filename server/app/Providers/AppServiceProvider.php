@@ -6,6 +6,8 @@ use App\Modules\Engineering\ChecksummedMigrationRepository;
 use App\Modules\Engineering\ChecksummedMigrator;
 use App\Modules\Engineering\Console\CheckRules;
 use App\Modules\Engineering\Console\MigrationChecksumsCommand;
+use App\Modules\Posting\Console\SweepInbox;
+use App\Modules\Stock\Console\RecomputeBalances;
 use App\Modules\Tenancy\TenantTransaction;
 use Illuminate\Auth\Events\Authenticated;
 use Illuminate\Support\Facades\DB;
@@ -45,7 +47,7 @@ class AppServiceProvider extends ServiceProvider
         Livewire::setUpdateRoute(fn ($handle, $path) => Route::post($path, $handle)->middleware(['web', 'tenant.web']));
 
         if ($this->app->runningInConsole()) {
-            $this->commands([CheckRules::class, MigrationChecksumsCommand::class]);
+            $this->commands([CheckRules::class, MigrationChecksumsCommand::class, SweepInbox::class, RecomputeBalances::class]);
         }
     }
 }

@@ -217,7 +217,7 @@ Primary key `id`. Classification is not stored on the concept; it lives per rule
 
 - Primary key `(tenant_id, id)`.
 - Unique `(tenant_id, client_uuid)` where `client_uuid` is not null.
-- Partial unique index on `(tenant_id) WHERE is_suspense`: one suspense customer per tenant, created with the tenant.
+- Partial unique index on `(tenant_id) WHERE is_suspense`: one suspense customer per tenant. Posting gets or creates it inside the posting transaction (`INSERT … ON CONFLICT DO NOTHING` on this index, then select), with the legal entity and branch of the document being posted (Q-046).
 
 ## 4. `inbox` (stage 1)
 

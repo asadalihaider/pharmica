@@ -1,0 +1,367 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pharmicapro.invalid/contracts/sale.schema.json",
+  "title": "Sale document body, schema_version 1",
+  "description": "The `body` of an envelope with doc_type = sale and schema_version = 1 (envelope.md). Money is integer paisa; quantity is integer base units. The device sends no cost: cost is a COGS posting fact created at posting (Q-006). Status: frozen 2026-12-11 (slice 1); limits added in place 2026-12-11 by Q-043 (no device had shipped). Changes need a questions.md entry.",
+  "x-doc-type": "sale",
+  "x-schema-version": 1,
+  "x-rule": ["TXN-1", "TXN-3", "TXN-4"],
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["cashier_user_id", "lines", "tenders", "cash_rounding_paisa", "total_paisa"],
+  "if": {
+    "properties": { "tenders": { "contains": { "properties": { "method": { "const": "udhaar" } }, "required": ["method"] } } },
+    "required": ["tenders"]
+  },
+  "then": { "required": ["customer"] },
+  "properties": {
+    "cashier_user_id": {
+      "description": "User who rang up the sale (the person who started any action needing approval).",
+      "x-rule": ["PRM-2", "AUD-1"],
+      "$ref": "#/$defs/server_id"
+    },
+    "customer": {
+      "description": "Optional, but required when any tender is udhaar (Q-021). An existing customer, or a new customer created offline that travels inline. A customer created offline has a credit limit of 0 until approved, so udhaar for them is refused offline (Q-008). An unknown customer_id posts against a suspense customer with flag UNKNOWN_CUSTOMER (TXN-1).",
+      "x-rule": ["ACC-1", "SYN-1", "TXN-1"],
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "customer_id"],
+          "properties": {
+            "kind": { "const": "existing", "x-rule": ["ACC-1"] },
+            "customer_id": { "x-rule": ["ACC-1", "TXN-1"], "$ref": "#/$defs/server_id" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "client_uuid", "name", "phone"],
+          "properties": {
+            "kind": { "const": "new", "x-rule": ["SYN-1"] },
+            "client_uuid": { "description": "Created on the device; identifies the customer until the server assigns an ID.", "x-rule": ["SYN-1", "ACC-1"], "$ref": "#/$defs/uuid" },
+            "name": { "type": "string", "minLength": 1, "x-rule": ["SYN-1", "ACC-1"] },
+            "phone": { "type": "string", "minLength": 1, "x-rule": ["SYN-1", "ACC-1"] }
+          }
+        }
+      ]
+    },
+    "lines": {
+      "description": "Sale lines. Each keeps price, MRP, tax treatment, batch and unit conversion (TXN-3).",
+      "x-rule": ["TXN-3"],
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": { "$ref": "#/$defs/line" }
+    },
+    "tenders": {
+      "description": "How the bill was paid; more than one entry is a split tender (for example cash plus udhaar). Each amount is the amount applied to the bill, not the cash handed over. Credit is only ever an explicit udhaar tender, never inferred from an unpaid amount (Q-021). Tenders that do not add up to total_paisa still post, flagged TENDER_MISMATCH.",
+      "x-rule": ["ACC-4", "SYN-1", "ACC-1"],
+      "type": "array",
+      "maxItems": 20,
+      "items": { "$ref": "#/$defs/tender" }
+    },
+    "cash_rounding_paisa": {
+      "description": "Cash rounding recorded on this bill (positive or negative). Zero when none.",
+      "x-rule": ["ACC-4"],
+      "type": "integer",
+      "minimum": -1000000000000,
+      "maximum": 1000000000000
+    },
+    "total_paisa": {
+      "description": "Bill total: sum over lines of (line_amount_paisa - discount_paisa), plus cash_rounding_paisa. May exceed the exact MRP total by at most Rs 1 (100 paisa); such bills are flagged MRP_TOLERANCE_EXCEEDED. A bill exceeding it by more still posts, flagged MRP_EXCEEDED.",
+      "x-rule": ["SAF-2", "ACC-4"],
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000000
+    }
+  },
+  "$defs": {
+    "server_id": {
+      "description": "An ID assigned by the server.",
+      "x-rule": ["TXN-1"],
+      "type": "integer",
+      "minimum": 1
+    },
+    "uuid": {
+      "description": "A UUID created on the device.",
+      "x-rule": ["TXN-2"],
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "line": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-rule": ["TXN-3"],
+      "required": [
+        "line_id",
+        "item",
+        "quantity_base_units",
+        "pack_units",
+        "pack_mrp_paisa",
+        "pack_price_paisa",
+        "line_amount_paisa",
+        "discount_paisa",
+        "batch_source",
+        "tax_treatment",
+        "rx"
+      ],
+      "properties": {
+        "line_id": {
+          "description": "Created on the device; returns and exchanges link to it.",
+          "x-rule": ["RET-1"],
+          "$ref": "#/$defs/uuid"
+        },
+        "item": {
+          "description": "What was sold: a catalog product, or a provisional item not in the catalog. A scan that resolves to a known product is always sold as that product, never as a provisional item (CAT-3). If the line's rx capture is lower than the product's classification requires at posting, the line still posts, flagged CAPTURE_INCOMPLETE.",
+          "x-rule": ["CAT-1", "CAT-3"],
+          "oneOf": [
+            { "$ref": "#/$defs/product_item" },
+            { "$ref": "#/$defs/provisional_item" }
+          ]
+        },
+        "quantity_base_units": {
+          "description": "Quantity sold in the product's base unit (tablet, mL, piece).",
+          "x-rule": ["STK-1"],
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "pack_units": {
+          "description": "Base units per pack under the conversion version used. 1 for a provisional item.",
+          "x-rule": ["SAF-2", "CAT-1", "STK-1"],
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "pack_mrp_paisa": {
+          "description": "Pack MRP used: the batch's printed MRP when the batch is known (authoritative, CAT-1), otherwise the lowest MRP that may be on hand or the picked batch's MRP (STK-2). For a provisional item, the MRP entered.",
+          "x-rule": ["SAF-2", "CAT-1", "STK-2", "CAT-3"],
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000000
+        },
+        "pack_price_paisa": {
+          "description": "Selling price per pack actually used: the branch's pack price, or the MRP when the branch has none. Never above pack_mrp_paisa.",
+          "x-rule": ["TXN-3", "SAF-2", "STK-8"],
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000000
+        },
+        "line_amount_paisa": {
+          "description": "quantity_base_units x pack_price_paisa / pack_units, rounded once for the line, before discount. Unit prices are never stored rounded.",
+          "x-rule": ["SAF-2"],
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000000
+        },
+        "discount_paisa": {
+          "description": "Discount on this line. Zero when none. Offline, the device refuses discounts above the limit (Q-007).",
+          "x-rule": ["PRM-2"],
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000000
+        },
+        "approval_ref": {
+          "description": "ID of a server-side approval. Used only online, for a stock override or a discount above the limit; otherwise null.",
+          "x-rule": ["STK-5", "PRM-2", "SYN-1"],
+          "oneOf": [{ "$ref": "#/$defs/server_id" }, { "type": "null" }]
+        },
+        "batch": {
+          "description": "The batch sold, when known: a server batch, or a batch number and expiry read from a scan. Required by the device for controlled products (STK-2, SAF-4).",
+          "x-rule": ["STK-2", "SAF-4", "TXN-3"],
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["batch_id"],
+              "properties": {
+                "batch_id": { "x-rule": ["STK-2"], "$ref": "#/$defs/server_id" }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["number", "expiry"],
+              "properties": {
+                "number": { "type": "string", "minLength": 1, "x-rule": ["STK-2", "CAT-1"] },
+                "expiry": { "type": "string", "format": "date", "pattern": "^(20[0-9]{2}|2100)-[0-9]{2}-[0-9]{2}$", "description": "Year 2000 to 2100 (Q-043).", "x-rule": ["STK-2", "CAT-1", "SAF-1", "TXN-1"] }
+              }
+            }
+          ]
+        },
+        "batch_source": {
+          "description": "How the batch was determined. scanned: a DataMatrix scan confirmed it. open_pack: taken from the product's open-pack pointer. picked: chosen by the cashier. unconfirmed: no batch known (batch absent).",
+          "x-rule": ["STK-2", "SAF-4"],
+          "enum": ["scanned", "open_pack", "picked", "unconfirmed"]
+        },
+        "scan_raw": {
+          "description": "Optional. The raw scan string as read by the scanner.",
+          "x-rule": ["STK-2"],
+          "type": "string"
+        },
+        "tax_treatment": {
+          "description": "Snapshot of the line's tax treatment at sale time; changing settings never changes posted lines.",
+          "x-rule": ["ACC-3", "TXN-3"],
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["profile", "output_tax_paisa"],
+          "properties": {
+            "profile": {
+              "x-rule": ["ACC-3"],
+              "enum": ["unregistered_retailer", "registered"]
+            },
+            "output_tax_paisa": {
+              "description": "Output tax recorded on the line. Always 0 under unregistered_retailer.",
+              "x-rule": ["ACC-3"],
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000000
+            }
+          }
+        },
+        "rx": { "x-rule": ["RX-1"], "$ref": "#/$defs/rx" },
+        "dispensed_by_user_id": {
+          "description": "User who dispensed. Required with a full_record (controlled entry).",
+          "x-rule": ["PRM-3", "SAF-4"],
+          "$ref": "#/$defs/server_id"
+        }
+      },
+      "if": {
+        "properties": { "rx": { "properties": { "capture_level": { "const": "full_record" } } } }
+      },
+      "then": { "required": ["dispensed_by_user_id"] }
+    },
+    "product_item": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-rule": ["CAT-1"],
+      "required": ["kind", "product_id", "pack_id", "conversion_version"],
+      "properties": {
+        "kind": { "const": "product", "x-rule": ["CAT-1"] },
+        "product_id": { "description": "An unknown product posts against a suspense product with flag UNKNOWN_PRODUCT.", "x-rule": ["CAT-1", "TXN-1"], "$ref": "#/$defs/server_id" },
+        "pack_id": { "x-rule": ["CAT-1"], "$ref": "#/$defs/server_id" },
+        "conversion_version": { "description": "Version of the pack conversion used; conversions are never changed once used.", "x-rule": ["STK-1", "TXN-3"], "type": "integer", "minimum": 1 }
+      }
+    },
+    "provisional_item": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-rule": ["CAT-3"],
+      "required": ["kind", "client_uuid"],
+      "anyOf": [{ "required": ["scan_code"] }, { "required": ["name"] }],
+      "properties": {
+        "kind": { "const": "provisional", "x-rule": ["CAT-3"] },
+        "client_uuid": { "description": "Created on the device; lets the item be linked later.", "x-rule": ["CAT-3"], "$ref": "#/$defs/uuid" },
+        "scan_code": { "description": "Scanned code of an item not in the catalog.", "type": "string", "minLength": 1, "x-rule": ["CAT-3"] },
+        "name": { "description": "Name typed by the cashier. Name-only items are capped per shift and listed for the owner.", "type": "string", "minLength": 1, "x-rule": ["CAT-3"] }
+      }
+    },
+    "tender": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-rule": ["ACC-4"],
+      "required": ["method", "amount_paisa"],
+      "properties": {
+        "method": {
+          "description": "udhaar puts the amount on the customer's khata (ACC-1); offline, the device refuses udhaar beyond the cached credit limit, and an over-limit udhaar still posts, flagged CREDIT_LIMIT_EXCEEDED (Q-021).",
+          "x-rule": ["ACC-4", "SYN-1", "ACC-1"],
+          "enum": ["cash", "card", "jazzcash", "easypaisa", "raast", "udhaar"]
+        },
+        "amount_paisa": { "x-rule": ["ACC-4"], "type": "integer", "minimum": 1, "maximum": 1000000000000 },
+        "reference": { "description": "Payment reference; required for card and wallet tenders, which can be recorded offline. Not used for cash or udhaar.", "x-rule": ["ACC-4", "SYN-1"], "type": "string", "minLength": 1 }
+      },
+      "if": { "properties": { "method": { "enum": ["card", "jazzcash", "easypaisa", "raast"] } }, "required": ["method"] },
+      "then": { "required": ["reference"] }
+    },
+    "rx": {
+      "description": "What the counter captured for the line's capture level (set by the product's classification).",
+      "x-rule": ["RX-1"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["capture_level"],
+      "properties": {
+        "capture_level": { "x-rule": ["RX-1"], "enum": ["none", "acknowledgement", "prescription_reference", "full_record"] },
+        "acknowledged": { "description": "The one-tap acknowledgement.", "x-rule": ["RX-1"], "const": true },
+        "prescription_ref": {
+          "description": "Prescriber and prescription number, typed. Typed only in schema_version 1: photographed prescriptions come with the prescriptions slice as schema_version 2 of the sale, with an upload endpoint (Q-022).",
+          "x-rule": ["RX-1"],
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["prescriber_name", "prescription_number"],
+          "properties": {
+            "prescriber_name": { "type": "string", "minLength": 1, "x-rule": ["RX-1"] },
+            "prescription_number": { "type": "string", "minLength": 1, "x-rule": ["RX-1"] }
+          }
+        },
+        "full_record": { "x-rule": ["RX-1", "RX-4", "SAF-4"], "$ref": "#/$defs/full_record" }
+      },
+      "allOf": [
+        { "if": { "properties": { "capture_level": { "const": "acknowledgement" } } }, "then": { "required": ["acknowledged"] } },
+        { "if": { "properties": { "capture_level": { "const": "prescription_reference" } } }, "then": { "required": ["prescription_ref"] } },
+        { "if": { "properties": { "capture_level": { "const": "full_record" } } }, "then": { "required": ["full_record"] } }
+      ]
+    },
+    "full_record": {
+      "description": "Structured prescription and register entry for a controlled line. Drug, manufacturer, batch and quantity come from the line itself. Prescribers and patients created offline travel inline in the first document that uses them.",
+      "x-rule": ["RX-1", "RX-4", "SAF-4"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prescriber", "patient", "directions", "original_reference"],
+      "properties": {
+        "prescriber": {
+          "x-rule": ["RX-4", "SAF-4"],
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "prescriber_id"],
+              "properties": {
+                "kind": { "const": "existing", "x-rule": ["RX-4"] },
+                "prescriber_id": { "x-rule": ["RX-4"], "$ref": "#/$defs/server_id" }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "client_uuid", "name", "registration_number"],
+              "properties": {
+                "kind": { "const": "new", "x-rule": ["RX-4"] },
+                "client_uuid": { "x-rule": ["RX-4"], "$ref": "#/$defs/uuid" },
+                "name": { "type": "string", "minLength": 1, "x-rule": ["RX-4", "SAF-4"] },
+                "registration_number": { "type": "string", "minLength": 1, "x-rule": ["SAF-4"] }
+              }
+            }
+          ]
+        },
+        "patient": {
+          "x-rule": ["RX-4", "SAF-4", "SAF-5"],
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "patient_id"],
+              "properties": {
+                "kind": { "const": "existing", "x-rule": ["RX-4"] },
+                "patient_id": { "x-rule": ["RX-4"], "$ref": "#/$defs/server_id" }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "client_uuid", "name", "address"],
+              "properties": {
+                "kind": { "const": "new", "x-rule": ["RX-4"] },
+                "client_uuid": { "x-rule": ["RX-4"], "$ref": "#/$defs/uuid" },
+                "name": { "type": "string", "minLength": 1, "x-rule": ["RX-4", "SAF-4"] },
+                "address": { "type": "string", "minLength": 1, "x-rule": ["SAF-4"] }
+              }
+            }
+          ]
+        },
+        "directions": { "type": "string", "x-rule": ["RX-4"] },
+        "original_reference": { "description": "Reference to the retained original prescription (for example the paper register serial written on it).", "type": "string", "minLength": 1, "x-rule": ["RX-4", "SAF-4"] }
+      }
+    }
+  }
+}
