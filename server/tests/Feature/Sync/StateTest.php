@@ -78,6 +78,55 @@ class StateTest extends TestCase
         );
     }
 
+    /** A rule version (Q-027, Q-055); exactly one is in force at a time, so the fixtures keep only one in force. */
+    private function makeRuleVersion(string $code, bool $inForce): int
+    {
+        return $this->fixture()->transaction(function ($db) use ($code, $inForce) {
+            if ($inForce) {
+                $db->update('update rule_versions set in_force_from = null');
+            }
+
+            return $db->selectOne(
+                'insert into rule_versions (code, name, verified, in_force_from) values (?, ?, true, ?) returning id',
+                [$code, "Test rules {$code}", $inForce ? '2020-01-01' : null],
+            )->id;
+        });
+    }
+
+    /** Puts a different rule version in force, in one transaction (Q-027). */
+    private function putInForce(int $ruleVersionId): void
+    {
+        $this->fixture()->transaction(function ($db) use ($ruleVersionId) {
+            $db->update('update rule_versions set in_force_from = null where id <> ?', [$ruleVersionId]);
+            $db->update("update rule_versions set in_force_from = '2021-01-01' where id = ?", [$ruleVersionId]);
+        });
+    }
+
+    private function classify(int $conceptId, int $ruleVersionId, string $captureLevel, bool $controlled): void
+    {
+        $this->fixture()->insert(
+            "insert into concept_classifications (concept_id, rule_version_id, capture_level, controlled, verified_by, verified_at)
+             values (?, ?, ?, ?, 'Test Pharmacist', now())",
+            [$conceptId, $ruleVersionId, $captureLevel, $controlled],
+        );
+    }
+
+    private function linkedProduct(string $name, int $conceptId): array
+    {
+        $product = $this->makeProduct($name);
+        $this->fixture()->update('update products set concept_id = ? where id = ?', [$conceptId, $product['product_id']]);
+
+        return $product;
+    }
+
+    /** @return array<int, array{0: string, 1: bool}> capture_level and controlled by product ID */
+    private function classificationOf(TestResponse $response): array
+    {
+        return collect($response->json('changes.products'))
+            ->mapWithKeys(fn ($p) => [$p['id'] => [$p['capture_level'], $p['controlled']]])
+            ->all();
+    }
+
     public function test_SYN_5_full_state_without_cursor(): void
     {
         $concept = $this->makeConcept();
@@ -400,5 +449,90 @@ class StateTest extends TestCase
         }
 
         $this->assertError($this->withToken($this->device['token'])->getJson('/api/v1/sync/state?cursor[]=1'), 400);
+    }
+
+    public function test_SYN_5_unclassified_product_sent_as_acknowledgement(): void
+    {
+        $old = $this->makeRuleVersion('TEST_OLD', inForce: false);
+        $now = $this->makeRuleVersion('TEST_NOW', inForce: true);
+
+        // No concept (CAT-3).
+        $unlinked = $this->makeProduct('Unlinked');
+        // A concept classified only under a rule version not in force.
+        $onlyOld = $this->makeConcept();
+        $this->classify($onlyOld, $old, 'full_record', true);
+        $classifiedOnlyUnderOld = $this->linkedProduct('Classified only under old', $onlyOld);
+        // A concept with no classification at all.
+        $unclassified = $this->linkedProduct('Unclassified concept', $this->makeConcept());
+        // Contrast: classified under the rule version in force, carrying its values.
+        $strict = $this->makeConcept();
+        $this->classify($strict, $now, 'full_record', true);
+        $this->classify($strict, $old, 'none', false);
+        $classifiedStrict = $this->linkedProduct('Classified strict', $strict);
+        $open = $this->makeConcept();
+        $this->classify($open, $now, 'none', false);
+        $this->classify($open, $old, 'full_record', true);
+        $classifiedOpen = $this->linkedProduct('Classified open', $open);
+
+        $response = $this->state($this->device);
+
+        $response->assertOk()->assertJsonPath('full', true);
+        $sent = $this->classificationOf($response);
+        $this->assertSame(['acknowledgement', false], $sent[$unlinked['product_id']], 'no concept');
+        $this->assertSame(['acknowledgement', false], $sent[$classifiedOnlyUnderOld['product_id']], 'classified only under a version not in force');
+        $this->assertSame(['acknowledgement', false], $sent[$unclassified['product_id']], 'concept with no classification');
+        $this->assertSame(['full_record', true], $sent[$classifiedStrict['product_id']], 'classified under the version in force');
+        $this->assertSame(['none', false], $sent[$classifiedOpen['product_id']], 'classified under the version in force');
+    }
+
+    public function test_SYN_5_classification_change_resends_product(): void
+    {
+        $a = $this->makeRuleVersion('TEST_A', inForce: true);
+        $b = $this->makeRuleVersion('TEST_B', inForce: false);
+
+        $changing = $this->makeConcept();
+        $this->classify($changing, $a, 'prescription_reference', false);
+        $this->classify($changing, $b, 'none', false);
+        $first = $this->linkedProduct('Changing concept, first brand', $changing);
+        $second = $this->linkedProduct('Changing concept, second brand', $changing);
+
+        $steady = $this->makeConcept();
+        $this->classify($steady, $a, 'none', false);
+        $this->classify($steady, $b, 'full_record', true);
+        $unrelated = $this->linkedProduct('Unrelated concept', $steady);
+        $unlinked = $this->makeProduct('Unlinked');
+
+        $initial = $this->state($this->device);
+        $initial->assertOk()->assertJsonPath('full', true);
+        $this->assertSame(['prescription_reference', false], $this->classificationOf($initial)[$first['product_id']]);
+
+        // The concept's classification under the rule version in force changes; no products row is touched.
+        $this->fixture()->update(
+            "update concept_classifications set capture_level = 'full_record', controlled = true where concept_id = ? and rule_version_id = ?",
+            [$changing, $a],
+        );
+
+        $afterClassification = $this->state($this->device, $initial->json('cursor'));
+
+        $afterClassification->assertOk()->assertJsonPath('full', false);
+        $sent = $this->classificationOf($afterClassification);
+        $this->assertSame(['full_record', true], $sent[$first['product_id']] ?? null, 'first product of the changed concept re-sent');
+        $this->assertSame(['full_record', true], $sent[$second['product_id']] ?? null, 'second product of the changed concept re-sent');
+        $this->assertArrayNotHasKey($unrelated['product_id'], $sent);
+        $this->assertArrayNotHasKey($unlinked['product_id'], $sent);
+
+        // A different rule version is put in force: every product is re-sent, with that version's values.
+        $this->putInForce($b);
+
+        $afterSwitch = $this->state($this->device, $afterClassification->json('cursor'));
+
+        $afterSwitch->assertOk()->assertJsonPath('full', false);
+        $sent = $this->classificationOf($afterSwitch);
+        $this->assertSame($this->fixture()->table('products')->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all(), $this->ids($afterSwitch, 'products'));
+        $this->assertSame(['none', false], $sent[$first['product_id']]);
+        $this->assertSame(['none', false], $sent[$second['product_id']]);
+        $this->assertSame(['full_record', true], $sent[$unrelated['product_id']]);
+        $this->assertSame(['acknowledgement', false], $sent[$unlinked['product_id']]);
+        $this->assertSame(['acknowledgement', false], $sent[$this->suspenseProductId()]);
     }
 }
