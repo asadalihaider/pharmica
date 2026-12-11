@@ -384,7 +384,7 @@ Options seen:
 - Location: a manager picks a folder in the shell's settings; the shell refuses a folder on the same volume as its database. No journal set counts as "missing".
 - Format: one append-only file per business date (`journal-YYYY-MM-DD.pjl`); each line is base64 of a sealed box (to `recovery_public_key`) of `{doc_id, receipt_number, sha256, bytes, signature}` with the exact document bytes. Written right after the SQLite commit and before printing; a failure shows a banner and the sale continues.
 - Alert: every `POST /sync/documents` request carries `journal_status` (`ok`, `missing`, `failing`) and `journal_status_since`; the server keeps the latest per device (`devices.journal_status`, `devices.journal_status_at`) for the back office to show. No push alert in R1. Reading a journal back is the restore slice (REC).
-Status: open. Arbiter ESCALATE 2026-12-11: location, format and alert channel are not written down.
+Status: answered 2026-12-11 by the owner: the options above are accepted (arbiter had escalated). Contract amendments written in slice 7.
 
 ## Q-078 SYN-4, PRM-6: Licence lease format, paid-through date and grace
 Question: sync-api.yaml leaves the lease to slice 7. Not defined: lease format and signing key, where the paid-through date lives, the grace length, which responses carry the lease, and how the last server time and monotonic counter survive a restart.
@@ -394,7 +394,7 @@ Options seen:
 - Carried in StateResponse and every `POST /sync/documents` response, so every sync renews it.
 - The device measures time from the last server time plus the monotonic counter while running, and saves a "device time used" checkpoint every minute; after a restart it counts from the later of that checkpoint and the last server time, so turning the PC clock back never extends the lease.
 - Checked at shift close: once lapsed, new sales and pay-outs are refused until a sync renews the lease; closing, syncing and exporting always work.
-Status: open. Arbiter ESCALATE 2026-12-11: none of this is contracted; the grace length needs the owner.
+Status: answered 2026-12-11 by the owner: the options above are accepted (arbiter had escalated). Contract amendments written in slice 7.
 
 ## Q-079 SYN-7: Cashier PINs and the inactivity lock
 Question: "The POS locks after inactivity and unlocks with the cashier's PIN." Not defined: where PINs are stored, how they reach the device for offline unlock, the timeout and attempt limits.
@@ -402,12 +402,12 @@ Options seen:
 - `users.pin_hash` (Argon2id, PHP `password_hash`), set with an Artisan command `users:set-pin` until the back office has a screen; PINs of 4 to 6 digits.
 - StateResponse carries `cashiers`: `{user_id, name, pin_hash}` for users with a role in the device's branch, re-sent on change (`change_xid`). The device verifies offline with Argon2id (new Rust dependency `argon2`, RustCrypto). The hashes sit in the encrypted SQLite database.
 - Lock after 5 minutes without input (config per tenant later); the sale in progress is kept. After 5 wrong PINs, wait 1 minute, doubling each further failure.
-Status: open. Arbiter ESCALATE 2026-12-11: storage, sync and limits are not written down; needs a new dependency.
+Status: answered 2026-12-11 by the owner: the options above are accepted (arbiter had escalated). Contract amendments written in slice 7.
 
 ## Q-080 SYN-7, TXN-1: Posting a sequence fork
 Question: flags.md has `SEQUENCE_FORK` and the inbox keeps both rows, and both documents post (a flag never blocks). Not settled: which document is flagged, how stage 2 orders two documents with the same sequence, and what `details` holds.
 Options seen: within one (device, install epoch, sequence), stage 2 posts in inbox order (`inbox.id`); the first to arrive posts normally and every later one posts with `SEQUENCE_FORK`, `details` = `{other_doc_id, other_inbox_id}`. The first document is not changed (posted documents are never edited).
-Status: open. Arbiter ESCALATE 2026-12-11: flagging, ordering and details are not written down.
+Status: answered 2026-12-11 by the owner: the options above are accepted (arbiter had escalated). Contract amendments written in slice 7.
 
 ## Q-081 SYN-8, Q-071: Clock check threshold, recording the confirmation, and the late-closing flag
 Question: SYN-8 does not say how far is "far", or where the cashier's date confirmation is recorded. Q-071 wants a late closing flagged, but flags.md has no such code.
@@ -415,12 +415,17 @@ Options seen:
 - At shift open the clock "looks wrong" if it is earlier than the last server time, or differs by more than 10 minutes from (last server time + monotonic time since, when there was no restart), or is more than 14 days after the last server time after a restart. The cashier confirms today's date; the shift's business date is the confirmed date. Selling is never blocked.
 - The confirmation is recorded in `shift_close` schema_version 2: `clock_confirmation` `{device_time, confirmed_date}` or null.
 - New flag `LATE_SHIFT_CLOSE` (shift_close, document level, SYN-8, Q-071): the closing happened on a later local date than the shift's business date. It still posts.
-Status: open. Arbiter ESCALATE 2026-12-11: no threshold, no field, no flag code.
+Status: answered 2026-12-11 by the owner: the options above are accepted (arbiter had escalated). Contract amendments written in slice 7.
 
 ## Q-082 SYN-9: What slice 7 builds of safe updates
 Question: signed updates in rings need an updater (not in the fixed stack), a place serving manifests per ring, ring assignment per device and a definition of "trading hours". Code signing is a person's task.
 Options seen:
 - Slice 7 builds the parts that need nothing new: before a local migration the shell copies the SQLite file and keeps the previous one for rollback; an update never deletes unsynced data; no update while a shift is open (that is "trading hours"). The updater (`tauri-plugin-updater`, signed manifests per ring served by the server, `devices.update_ring`) moves to a later slice once code signing is arranged.
 - Or approve `tauri-plugin-updater` now and build the rings in slice 7, with Windows install tests left to manual acceptance.
-Status: open. Arbiter ESCALATE 2026-12-11: scope choice, a new dependency and a person's task.
+Status: answered 2026-12-11 by the owner: the options above are accepted (arbiter had escalated). Contract amendments written in slice 7.
+
+## Q-083 SYN-4, PRM-6, Q-078: A tenant with no paid-through date
+Question: Q-078 puts `paid_through_date` on `tenants`, but no billing exists yet, so every current tenant has none. What lease does such a tenant get?
+Options seen: only the 14-day cap applies until billing records a payment (chosen in the slice 7 contract so existing stores keep selling); or no lease at all (the counter goes read-only at its next shift close).
+Status: open, pending owner review. The slice 7 contract (core-tables.md `tenants`) uses the first option; changing it later is a one-line rule change and a test fix.
 

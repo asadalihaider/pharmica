@@ -4,12 +4,18 @@ info:
   version: "1"
   description: |
     Device-facing API for the POS shell.
-    Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-041, Q-044, Q-045, Q-049, Q-054, Q-055, Q-063, Q-064, Q-066, Q-074 and Q-075. Changes need a questions.md entry.
+    Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-041, Q-044, Q-045, Q-049, Q-054, Q-055, Q-063, Q-064, Q-066, Q-074, Q-075, Q-047, Q-048, Q-077, Q-078 and Q-079. Changes need a questions.md entry.
     Every response, including errors, carries `server_epoch` and `server_time`.
     Every schema property carries `x-rule` with the rule IDs it traces to.
     Money is integer paisa; quantity is integer base units.
     Tenant, legal entity and branch always come from the enrolment code or the device token,
-    never from request data (TEN-3). The licence lease is not part of this contract (slice 7).
+    never from request data (TEN-3).
+    Licence lease (SYN-4, Q-078): every DocumentBatchResult and StateResponse carries a fresh `lease`,
+    so every sync renews it. The lease is the exact bytes of a JSON object
+    `{tenant_id, device_id, install_epoch, issued_at, expires_at}` (base64url) with an Ed25519 signature
+    by the server's lease key; the device verifies the bytes it received (no canonical form, TXN-2) with
+    `lease_public_key` from registration. `expires_at` is the earlier of `issued_at` + 14 days and the end
+    of the tenant's `paid_through_date` + `LICENCE_GRACE_DAYS` (default 7).
 servers:
   - url: /api/v1
 security:
@@ -64,6 +70,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+
+  /devices/key-backup:
+    post:
+      operationId: backupDeviceKey
+      summary: Store the device's database key sealed to the tenant recovery key
+      description: |
+        After registering, the device seals its 32-byte SQLite database key to the tenant's
+        `recovery_public_key` (libsodium sealed box) and uploads it here, retrying until it gets 200.
+        Stored insert-only in `device_key_backups`, one row per (tenant, device, install_epoch) from the
+        device token; a repeat upload for the same epoch returns 200 and keeps the first row
+        (SYN-2, Q-048). The server cannot open it without the tenant recovery private key.
+      x-rule: [SYN-2]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KeyBackupRequest"
+      responses:
+        "200":
+          description: Stored (or already stored for this install epoch)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServerMeta"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
   /sync/documents:
     post:
@@ -222,7 +257,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/ServerMeta"
         - type: object
-          required: [device_id, branch_code, device_code, install_epoch, device_token]
+          required: [device_id, branch_code, device_code, install_epoch, device_token, recovery_public_key, lease_public_key]
           properties:
             device_id:
               allOf:
@@ -245,6 +280,14 @@ components:
               type: string
               description: Per-device bearer token for /sync/*.
               x-rule: [SYN-7, TEN-3]
+            recovery_public_key:
+              allOf: [{ $ref: "#/components/schemas/Base64Url" }]
+              description: The tenant's X25519 recovery public key (32 bytes). Journal entries and the database key backup are sealed to it (SYN-2, Q-047, Q-048).
+              x-rule: [SYN-2]
+            lease_public_key:
+              allOf: [{ $ref: "#/components/schemas/Base64Url" }]
+              description: Ed25519 public key (32 bytes) that verifies licence leases (SYN-4, Q-078).
+              x-rule: [SYN-4]
 
     DocumentBatch:
       type: object
@@ -262,6 +305,16 @@ components:
           items:
             type: object
           x-rule: [TXN-1, D2]
+        journal_status:
+          type: string
+          enum: [ok, missing, failing]
+          description: State of the device's journal (second drive or USB stick) when the batch was sent. The server keeps the latest per device for the back office (SYN-2, Q-077).
+          x-rule: [SYN-2]
+        journal_status_since:
+          type: string
+          format: date-time
+          description: Since when (device clock) the journal has been in this state (Q-077).
+          x-rule: [SYN-2]
 
     DocumentItem:
       type: object
@@ -312,8 +365,11 @@ components:
       allOf:
         - $ref: "#/components/schemas/ServerMeta"
         - type: object
-          required: [results]
+          required: [results, lease]
           properties:
+            lease:
+              $ref: "#/components/schemas/Lease"
+              x-rule: [SYN-4]
             results:
               type: array
               items:
@@ -382,8 +438,15 @@ components:
       allOf:
         - $ref: "#/components/schemas/ServerMeta"
         - type: object
-          required: [cursor, full, changes, posted_through]
+          required: [cursor, full, changes, posted_through, recovery_public_key, lease]
           properties:
+            recovery_public_key:
+              allOf: [{ $ref: "#/components/schemas/Base64Url" }]
+              description: The tenant's X25519 recovery public key (Q-047).
+              x-rule: [SYN-2]
+            lease:
+              $ref: "#/components/schemas/Lease"
+              x-rule: [SYN-4]
             cursor:
               type: string
               description: Opaque gap-safe cursor to send on the next call.
@@ -404,7 +467,7 @@ components:
 
     StateChanges:
       type: object
-      required: [products, packs, pack_prices, batches, stock_snapshot, credit_limits, deletions]
+      required: [products, packs, pack_prices, batches, stock_snapshot, credit_limits, cashiers, deletions]
       x-rule: [SYN-5]
       properties:
         products:
@@ -434,10 +497,65 @@ components:
             Re-sent when the customer row or its khata balance changes (`change_xid`, Q-054, Q-066).
           items: { $ref: "#/components/schemas/CreditLimitItem" }
           x-rule: [SYN-1, ACC-1]
+        cashiers:
+          type: array
+          description: |
+            Users of the device's branch who have a PIN set, for unlocking the POS offline. Re-sent when
+            the user row changes (`users.change_xid`, Q-079).
+          items: { $ref: "#/components/schemas/CashierItem" }
+          x-rule: [SYN-7]
         deletions:
           type: array
           items: { $ref: "#/components/schemas/DeletionItem" }
           x-rule: [SYN-5]
+
+    Lease:
+      type: object
+      additionalProperties: false
+      required: [bytes, signature]
+      description: |
+        Licence lease (SYN-4, Q-078). `bytes` is the base64url of the exact JSON bytes the server signed:
+        `{"tenant_id":…,"device_id":…,"install_epoch":…,"issued_at":"<RFC 3339>","expires_at":"<RFC 3339>"}`.
+        The device verifies `signature` over those bytes with `lease_public_key` and reads the fields from them.
+        It measures time from the last server time plus the monotonic counter while running, saves a
+        "device time used" checkpoint every minute, and after a restart counts from the later of that
+        checkpoint and the last server time, so a wrong PC clock never extends or ends the lease. The lease
+        is checked at shift close; once lapsed, new sales and pay-outs are refused until a sync renews it,
+        while closing, syncing and export always work.
+      properties:
+        bytes:
+          allOf: [{ $ref: "#/components/schemas/Base64Url" }]
+          x-rule: [SYN-4]
+        signature:
+          allOf: [{ $ref: "#/components/schemas/Base64Url" }]
+          description: Ed25519 signature (64 bytes) over the decoded bytes.
+          x-rule: [SYN-4]
+
+    CashierItem:
+      type: object
+      required: [user_id, name, pin_hash]
+      properties:
+        user_id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          x-rule: [SYN-7]
+        name:
+          type: string
+          description: Shown on the unlock screen; `users.email` until users have a display name.
+          x-rule: [SYN-7]
+        pin_hash:
+          type: string
+          description: Argon2id hash in PHC string format (PHP `password_hash`), verified offline on the device (Q-079).
+          x-rule: [SYN-7]
+
+    KeyBackupRequest:
+      type: object
+      additionalProperties: false
+      required: [sealed_key]
+      properties:
+        sealed_key:
+          allOf: [{ $ref: "#/components/schemas/Base64Url" }]
+          description: libsodium sealed box of the 32-byte database key to `recovery_public_key` (80 bytes).
+          x-rule: [SYN-2]
 
     ProductItem:
       type: object

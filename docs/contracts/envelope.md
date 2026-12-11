@@ -29,7 +29,7 @@ The device keeps the exact bytes it first sent and re-sends the same bytes on ev
 | `occurred_at` | string, RFC 3339 date-time with offset, year 2000 to 2100 (pattern) | yes | When the document happened, by the device clock | ACC-5, TXN-1 (Q-043) |
 | `business_date` | string, `YYYY-MM-DD`, year 2000 to 2100 (pattern) | yes | Business date of the shift the document belongs to | ACC-5, SYN-8, TXN-1 (Q-043) |
 | `shift_id` | string, UUID | yes | Shift the document belongs to, created on the device | SYN-6, SYN-8 |
-| `body` | object | yes | Type-specific payload at the given `schema_version`: `sale.schema.json`, `payout.schema.json` or `shift_close.schema.json` | TXN-4 |
+| `body` | object | yes | Type-specific payload at the given `schema_version`: `sale.schema.json`, `payout.schema.json`, `shift_close.schema.json` (version 1) or `shift_close.v2.schema.json` (version 2, Q-081) | TXN-4 |
 
 Not in the envelope:
 
