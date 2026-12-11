@@ -11,6 +11,12 @@
 // UI: a "Quantity" field (base units), one button per pack named by its product name that adds a
 // line with that quantity, a "Complete sale" button, an element with data-testid="sale-total"
 // whose data-paisa attribute is the bill total in paisa, and a role="alert" message on failure.
+//
+// ACC-4 (slice 6): tender entry on the same screen. A "Tender method" select (option values cash,
+// card, jazzcash, easypaisa, raast, udhaar), a "Tender amount" field in integer paisa, a
+// "Reference" field and an "Add tender" button. A card or wallet tender without a reference is
+// not added and shows a role="alert" message. The draft sent to completeSale carries
+// tenders: { method, amount_paisa, reference? }[] in the order added (sale.schema.json tenders).
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SaleScreen } from "./SaleScreen";
@@ -118,5 +124,42 @@ describe("SaleScreen", () => {
     expect(screen.getByTestId("sale-total").getAttribute("data-paisa")).toBe("301");
     await addLine(/augmentin/i, 8);
     expect(screen.getByTestId("sale-total").getAttribute("data-paisa")).toBe("1105");
+  });
+
+  it("ACC_4 sale screen records split tenders", async () => {
+    const api = {
+      catalog: vi.fn(async () => catalog),
+      completeSale: vi.fn(async (_sale: unknown): Promise<Completed> => ({ receipt_number: "B2-W3-E2-000001", printed: true })),
+    };
+    render(<SaleScreen api={api} />);
+
+    // 4 tablets at Rs 12.50 a strip of 10 = 500 paisa, paid 200 cash + 300 card.
+    await addLine(/panadol/i, 4);
+    const addTender = (method: string, amount: number, reference: string) => {
+      fireEvent.change(screen.getByLabelText(/tender method/i), { target: { value: method } });
+      fireEvent.change(screen.getByLabelText(/tender amount/i), { target: { value: String(amount) } });
+      fireEvent.change(screen.getByLabelText(/reference/i), { target: { value: reference } });
+      fireEvent.click(screen.getByRole("button", { name: /add tender/i }));
+    };
+
+    addTender("cash", 200, "");
+    // A card tender needs a reference: refused with a message, not added.
+    addTender("card", 300, "");
+    expect(screen.getByRole("alert")).toBeTruthy();
+    addTender("card", 300, "CARD-77");
+
+    fireEvent.click(screen.getByRole("button", { name: /complete sale/i }));
+    await act(async () => {});
+
+    expect(api.completeSale).toHaveBeenCalledTimes(1);
+    const draft = api.completeSale.mock.calls[0][0] as { tenders: { method: string; amount_paisa: number; reference?: string }[] };
+    expect(draft.tenders).toEqual([
+      { method: "cash", amount_paisa: 200 },
+      { method: "card", amount_paisa: 300, reference: "CARD-77" },
+    ]);
+    expect(draft.tenders[0].reference ?? null).toBeNull();
+    for (const n of numbersIn(draft)) {
+      expect(Number.isInteger(n)).toBe(true);
+    }
   });
 });

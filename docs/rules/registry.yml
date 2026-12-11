@@ -15,7 +15,7 @@ SYN-2: required
 SYN-3: required
 SYN-4: not_yet
 SYN-5: required
-SYN-6: not_yet
+SYN-6: required
 SYN-7: not_yet
 SYN-8: not_yet
 SYN-9: not_yet
@@ -36,10 +36,10 @@ RET-2: not_yet
 RET-3: not_yet
 RET-4: not_yet
 
-ACC-1: not_yet
+ACC-1: required # stock, khata, cash and tender sub-ledgers; distributor ledgers in slice 5
 ACC-2: not_yet
 ACC-3: not_yet
-ACC-4: not_yet
+ACC-4: required
 ACC-5: not_yet
 ACC-6: not_yet
 

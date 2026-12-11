@@ -100,11 +100,57 @@ trait SalesFixtures
             'body' => array_replace([
                 'cashier_user_id' => 1,
                 'lines' => $lines,
-                'tenders' => [['method' => 'cash', 'amount_paisa' => max($total, 1)]],
+                // Tenders add up to the total, so no TENDER_MISMATCH (Q-068); a zero total has none.
+                'tenders' => $total > 0 ? [['method' => 'cash', 'amount_paisa' => $total]] : [],
                 'cash_rounding_paisa' => 0,
                 'total_paisa' => $total,
             ], $body),
         ], $envelope);
+    }
+
+    /** Any device document (envelope.md section 2) with the given doc_type and body. */
+    protected function deviceDocument(array $device, int $sequence, string $docType, array $body, array $envelope = []): array
+    {
+        return array_replace([
+            'doc_id' => (string) Str::uuid7(),
+            'doc_type' => $docType,
+            'schema_version' => 1,
+            'install_epoch' => $device['install_epoch'],
+            'device_sequence' => $sequence,
+            'receipt_number' => sprintf('B1-W1-E%d-%06d', $device['install_epoch'], $sequence),
+            'captured_offline' => false,
+            'occurred_at' => '2026-12-10T14:32:05+05:00',
+            'business_date' => '2026-12-10',
+            'shift_id' => (string) Str::uuid7(),
+            'body' => $body,
+        ], $envelope);
+    }
+
+    /** A pay-out document (payout.schema.json, Q-063). */
+    protected function payout(array $device, int $sequence, array $body = [], array $envelope = []): array
+    {
+        return $this->deviceDocument($device, $sequence, 'payout', array_replace([
+            'cashier_user_id' => 1,
+            'amount_paisa' => 2500,
+            'reason' => 'expense',
+        ], $body), $envelope);
+    }
+
+    /** A shift closing document (shift_close.schema.json, Q-064, Q-067). */
+    protected function shiftClose(array $device, int $sequence, array $body = [], array $envelope = []): array
+    {
+        return $this->deviceDocument($device, $sequence, 'shift_close', array_replace([
+            'cashier_user_id' => 1,
+            'opened_at' => '2026-12-10T08:00:00+05:00',
+            'opening_float_paisa' => 10000,
+            'expected_cash_paisa' => 10300,
+            'counted_cash_paisa' => 10300,
+            'variance_paisa' => 0,
+            'tender_totals' => [['method' => 'cash', 'amount_paisa' => 300]],
+            'sale_count' => 1,
+            'payout_total_paisa' => 0,
+            'refund_total_paisa' => 0,
+        ], $body), $envelope);
     }
 
     protected function bytesOf(array $document): string

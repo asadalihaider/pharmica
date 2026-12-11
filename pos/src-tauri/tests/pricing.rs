@@ -86,6 +86,7 @@ fn test_SAF_2_line_amount_rounds_down() {
                     quantity_base_units: 8,
                 },
             ],
+            ..SaleInput::default()
         })
         .expect("complete the sale");
 
@@ -220,6 +221,7 @@ fn test_STK_2_batch_mrp_prorated_from_largest_pack() {
                     quantity_base_units: 30,
                 },
             ],
+            ..SaleInput::default()
         })
         .expect("complete the sale");
 

@@ -99,11 +99,16 @@ class RowLevelSecurityTest extends TestCase
             $device = $this->makeDevice($tenant);
             $this->makeEnrolmentCodeRow($tenant, $userId);
             $this->makeBatch($tenant, $product['product_id']);
-            $this->makeCustomer($tenant);
+            $customer = $this->makeCustomer($tenant);
 
-            // A posted, flagged sale and a hash conflict fill the inbox and ledger tables.
-            $sale = $this->sale($device, 1, [$this->saleLine(999_999, 1, 1)]);
+            // A posted, flagged sale (cash and udhaar, slice 6), a shift closing and a hash
+            // conflict fill the inbox and ledger tables, khata and tender sub-ledgers included.
+            $sale = $this->sale($device, 1, [$this->saleLine(999_999, 1, 1)], body: [
+                'customer' => ['kind' => 'existing', 'customer_id' => $customer],
+                'tenders' => [['method' => 'cash', 'amount_paisa' => 50], ['method' => 'udhaar', 'amount_paisa' => 50]],
+            ]);
             $this->sendSale($device, $sale)->assertOk();
+            $this->sendSale($device, $this->shiftClose($device, 2))->assertOk();
             $changed = $this->sale($device, 1, [$this->saleLine(999_999, 1, 2)], ['doc_id' => $sale['doc_id']]);
             $this->sendSale($device, $changed)->assertJsonPath('results.0.status', 'conflict');
         }

@@ -21,6 +21,29 @@
 //!   `purge_acknowledged(now: SystemTime)`, `held_documents()` (ordered by install epoch, then
 //!   device sequence), `stock(product_id)` (saleable base units).
 //!   `complete_sale` never calls the transport; `sync` does.
+//!
+//! Slice 6 (ACC-1, ACC-4, SYN-6; build-log.md slice 6 plan; Q-063, Q-064, Q-066) adds:
+//!
+//! - `SaleInput` derives `Default` and gains `tenders: Vec<TenderInput>` (empty: the whole
+//!   total in cash, none for a zero total, as in slice 4), `customer: Option<CustomerInput>` and
+//!   `cash_rounding_paisa: i64` (as entered; `total_paisa` = sum of lines + rounding).
+//! - `TenderInput { method: String, amount_paisa: i64, reference: Option<String> }`, method one
+//!   of cash, card, jazzcash, easypaisa, raast, udhaar.
+//! - `CustomerInput::Existing { customer_id: i64 }` and
+//!   `CustomerInput::New { client_uuid: String, name: String, phone: String }`.
+//! - `PayoutInput { cashier_user_id: i64, amount_paisa: i64, reason: String, note: Option<String> }`
+//!   and `Pos::record_payout(&PayoutInput) -> Result<CompletedPayout, Error>`, with
+//!   `CompletedPayout { doc_id, receipt_number, device_sequence, shift_id }`.
+//! - `Pos::open_shift(opening_float_paisa: i64) -> Result<Shift, Error>`,
+//!   `Pos::current_shift() -> Result<Option<Shift>, Error>`, with
+//!   `Shift { shift_id: String, opened_at: String, opening_float_paisa: i64 }`.
+//! - `Pos::close_shift(cashier_user_id: i64, counted_cash_paisa: i64) -> Result<ShiftClosing, Error>`,
+//!   with `ShiftClosing { doc_id, shift_id, device_sequence, opening_float_paisa,
+//!   expected_cash_paisa, counted_cash_paisa, variance_paisa, tender_totals: Vec<TenderTotal>,
+//!   sale_count, payout_total_paisa, refund_total_paisa }` and
+//!   `TenderTotal { method: String, amount_paisa: i64 }`.
+//! - Refusals (udhaar without a customer or beyond the cached credit limit, a non-cash tender
+//!   without a reference, a pay-out of 0) are `Error::Invalid` and save nothing.
 
 #![allow(dead_code)]
 
@@ -34,7 +57,7 @@ use base64::Engine;
 use pharmica_pos::keystore::KeyStore;
 use pharmica_pos::printer::Printer;
 use pharmica_pos::transport::{HttpRequest, HttpResponse, Transport};
-use pharmica_pos::{Pos, SaleInput, SaleLineInput};
+use pharmica_pos::{CustomerInput, Pos, SaleInput, SaleLineInput, TenderInput};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -509,6 +532,8 @@ impl Rig {
                 pack_id: PACK_ID,
                 quantity_base_units: quantity,
             }],
+            // No tenders: the whole total in cash, as in slice 4 (ACC-4 tenders are optional input).
+            ..SaleInput::default()
         }
     }
 
@@ -517,4 +542,75 @@ impl Rig {
             .complete_sale(&Self::sale_of(quantity))
             .expect("complete the sale")
     }
+}
+
+// ---------------------------------------------------------------- slice 6: tenders, khata, shifts
+
+pub fn tender(method: &str, amount_paisa: i64, reference: Option<&str>) -> TenderInput {
+    TenderInput {
+        method: method.to_string(),
+        amount_paisa,
+        reference: reference.map(str::to_string),
+    }
+}
+
+/// A sale of `quantity` base units of the test pack (100 paisa a unit) with these tenders.
+pub fn tendered_sale(
+    quantity: i64,
+    tenders: Vec<TenderInput>,
+    customer: Option<CustomerInput>,
+) -> SaleInput {
+    SaleInput {
+        tenders,
+        customer,
+        ..Rig::sale_of(quantity)
+    }
+}
+
+/// The held document with this doc_id, decoded.
+pub fn held_document(pos: &Pos, doc_id: &str) -> Value {
+    let held = pos.held_documents().unwrap();
+    let doc = held
+        .iter()
+        .find(|d| d.doc_id == doc_id)
+        .unwrap_or_else(|| panic!("document {doc_id} is held"));
+    serde_json::from_slice(&doc.bytes).expect("document bytes are JSON")
+}
+
+/// Every held document, decoded, in device order.
+pub fn held_documents_json(pos: &Pos) -> Vec<Value> {
+    pos.held_documents()
+        .unwrap()
+        .iter()
+        .map(|d| serde_json::from_slice(&d.bytes).expect("document bytes are JSON"))
+        .collect()
+}
+
+/// Sets the credit_limits the fake server returns from /sync/state (sync-api.yaml CreditLimitItem).
+pub fn serve_credit_limits(server: &FakeServer, limits: &[(i64, i64, i64)]) {
+    let items: Vec<Value> = limits
+        .iter()
+        .map(|(customer_id, limit_paisa, balance_paisa)| {
+            json!({ "customer_id": customer_id, "limit_paisa": limit_paisa, "balance_paisa": balance_paisa })
+        })
+        .collect();
+    server.with(|s| s.changes["credit_limits"] = json!(items));
+}
+
+/// The clear-text doc_type of each item sent in POST /sync/documents, by doc_id.
+pub fn sent_doc_types(requests: &[HttpRequest]) -> BTreeMap<String, String> {
+    let mut types = BTreeMap::new();
+    for r in requests
+        .iter()
+        .filter(|r| r.path.ends_with("/sync/documents"))
+    {
+        let batch: Value = serde_json::from_slice(r.body.as_deref().unwrap()).unwrap();
+        for d in batch["documents"].as_array().unwrap() {
+            types.insert(
+                d["doc_id"].as_str().unwrap().to_string(),
+                d["doc_type"].as_str().unwrap().to_string(),
+            );
+        }
+    }
+    types
 }
