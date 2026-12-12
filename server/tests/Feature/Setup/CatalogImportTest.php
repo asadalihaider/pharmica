@@ -127,7 +127,7 @@ class CatalogImportTest extends TestCase
         // Only the good new line was added; the known GTIN kept its pack and product as they were.
         $this->assertSame(3, $this->productCount());
         $rows = collect($this->catalog())->keyBy('gtin');
-        $this->assertSame([$augmentin, $brufen, $flagyl], $rows->keys()->sort()->values()->all());
+        $this->assertSame([$augmentin, $brufen, $flagyl], collect($this->catalog())->pluck('gtin')->sort()->values()->all());
         $this->assertEquals($once[0], $rows[$augmentin]);
         $this->assertSame(['Flagyl 400mg', 'Sanofi', 'R-77', 10, 2000, 1800], [
             $rows[$flagyl]->brand_name, $rows[$flagyl]->manufacturer, $rows[$flagyl]->registration_number,
