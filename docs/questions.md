@@ -548,3 +548,33 @@ Status: answered 2026-12-12 by the owner: option 3: slice 5b shows the number of
 Question: `test_STK_7_opening_stock_document_sets_counted_value` sells after the opening stock with an `occurred_at` before it and a sequence above the recorded mark, but expects an ordinary sale (Q 190, V 85,500).
 Status: answered by arbiter 2026-12-12, pending owner review. The test is wrong: the sale is a late bill against the first count (Q-098, Q-104, core-tables.md §18) and moves back to `OPENING_BALANCE`. Its sale gets an `occurred_at` after the count. Fixed as "Slice 5b tests (fix 1)".
 
+## Q-109 Slice 8: How a store is created
+Question: no source says how a tenant is created (self-signup is deferred; super admin waits for PRM-4). The app role cannot insert tenants, branches or users.
+Options seen: (1) an operator Artisan command `tenants:create {slug} {branch-code} {owner-email}`, run as the owner role, that creates the tenant, legal entity, branch and first owner user and asks for the owner's password (recovery keys are created on first need, Q-087); (2) a seeder or SQL step in the runbook; (3) an operator-only Filament panel.
+Status: open. Arbiter ESCALATE 2026-12-12. Recommended: option 1.
+
+## Q-110 Slice 8: The store screen
+Question: what the store screen edits. `tax_profile` is a store setting (Q-094); `paid_through_date` is billing data and would let a store extend its own lease; there is no store or branch name.
+Options seen: (1) the owner edits only `tax_profile` (it applies to invoices posted afterwards; each invoice keeps the profile it posted under); `paid_through_date` is set by an operator command `tenants:paid-through {slug} {date}`; no name columns; (2) the same plus new `tenants.name` and `branches.name`; (3) a read-only store screen.
+Status: open. Arbiter ESCALATE 2026-12-12. Recommended: option 1.
+
+## Q-111 Slice 8: Who manages users, and removing a user
+Question: no source says who creates users, changes roles or sets PINs, and there is no way to remove a user who leaves.
+Options seen: (1) the owner creates users (email, role, password) and changes roles; the owner and managers set or clear PINs for cashiers and QPs; a new column `users.disabled_at`: a disabled user cannot log in, is left out of `/sync/state` `cashiers`, and has the PIN cleared; (2) the same, but managers may also create cashier and QP users; (3) removal only by clearing the PIN and the password, no new column.
+Status: open. Arbiter ESCALATE 2026-12-12. Recommended: option 1.
+
+## Q-112 Slice 8: Enrolment codes screen
+Question: owners and managers create codes (SYN-7, sync-api.yaml), but no source says which branches a manager may enrol into.
+Options seen: (1) owners for any branch of the tenant, managers for their own branch only; the screen also lists the branch's devices with code, last sync and journal status, read-only; no device retirement; (2) owners and managers for any branch.
+Status: open. Arbiter ESCALATE 2026-12-12. Recommended: option 1.
+
+## Q-113 Slice 8: CSV catalog import
+Question: the catalog tables are global and read-only to the application, and linking to verified concepts (CAT-2, CAT-3) comes with the catalog slice. Q-099 asks for a CSV catalog import.
+Options seen: (1) both: an operator Artisan command `catalog:import {file}`, run as the owner role, that adds products and packs to the global catalog by GTIN (brand, manufacturer, registration, pack units, reference MRP, catalog trade price), unlinked so they sell flagged `UNLINKED_PRODUCT` until the catalog slice links them; and a store-side CSV upload (GTIN, trade price) that activates the branch's products; (2) the operator import only; (3) the store activation CSV only.
+Status: open. Arbiter ESCALATE 2026-12-12. Recommended: option 1. CAT-3 "linked before go-live" stays with the catalog slice.
+
+## Q-114 Slice 8: Product activation screen
+Question: who activates products, which pack a trade price is for when a product has several packs (Q-062 is still open), and whether a product can be deactivated.
+Options seen: (1) owners and managers activate products in their branch with a trade price for a chosen pack (`trade_price_units` = that pack's units); the store CSV uses the pack the GTIN names; no deactivation in R1; (2) owners only.
+Status: open. Arbiter ESCALATE 2026-12-12. Recommended: option 1.
+
