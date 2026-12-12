@@ -413,4 +413,65 @@ class CostingTest extends TestCase
         $this->assertSame([], $this->flagsOf($again['doc_id']));
         $this->assertSame(0, $this->fixture()->table('document_flags')->where('code', 'NEGATIVE_STOCK')->count());
     }
+
+    public function test_STK_3_sale_without_any_cost_flagged_no_cost(): void
+    {
+        // Not activated in the branch: no receipt, no trade price, no rate (Q-101, method rule 9).
+        $unpriced = $this->makeProduct('Unpriced syrup', 1, 25000);
+        $lines = [
+            $this->saleLine($unpriced['product_id'], $unpriced['pack_id'], 2, ['pack_units' => 1]),
+            $this->saleLine($this->tablet['product_id'], $this->tablet['pack_id'], 4, ['pack_units' => 20]),
+        ];
+        $sale = $this->sale($this->device, 1, $lines);
+
+        $this->sendSale($this->device, $sale)->assertOk();
+
+        $this->assertSame('posted_flagged', $this->postingOf($sale['doc_id'])->status, 'the sale posts');
+        $documentId = (int) $this->documentOf($sale['doc_id'])->id;
+        $flags = $this->fixture()->select('select line_id, code from document_flags where document_id = ? order by id', [$documentId]);
+        $this->assertSame([[$lines[0]['line_id'], 'NO_COST']], array_map(fn ($f) => [$f->line_id, $f->code], $flags), 'a line-level NO_COST on the unpriced line only');
+
+        // No COGS fact for the unpriced line; the priced line costs at the trade price: round(9,000 x 4 / 20) = 1,800.
+        $facts = $this->fixture()->select("select line_id, product_id, amount_paisa from posting_facts where document_id = ? and category = 'COGS'", [$documentId]);
+        $this->assertSame([[$lines[1]['line_id'], $this->tablet['product_id'], 1800]], array_map(fn ($f) => [$f->line_id, $f->product_id, (int) $f->amount_paisa], $facts));
+        $this->assertSame(-2, $this->balance($this->acme, $unpriced['product_id']));
+
+        // A product with a cost is never flagged NO_COST.
+        $priced = $this->sell($this->device, 2, $this->tablet, 1);
+        $this->assertSame('posted', $this->postingOf($priced['doc_id'])->status);
+        $this->assertSame([], $this->flagsOf($priced['doc_id']));
+        $this->assertSame([450], $this->cogsOf($priced));
+    }
+
+    public function test_STK_7_uncounted_invoice_settling_quick_receive_posts_variance(): void
+    {
+        // E13: uncounted, rate (9,000, 20) from activation. Quick-receive 5 boxes at Rs 90.00: cost 45,000, rate (45,000, 100).
+        $receive = $this->postQuickReceive($this->acme, $this->manager, $this->quickReceive($this->supplier, [$this->quickReceiveLine($this->tablet, 5)]));
+        $quickLine = (int) $this->quickReceiveLinesOf($receive)[0]->id;
+        $this->assertSame(9000, (int) $this->quickReceiveLinesOf($receive)[0]->rate_paisa);
+
+        // A sale of 30: round(45,000 x 30 / 100) = 13,500.
+        $first = $this->sell($this->device, 1, $this->tablet, 30);
+        $this->assertSame([13500], $this->cogsOf($first));
+
+        // The invoice: 6 boxes at Rs 95.00 = 57,000, settling the 100 quick-received tablets; the extra 20 received normally.
+        $invoice = $this->postPurchase($this->acme, $this->manager, $this->invoice($this->supplier, [
+            $this->invoiceLine($this->tablet, 6, 9500, quickReceiveLineId: $quickLine),
+        ]));
+
+        // Settled part round(57,000 x 100 / 120) = 47,500; D = 2,500, all COST_VARIANCE (on-hand unknown).
+        $this->assertSame([2500], $this->factAmounts($invoice, 'COST_VARIANCE'));
+        $this->assertSame([], $this->factAmounts($invoice, 'QUICK_RECEIVE_TRUE_UP'));
+        $this->assertSame(['COST_VARIANCE'], $this->factCategories($invoice));
+        $this->assertSame([[$this->tablet['product_id'], 20]], $this->movementsOf($invoice));
+        $this->assertSame(90, $this->balance($this->acme, $this->tablet['product_id']));
+        $cost = $this->costRow($this->acme, $this->tablet['product_id']);
+        $this->assertFalse($cost->counted);
+        $this->assertSame(0, (int) $cost->value_paisa);
+        $this->assertSame([57000, 120], [(int) $cost->rate_amount_paisa, (int) $cost->rate_units], 'the whole invoice line');
+
+        // A later sale of 10: round(57,000 x 10 / 120) = 4,750.
+        $later = $this->sell($this->device, 2, $this->tablet, 10);
+        $this->assertSame([4750], $this->cogsOf($later));
+    }
 }

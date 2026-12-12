@@ -523,6 +523,7 @@ Server (PHPUnit), worked examples by number:
 - `test_STK_3_posting_facts_immutable_for_app_role`
 - `test_STK_3_zero_amount_fact_not_written`
 - `test_STK_3_cost_state_isolated_per_branch_and_tenant`
+- `test_STK_3_sale_without_any_cost_flagged_no_cost` (Q-101)
 - `test_STK_6_quick_receive_at_last_trade_price`
 - `test_STK_6_quick_receive_new_product_uses_catalog_trade_price`
 - `test_STK_6_true_up_all_to_average_when_on_hand_covers` (E8)
@@ -540,6 +541,7 @@ Server (PHPUnit), worked examples by number:
 - `test_STK_7_uncounted_sale_before_any_receipt_uses_activation_trade_price`
 - `test_STK_7_uncounted_receipt_posts_no_variance`
 - `test_STK_7_uncounted_product_not_flagged_negative_stock`
+- `test_STK_7_uncounted_invoice_settling_quick_receive_posts_variance` (E13, Q-102)
 
 Filament (PHPUnit with Livewire):
 - `test_STK_6_purchase_invoice_screen_posts_invoice`
