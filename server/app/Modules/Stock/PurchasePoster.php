@@ -165,7 +165,7 @@ final class PurchasePoster
         $this->catalog->checkBatch($db, $tenancy, $line->productId, $line->batchId);
 
         $units = CostLedger::multiply($line->billedPacks + $line->bonusPacks, $packUnits);
-        $cost = CostLedger::multiply($line->billedPacks, $line->ratePaisa) - $line->discountPaisa + ($registered ? 0 : $line->taxPaisa);
+        $cost = CostLedger::receiptCost($line->billedPacks, $line->ratePaisa, $line->discountPaisa, $line->taxPaisa, $registered);
 
         $quick = null;
         if ($line->quickReceiveLineId !== null) {

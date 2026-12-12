@@ -5,6 +5,7 @@ namespace App\Modules\Posting;
 use App\Modules\Ledger\KhataLedger;
 use App\Modules\Ledger\TenderLedger;
 use App\Modules\Stock\CostLedger;
+use App\Modules\Stock\CountAdjustments;
 use App\Modules\Stock\StockLedger;
 use Illuminate\Database\Connection;
 
@@ -25,6 +26,10 @@ use Illuminate\Database\Connection;
  * receipt or activation trade price and, its quantity being unknown, is never flagged
  * NEGATIVE_STOCK (STK-7). A line whose product has no cost at all (the suspense product, or one
  * never received or activated in the branch) posts no COGS and is flagged NO_COST (Q-101).
+ *
+ * A line that happened before a count of its product but posts after it (a late bill) posts as
+ * usual, then moves its units back against the latest such count (CountAdjustments; STK-10,
+ * Q-098, Q-104, Q-105).
  */
 final class SalePoster
 {
@@ -34,6 +39,7 @@ final class SalePoster
         private readonly TenderLedger $tenders,
         private readonly KhataLedger $khata,
         private readonly CostLedger $costs,
+        private readonly CountAdjustments $counts,
     ) {}
 
     /**
@@ -74,6 +80,14 @@ final class SalePoster
             }
         }
 
+        // A line that happened before a count but posts after it moves back against that count
+        // (STK-10, Q-098, Q-104, Q-105), read under the product locks.
+        $sold = array_map(fn (array $m, array $c) => [$c[0], $c[1], -$m['quantity_base_units'], $c[2]], $movements, $cogs);
+        $adjustments = $this->counts->adjust($db, $row, $documentRow, $states, $sold);
+        foreach ($adjustments as $adjustment) {
+            $movements[] = $adjustment['movement'];
+        }
+
         $this->ledger->record($db, $row, $documentRow, $movements);
 
         foreach ($states as $state) {
@@ -81,6 +95,10 @@ final class SalePoster
         }
         foreach ($cogs as [$lineId, $productId, $amount]) {
             $this->costs->fact($db, $row, $documentRow->id, $lineId, $productId, 'COGS', $amount ?? 0);
+        }
+        foreach ($adjustments as $adjustment) {
+            [$lineId, $productId, $category, $amount] = $adjustment['fact'];
+            $this->costs->fact($db, $row, $documentRow->id, $lineId, $productId, $category, $amount);
         }
 
         $tendered = 0;

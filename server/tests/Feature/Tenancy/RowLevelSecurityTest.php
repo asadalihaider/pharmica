@@ -107,7 +107,8 @@ class RowLevelSecurityTest extends TestCase
             // posting fact, slice 6), a shift closing and a hash conflict fill the inbox and
             // ledger tables, khata, tender and posting-fact tables included. The line is 100
             // paisa, rounded by -4 to a total of 96, paid 46 cash + 50 udhaar (no TENDER_MISMATCH).
-            // makePurchaseRows fills the slice 5a purchase, quick-receive and cost tables.
+            // makePurchaseRows fills the slice 5a purchase, quick-receive and cost tables;
+            // makeCountRows the slice 5b count tables.
             $sale = $this->sale($device, 1, [$this->saleLine(999_999, 1, 1)], body: [
                 'customer' => ['kind' => 'existing', 'customer_id' => $customer],
                 'tenders' => [['method' => 'cash', 'amount_paisa' => 46], ['method' => 'udhaar', 'amount_paisa' => 50]],
@@ -115,6 +116,7 @@ class RowLevelSecurityTest extends TestCase
                 'total_paisa' => 96,
             ]);
             $this->sendSale($device, $sale)->assertOk();
+            $this->makeCountRows($tenant, $userId, $device, $product, $sale);
             $this->sendSale($device, $this->shiftClose($device, 2))->assertOk();
             $changed = $this->sale($device, 1, [$this->saleLine(999_999, 1, 2)], ['doc_id' => $sale['doc_id']]);
             $this->sendSale($device, $changed)->assertJsonPath('results.0.status', 'conflict');
@@ -226,6 +228,43 @@ class RowLevelSecurityTest extends TestCase
             'insert into quick_receive_lines (tenant_id, legal_entity_id, branch_id, quick_receive_id, product_id, pack_id, packs, rate_paisa)
              values (?, ?, ?, ?, ?, ?, 1, 9000)',
             [...$tenancy, $receiveId, $product['product_id'], $product['pack_id']],
+        );
+    }
+
+    /**
+     * A posted stock count with one line, one device mark and one late-bill adjustment by the
+     * tenant's posted sale, with columns as in core-tables.md section 18 (slice 5b, Q-098, Q-105).
+     */
+    private function makeCountRows(array $tenant, int $userId, array $device, array $product, array $sale): void
+    {
+        $db = $this->fixture();
+        $tenancy = [$tenant['tenant_id'], $tenant['legal_entity_id'], $tenant['branch_id']];
+
+        $documentId = $db->selectOne(
+            "insert into documents (tenant_id, legal_entity_id, branch_id, doc_type, source, created_by_user_id, occurred_at, business_date, posted_at)
+             values (?, ?, ?, 'stock_count', 'back_office', ?, now(), current_date, now()) returning id",
+            [...$tenancy, $userId],
+        )->id;
+        $countId = $db->selectOne(
+            "insert into stock_counts (tenant_id, legal_entity_id, branch_id, document_id, started_at, counted_at)
+             values (?, ?, ?, ?, now() - interval '5 minutes', now()) returning id",
+            [...$tenancy, $documentId],
+        )->id;
+        $db->insert(
+            'insert into stock_count_lines (tenant_id, legal_entity_id, branch_id, stock_count_id, product_id, counted_units, ledger_units, first_count)
+             values (?, ?, ?, ?, ?, 5, 0, true)',
+            [...$tenancy, $countId, $product['product_id']],
+        );
+        $db->insert(
+            'insert into stock_count_marks (tenant_id, legal_entity_id, branch_id, stock_count_id, device_id, install_epoch, posted_through_sequence)
+             values (?, ?, ?, ?, ?, ?, 0)',
+            [...$tenancy, $countId, $device['device_id'], $device['install_epoch']],
+        );
+        $saleDocumentId = $this->documentOf($sale['doc_id'])->id;
+        $db->insert(
+            'insert into stock_count_adjustments (tenant_id, legal_entity_id, branch_id, stock_count_id, product_id, sale_document_id, line_id, units, amount_paisa)
+             values (?, ?, ?, ?, ?, ?, ?, 1, 900)',
+            [...$tenancy, $countId, $product['product_id'], $saleDocumentId, $sale['body']['lines'][0]['line_id']],
         );
     }
 

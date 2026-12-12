@@ -2,7 +2,9 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Resources\OpeningStocks\OpeningStockResource;
 use App\Filament\Resources\QuickReceives\QuickReceiveResource;
+use App\Filament\Resources\StockCounts\StockCountResource;
 use App\Filament\Resources\SupplierInvoices\SupplierInvoiceResource;
 use App\Filament\Resources\Suppliers\SupplierResource;
 use App\Http\Middleware\TenantWebContext;
@@ -36,11 +38,13 @@ class AdminPanelProvider extends PanelProvider
             ->pages([
                 Dashboard::class,
             ])
-            // Receiving, owner and manager only (STK-6, Q-093).
+            // Receiving, opening stock and counts, owner and manager only (STK-6, STK-7, STK-10, Q-093).
             ->resources([
                 SupplierResource::class,
                 SupplierInvoiceResource::class,
                 QuickReceiveResource::class,
+                OpeningStockResource::class,
+                StockCountResource::class,
             ])
             ->middleware([
                 DisableBladeIconComponents::class,

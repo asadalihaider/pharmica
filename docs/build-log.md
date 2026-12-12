@@ -15,13 +15,13 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 6 | Khata, tenders and cash closing | merged 2026-12-11 (asadalihaider/pharmica#4); manual acceptance pending on Windows | cfe5189 |
 | 6b | Customer selection | merged 2026-12-11 (asadalihaider/pharmica#5); manual acceptance pending on Windows | 6586884 |
 | 7 | Offline hardening | merged 2026-12-12 (asadalihaider/pharmica#6); manual acceptance pending on Windows | a18d917 |
-| 5a | Costing and purchases | PR open, branch `slice-5a-costing-purchases` | |
-| 5b | Opening stock and counts | not started | |
+| 5a | Costing and purchases | merged (7c6c3bf) | |
+| 5b | Opening stock and counts | PR open, branch `slice-5b-opening-stock-counts` | |
 | 8 | Store setup (online MVP) | not started | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 5a (PR open; 5b starts after the merge). Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
+Current slice: 5b (PR open; 8 starts after the merge). Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
 
 ## Arbiter answers pending owner review
 
@@ -555,4 +555,50 @@ Filament (PHPUnit with Livewire):
 - Review round 1: two blocking (STK-7 registry status, fixed as Q-076; a sale line with no cost, answered by the owner as Q-101). Round 2: no blocking findings. Minor, left as is: the uncounted no-NEGATIVE_STOCK test only bites once STK-5 raises the flag; the discount and tax step is outside the overflow guard and a discount above billed value is accepted; a re-issue may be confirmed with no original invoice.
 - Result: server 206/206, Rust 81/81, Vitest 11/11; pint, rules:check (26 required rules), migration checksums clean.
 - Owner answers this slice: Q-091 to Q-102. Arbiter answer pending owner review: Q-103.
+
+### Slice 5b: Opening stock, progressive onboarding and counts (STK-7, STK-10)
+
+Branch: `slice-5b-opening-stock-counts`, base commit 7c6c3bf (main after PR #9). Method: `docs/worked-examples/costing.md` rule 11, E11, E12, E14 to E17 (faab765). Owner answers Q-104 to Q-107.
+
+#### Plan
+
+- Migration: `stock_counts`, `stock_count_lines`, `stock_count_marks`, `stock_count_adjustments` (core-tables §18); `documents.doc_type` gains `opening_stock` and `stock_count`; `devices.last_synced_at`. RLS, FORCE and grants as for other tables; insert-only.
+- `Modules/Stock`: `CountPoster` posting `opening_stock` and `stock_count` documents (first count of an uncounted product: opening units and `OPENING_BALANCE`, product becomes counted; counted product: difference at the average, `COUNT_VARIANCE`; opening stock line for a counted product refused; every device's posted-through mark recorded).
+- `SalePoster`: a sale line that happened before a count (device sequence above the count's mark for that device and epoch, `occurred_at` before `counted_at`) adjusts the latest such count of its product: movement back against the count, `COUNT_VARIANCE` or, for a first count, `OPENING_BALANCE`; one `stock_count_adjustments` row.
+- Sync: `devices.last_synced_at` set on every push and `/sync/state` call.
+- Filament (owner and manager only): opening stock and stock count screens, showing the number of uncounted products and warning about devices not synced since the count started.
+- Registry: STK-7 required with the SAF-4 note (Q-107); STK-10 required.
+
+#### Approved test list
+
+Server (PHPUnit):
+- `test_STK_7_opening_stock_document_sets_counted_value` (E14)
+- `test_STK_7_first_count_sets_opening_balance` (E11 first count)
+- `test_STK_7_opening_stock_refused_for_counted_product` (Q-104)
+- `test_STK_7_late_bill_after_first_count_adjusts_opening_balance` (E17)
+- `test_STK_10_count_gain_posts_count_variance` (E15)
+- `test_STK_10_count_of_negative_ledger_values_at_rate` (E16)
+- `test_STK_10_count_records_every_device_posted_through_mark`
+- `test_STK_10_late_bill_adjusts_count_not_balance` (E12)
+- `test_STK_10_bill_after_count_does_not_adjust` (sequence at or below the mark, or `occurred_at` after `counted_at`)
+- `test_STK_10_late_bill_adjusts_only_latest_count` (Q-105)
+- `test_STK_10_last_synced_at_set_on_push_and_state` (Q-106)
+- `test_STK_10_count_requires_owner_or_manager`
+- `test_STK_10_count_documents_immutable_for_app_role`
+- `test_STK_10_count_tables_isolated_per_tenant`
+
+Filament:
+- `test_STK_7_opening_stock_screen_posts_document_and_shows_uncounted` (Q-107)
+- `test_STK_10_count_screen_posts_count`
+- `test_STK_10_count_screen_warns_device_not_synced_since_start` (Q-106)
+- `test_STK_10_cashier_cannot_open_count_screens`
+
+#### Result
+
+- Tests: "Slice 5b tests" (e18563b); fix 1 (c4fae7a, Q-108).
+- Implementation in 8 small commits: migration; shared posted-through marks; device last sync; cost ledger first count and recount with a shared receipt cost; count inputs; count poster; late-bill adjustments; back-office screens.
+- Review round 1: no blocking code findings (two blocking process findings: an uncommitted test fix and a clashing test run, both resolved). Three minors fixed: stale-device warning on both screens, shared receipt-cost formula, sync comments. Round 2: no blocking findings. Minor, left as is: the first count's settled quick-receive share and registered-tax paths have no dedicated test.
+- Result: server 224/224; pint, rules:check (27 required rules), migration checksums clean; POS unchanged and passing.
+- Owner answers this slice: Q-104 to Q-107. Arbiter answer pending owner review: Q-108.
+- Note: only one suite run may use `pharmica_test` at a time.
 

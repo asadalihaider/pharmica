@@ -9,9 +9,9 @@ use App\Modules\Tenancy\TenantTransaction;
 use Illuminate\Auth\Access\AuthorizationException;
 
 /**
- * Receiving is done online by an owner or manager (STK-6, Q-093), inside the tenant transaction of
- * the back-office request, for the user's own tenant. Tenant, legal entity and branch come from the
- * user (TEN-3).
+ * Receiving, opening stock and counts are done online by an owner or manager (STK-6, STK-7,
+ * STK-10, Q-093), inside the tenant transaction of the back-office request, for the user's own
+ * tenant. Tenant, legal entity and branch come from the user (TEN-3).
  */
 final class ReceivingAccess
 {
@@ -29,15 +29,15 @@ final class ReceivingAccess
      *
      * @throws AuthorizationException
      */
-    public function authorize(User $user): object
+    public function authorize(User $user, string $what = 'receive stock'): object
     {
         if (! self::allows($user)) {
-            throw new AuthorizationException('Only an owner or manager can receive stock.');
+            throw new AuthorizationException("Only an owner or manager can {$what}.");
         }
 
         $current = $this->transaction->current();
         if ($current === null) {
-            throw new MissingTenantContext('Receiving runs inside a tenant transaction.');
+            throw new MissingTenantContext('Back-office stock documents run inside a tenant transaction.');
         }
         if ($current->tenantId !== (int) $user->tenant_id) {
             throw new TenantMismatch;

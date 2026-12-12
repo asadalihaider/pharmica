@@ -498,7 +498,7 @@ Note: flags.md `NEGATIVE_STOCK` needs an exception for uncounted products if opt
 ## Q-098 STK-10: Which later bills adjust a count
 Question: STK-10 says a bill that happened before the count but posts after it adjusts the count variance. The server knows each device's posted-through mark but not when a bill happened except by the device clock.
 Options seen: (1) the count records every device's posted-through mark and its own `counted_at` (server time). A bill that posts later adjusts the count when its device sequence is above that device's mark and its `occurred_at` is before `counted_at`; the adjustment is a stock movement back against the count and a `COUNT_VARIANCE` fact of the same cost. The count screen warns when a device's last sync is before the count started.
-Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated). Amended by Q-104: an adjustment of a product's first count posts to `OPENING_BALANCE`.
 
 ## Q-099 Slice 5 split and what follows it
 Question: slice 5 is large, and the online MVP also needs a way to set up a store without SQL.
@@ -523,4 +523,28 @@ Status: answered 2026-12-12 by the owner: option (1): rate = the whole invoice l
 ## Q-103 Q-101, TXN-1: Earlier tests that sell unpriced products
 Question: after Q-101, 32 earlier tests fail: they sell products never activated in the branch (no trade price), or the suspense product, and expect `posted` or a flag list without `NO_COST`.
 Status: answered by arbiter 2026-12-12, pending owner review. The tests are wrong (flags.md §1 and the `NO_COST` row; Q-101). Where a test is not about an unpriced product, its fixture activates the product with a trade price (STK-7; core-tables.md); where it is (suspense, unknown or provisional product), it expects `NO_COST` and `posted_flagged`. Fixed as "Slice 5a tests (fix 3)".
+
+## Q-104 STK-7, STK-10, Q-098: Late bills after a first count, and opening stock for counted products
+Question: (a) a bill that happened before a product's first count but posts after it: Q-098 posts the adjustment to `COUNT_VARIANCE`, but the units were really part of opening stock (STK-7 "recorded against opening balance"); worked example E17 posts it to `OPENING_BALANCE`. (b) an `opening_stock` document line for a product that is already counted.
+Options seen: (a1) `OPENING_BALANCE` when the adjusted count was the product's first, `COUNT_VARIANCE` otherwise (E17; amends Q-098 and the flags.md `COUNT_VARIANCE` row); (a2) always `COUNT_VARIANCE`. (b1) refuse it (counted products change only through counts); (b2) post it as `OPENING_BALANCE`; (b3) post it as `COUNT_VARIANCE`.
+Status: answered 2026-12-12 by the owner: options (a1) and (b1): a late bill adjusting a product's first count posts to `OPENING_BALANCE`, otherwise `COUNT_VARIANCE` (amends Q-098); an opening stock line for a counted product is refused.
+
+## Q-105 Q-093, Q-098: Count tables beyond those named
+Question: core-tables.md §18 adds `stock_count_adjustments` (one row per late bill line that adjusted a count, with the rule that a line adjusts only the latest count of its product it happened before, so two counts are never both adjusted), and columns `stock_counts.started_at`, `stock_count_lines.ledger_units` and `stock_count_lines.first_count`; `opening_stock` documents share `stock_counts`.
+Options seen: (1) accept §18 as written; (2) drop the adjustments table and keep the adjustment only as a movement and posting fact on the late sale.
+Status: answered 2026-12-12 by the owner: option 1: core-tables.md §18 as written.
+
+## Q-106 STK-10: What "last sync" means for the count warning
+Question: the count screen warns when a device has not synced since before the count started, but no table records a device's last sync.
+Options seen: (1) new column `devices.last_synced_at`, set on every push and every `/sync/state` call; (2) the device's latest inbox `received_at` (misses a device that synced with no new bills); (3) the latest posting time under its posted-through mark.
+Status: answered 2026-12-12 by the owner: option 1: `devices.last_synced_at`, set on every push and every `/sync/state` call.
+
+## Q-107 STK-7: Uncounted-products report and controlled products before go-live
+Question: slices.md gives slice 5b all of STK-7, but "reports showing how many products are uncounted" and "Controlled products are counted before go-live" have no home.
+Options seen: (1) build both in 5b; (2) defer both (registry note, as Q-076); (3) split: 5b shows the number of uncounted products on the count and opening stock screens; "controlled products are counted before go-live" comes with the controlled register (SAF-4), with a registry note.
+Status: answered 2026-12-12 by the owner: option 3: slice 5b shows the number of uncounted products on the count and opening stock screens; "controlled products are counted before go-live" comes with the controlled register (SAF-4).
+
+## Q-108 STK-7, Q-098, Q-104: A sale dated before the opening stock in the E14 test
+Question: `test_STK_7_opening_stock_document_sets_counted_value` sells after the opening stock with an `occurred_at` before it and a sequence above the recorded mark, but expects an ordinary sale (Q 190, V 85,500).
+Status: answered by arbiter 2026-12-12, pending owner review. The test is wrong: the sale is a late bill against the first count (Q-098, Q-104, core-tables.md §18) and moves back to `OPENING_BALANCE`. Its sale gets an `occurred_at` after the count. Fixed as "Slice 5b tests (fix 1)".
 

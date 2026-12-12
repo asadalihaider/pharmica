@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Modules\Posting\Jobs\PostDeviceDocuments;
 use App\Modules\Sync\Inbox;
 use App\Modules\Sync\JournalStatus;
+use App\Modules\Sync\LastSynced;
 use App\Modules\Sync\LeaseIssuer;
 use App\Modules\Sync\ServerMeta;
 use App\Modules\Sync\TransportSchema;
@@ -15,12 +16,16 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * POST /api/v1/sync/documents: stage 1 for a batch of signed documents (sync-api.yaml postDocuments),
- * the device's journal status (SYN-2, Q-077) and a fresh licence lease in the response (SYN-4, Q-078).
+ * the device's journal status (SYN-2, Q-077), its last sync time (STK-10, Q-106) and a fresh licence
+ * lease in the response (SYN-4, Q-078).
  */
 final class SyncDocumentsController extends Controller
 {
-    public function __invoke(Request $request, Inbox $inbox, TenantTransaction $transaction, JournalStatus $journal, LeaseIssuer $leases): JsonResponse
+    public function __invoke(Request $request, Inbox $inbox, TenantTransaction $transaction, JournalStatus $journal, LeaseIssuer $leases, LastSynced $lastSynced): JsonResponse
     {
+        // Recorded for every accepted push; a 4xx response rolls it back with the transaction (STK-10, Q-106).
+        $lastSynced->record($transaction->current());
+
         $batch = TransportSchema::batch($request->getContent());
 
         // Only a batch whose shape is invalid fails the whole request (Q-041, Q-044).

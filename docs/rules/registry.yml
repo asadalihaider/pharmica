@@ -26,10 +26,10 @@ STK-3: required
 STK-4: not_yet
 STK-5: not_yet
 STK-6: required # licence restriction warning waits for catalog restriction data (Q-096)
-STK-7: required # partly built (as Q-076): slice 5a costs uncounted products; opening stock, progressive onboarding and the first count come in slice 5b
+STK-7: required # partly built (as Q-076, Q-107): "controlled products are counted before go-live" comes with the controlled register (SAF-4)
 STK-8: not_yet
 STK-9: not_yet
-STK-10: not_yet
+STK-10: required
 
 RET-1: not_yet
 RET-2: not_yet
