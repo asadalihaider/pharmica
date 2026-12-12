@@ -2,6 +2,8 @@
 
 namespace App\Modules\Posting;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Illuminate\Database\Connection;
 
 /**
@@ -9,6 +11,10 @@ use Illuminate\Database\Connection;
  * core-tables.md section 15; Q-064, Q-067): its documents row and one shift_closings row exactly
  * as the device computed it. The server does not recompute or check the figures; reconciliation
  * against the sub-ledgers is ACC-2's job. A closing moves no money and no stock.
+ *
+ * Schema version 2 adds closed_at and clock_confirmation (SYN-8, Q-081). A closing whose closed_at,
+ * as an Asia/Karachi date, is later than the shift's business date is flagged LATE_SHIFT_CLOSE and
+ * still posts (Q-071, Q-081). Version 1 has no closed_at and is never late.
  */
 final class ShiftClosePoster
 {
@@ -17,10 +23,10 @@ final class ShiftClosePoster
     /**
      * @param  object  $row  the inbox row (tenancy columns, id, device_id, clear-text fields)
      * @param  object  $document  the decoded shift closing
-     * @param  array{missing_from: int, missing_to: int}|null  $gap  a sequence gap posted past (Q-035)
+     * @param  list<array{0: ?string, 1: string, 2: ?array}>  $streamFlags  SEQUENCE_GAP and SEQUENCE_FORK from the device stream (Q-035, Q-080)
      * @return string the new document_postings status
      */
-    public function post(Connection $db, object $row, object $document, ?array $gap): string
+    public function post(Connection $db, object $row, object $document, array $streamFlags): string
     {
         $documentRow = $this->recorder->createDocument($db, $row, $document);
         $body = $document->body;
@@ -38,6 +44,18 @@ final class ShiftClosePoster
             ],
         );
 
-        return $this->recorder->finish($db, $row, $documentRow, $this->recorder->gapFlags($gap));
+        $flags = $streamFlags;
+
+        if (isset($body->closed_at) && self::karachiDate($body->closed_at) > $document->business_date) {
+            $flags[] = [null, 'LATE_SHIFT_CLOSE', null];
+        }
+
+        return $this->recorder->finish($db, $row, $documentRow, $flags);
+    }
+
+    /** The Asia/Karachi date (YYYY-MM-DD) of an RFC 3339 date-time. */
+    private static function karachiDate(string $dateTime): string
+    {
+        return (new DateTimeImmutable($dateTime))->setTimezone(new DateTimeZone('Asia/Karachi'))->format('Y-m-d');
     }
 }

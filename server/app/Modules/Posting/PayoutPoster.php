@@ -19,10 +19,10 @@ final class PayoutPoster
     /**
      * @param  object  $row  the inbox row (tenancy columns, id, device_id, clear-text fields)
      * @param  object  $document  the decoded pay-out
-     * @param  array{missing_from: int, missing_to: int}|null  $gap  a sequence gap posted past (Q-035)
+     * @param  list<array{0: ?string, 1: string, 2: ?array}>  $streamFlags  SEQUENCE_GAP and SEQUENCE_FORK from the device stream (Q-035, Q-080)
      * @return string the new document_postings status
      */
-    public function post(Connection $db, object $row, object $document, ?array $gap): string
+    public function post(Connection $db, object $row, object $document, array $streamFlags): string
     {
         $documentRow = $this->recorder->createDocument($db, $row, $document);
 
@@ -30,6 +30,6 @@ final class PayoutPoster
             ['method' => 'cash', 'amount_paisa' => -(int) $document->body->amount_paisa, 'reference' => null],
         ]);
 
-        return $this->recorder->finish($db, $row, $documentRow, $this->recorder->gapFlags($gap));
+        return $this->recorder->finish($db, $row, $documentRow, $streamFlags);
     }
 }
