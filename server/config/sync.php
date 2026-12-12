@@ -15,4 +15,15 @@ return [
     // cannot be matched against codes without it (SYN-7, Q-024). Required.
     'enrolment_code_pepper' => env('ENROLMENT_CODE_PEPPER'),
 
+    // 32-byte libsodium secretbox key (base64, optionally prefixed "base64:") that seals each
+    // tenant's recovery private key (SYN-2, Q-047). Never APP_KEY. Required.
+    'recovery_kek' => env('RECOVERY_KEK'),
+
+    // 32-byte Ed25519 seed (base64, optionally prefixed "base64:") that signs licence leases
+    // (SYN-4, Q-078). Its public key goes to devices at registration. Required.
+    'lease_signing_key' => env('LEASE_SIGNING_KEY'),
+
+    // Days a lease runs past the end of the tenant's paid-through date (SYN-4, PRM-6, Q-078).
+    'licence_grace_days' => (int) env('LICENCE_GRACE_DAYS', 7),
+
 ];
