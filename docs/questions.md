@@ -544,3 +544,7 @@ Question: slices.md gives slice 5b all of STK-7, but "reports showing how many p
 Options seen: (1) build both in 5b; (2) defer both (registry note, as Q-076); (3) split: 5b shows the number of uncounted products on the count and opening stock screens; "controlled products are counted before go-live" comes with the controlled register (SAF-4), with a registry note.
 Status: answered 2026-12-12 by the owner: option 3: slice 5b shows the number of uncounted products on the count and opening stock screens; "controlled products are counted before go-live" comes with the controlled register (SAF-4).
 
+## Q-108 STK-7, Q-098, Q-104: A sale dated before the opening stock in the E14 test
+Question: `test_STK_7_opening_stock_document_sets_counted_value` sells after the opening stock with an `occurred_at` before it and a sequence above the recorded mark, but expects an ordinary sale (Q 190, V 85,500).
+Status: answered by arbiter 2026-12-12, pending owner review. The test is wrong: the sale is a late bill against the first count (Q-098, Q-104, core-tables.md §18) and moves back to `OPENING_BALANCE`. Its sale gets an `occurred_at` after the count. Fixed as "Slice 5b tests (fix 1)".
+
