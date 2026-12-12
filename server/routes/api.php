@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\DeviceKeyBackupController;
 use App\Http\Controllers\DeviceRegistrationController;
 use App\Http\Controllers\SyncDocumentsController;
 use App\Http\Controllers\SyncStateController;
@@ -12,6 +13,7 @@ Route::post('/devices/register', DeviceRegistrationController::class);
 
 // Tenant, legal entity, branch and device come from the device token (TEN-3).
 Route::middleware('tenant.device')->group(function () {
+    Route::post('/devices/key-backup', DeviceKeyBackupController::class);
     Route::post('/sync/documents', SyncDocumentsController::class);
     Route::get('/sync/state', SyncStateController::class);
 });
