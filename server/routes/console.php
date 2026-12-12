@@ -13,3 +13,6 @@ Schedule::command('inbox:sweep')->everyMinute()->withoutOverlapping();
 
 // Nightly recompute of stock balances from movements; reports differences, never corrects (STK-1, Q-037).
 Schedule::command('stock:recompute')->dailyAt('02:30');
+
+// Quick-receives with no matching invoice 48 hours after receipt are flagged once each (STK-6, Q-095).
+Schedule::command('stock:flag-unmatched-quick-receives')->hourly()->withoutOverlapping();

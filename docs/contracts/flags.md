@@ -1,6 +1,6 @@
 # Flag codes, review reasons and posting-fact categories (contract)
 
-Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-042, Q-055, Q-068, Q-080 and Q-081. Changes need a questions.md entry. These lists are fixed: code that raises or stores a value not listed here is a contract violation. Adding a value needs a change to this file.
+Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-042, Q-055, Q-068, Q-080 and Q-081, and 2026-12-12 by Q-094, Q-095, Q-097 and Q-101. Changes need a questions.md entry. These lists are fixed: code that raises or stores a value not listed here is a contract violation. Adding a value needs a change to this file.
 
 Flags are stored in `document_flags` and posting facts in `posting_facts`, both referencing `documents`. Review reasons are stored in `document_postings.review_reason` (core-tables.md).
 
@@ -17,7 +17,7 @@ A flag never blocks posting. A flagged document posts and its `document_postings
 | `UNKNOWN_CUSTOMER` | The document references a customer the server does not know; it posts against a suspense customer | sale | document | TXN-1 |
 | `DUPLICATE_RECEIPT_NUMBER` | A receipt number already posted for the tenant arrives on a different document; it still posts | sale | document | SYN-3 |
 | `SEQUENCE_FORK` | Two different documents arrive for the same (device, install epoch, sequence). Stage 2 posts them in inbox order (`inbox.id`); the first posts normally and every later one posts with this flag, `details` `{"other_doc_id": …, "other_inbox_id": …}` naming the first. The first document is never changed (Q-080) | any device document | document | SYN-7 (Q-080) |
-| `NEGATIVE_STOCK` | A sale line posts below zero saleable stock without an override or sell-through, whether captured offline or from two online counters racing; it still posts | sale | line | STK-5, TXN-1 |
+| `NEGATIVE_STOCK` | A sale line posts below zero saleable stock without an override or sell-through, whether captured offline or from two online counters racing; it still posts. Not raised for an uncounted product, whose quantity is unknown (STK-7, Q-097) | sale | line | STK-5, STK-7, TXN-1 (Q-097) |
 | `STOCK_OVERRIDE` | An online sale line sold beyond stock under a manager override (`approval_ref`) | sale | line | STK-5 |
 | `SELL_THROUGH` | An online sale line sold beyond stock because the store has sell-through switched on | sale | line | STK-5 |
 | `EXPIRED_BATCH_SOLD_OFFLINE` | A sale captured offline sold a batch confirmed expired before the device knew | sale | line | SAF-1 |
@@ -27,10 +27,11 @@ A flag never blocks posting. A flagged document posts and its `document_postings
 | `CAPTURE_INCOMPLETE` | A line's `capture_level` is lower than the product's classification requires at posting, under the rule version in force (for example, the device catalog was stale). `details` records that rule version's `code`. A product with no concept, or whose concept has no classification under the rule version in force, requires `acknowledgement` (Q-055) | sale | line | RX-1, RX-2, TXN-1 (Q-027, Q-055) |
 | `TENDER_MISMATCH` | The tenders do not add up to `total_paisa` (raised at posting from slice 6, Q-068) | sale | document | ACC-4, TXN-1 |
 | `CREDIT_LIMIT_EXCEEDED` | An udhaar tender takes the customer's khata balance over the credit limit; it still posts (raised at posting from slice 6, Q-068) | sale | document | SYN-1, ACC-1 (Q-021) |
+| `NO_COST` | A sale line's product has no cost rate and no trade price in the branch (for example the suspense product, a provisional item, or a product not yet activated); it posts with no COGS and is listed for the owner (Q-101) | sale | line | STK-3 (Q-101) |
 | `UNLINKED_PRODUCT` | A line sells a product not yet linked to a verified medicine concept; it sells as medicinal | sale | line | CAT-3 |
 | `PROVISIONAL_ITEM` | A line sells a provisional item (product not in the catalog) | sale | line | CAT-3 |
 | `PROVISIONAL_NAME_ONLY` | A provisional item was entered by name only, without a scan; listed for the owner daily | sale | line | CAT-3 |
-| `QUICK_RECEIVE_UNMATCHED` | A quick-receive has no matching invoice 48 hours after receipt | quick-receive | document | STK-6 |
+| `QUICK_RECEIVE_UNMATCHED` | A quick-receive has no matching invoice 48 hours after receipt; raised once by an hourly scheduled job (Q-095) | quick-receive | document | STK-6 (Q-095) |
 | `LICENCE_RESTRICTION` | A product's licence restriction does not fit the store's licence; shown to the owner only, never blocks | purchase, sale | line | STK-6 |
 | `DOUBLE_REFUND` | The same receipt has been refunded at two counters | return | document | RET-1 |
 | `WEAK_APPROVAL` | A no-invoice return was approved offline with a manager's PIN; listed for the owner | return | document | RET-2 |
@@ -69,4 +70,5 @@ A posting fact is an immutable amount derived at posting: (document_id, line, pr
 | `PURCHASE_RETURN_VARIANCE` | Difference between the billed rate credited by the distributor and average cost on a purchase return | RET-4 |
 | `COUNT_VARIANCE` | Value of a count difference, including adjustment by bills that happened before the count but posted after it | STK-10 (Q-014) |
 | `OPENING_BALANCE` | Value of opening stock set at first count or through the opening stock document | STK-7 (Q-014) |
+| `INPUT_TAX` | Purchase tax on an invoice line under the `registered` tax profile; recoverable, so left out of cost (D10, Q-094) | D10, STK-3 (Q-094) |
 | `CASH_ROUNDING` | Cash rounding recorded on a bill; written at posting when `cash_rounding_paisa` is not zero (from slice 6, Q-068) | ACC-4 (Q-014) |

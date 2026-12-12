@@ -29,6 +29,7 @@ class TenderPostingTest extends TestCase
         $this->acme = $this->makeTenant('acme');
         $this->device = $this->makeDevice($this->acme);
         $this->product = $this->makeProduct();
+        $this->activateProduct($this->acme, $this->product);
     }
 
     /** A sale of $quantity units at 100 paisa each (total = 100 x quantity) with the given body fields. */

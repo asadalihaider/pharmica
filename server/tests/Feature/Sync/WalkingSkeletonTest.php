@@ -18,6 +18,7 @@ class WalkingSkeletonTest extends TestCase
         $tenant = $this->makeTenant('acme');
         $device = $this->makeDevice($tenant);
         $panadol = $this->makeProduct('Panadol 500mg', packUnits: 10);
+        $this->activateProduct($tenant, $panadol);
         $batch = $this->makeBatch($tenant, $panadol['product_id']);
 
         // One strip (10 tablets) from a scanned batch.

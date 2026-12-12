@@ -29,6 +29,7 @@ class SequenceForkTest extends TestCase
         $this->acme = $this->makeTenant('acme');
         $this->device = $this->makeDevice($this->acme);
         $this->product = $this->makeProduct();
+        $this->activateProduct($this->acme, $this->product);
     }
 
     private function aSale(int $sequence, int $quantity): array

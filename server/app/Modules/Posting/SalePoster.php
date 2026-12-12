@@ -4,6 +4,7 @@ namespace App\Modules\Posting;
 
 use App\Modules\Ledger\KhataLedger;
 use App\Modules\Ledger\TenderLedger;
+use App\Modules\Stock\CostLedger;
 use App\Modules\Stock\StockLedger;
 use Illuminate\Database\Connection;
 
@@ -18,6 +19,12 @@ use Illuminate\Database\Connection;
  * flagged CREDIT_LIMIT_EXCEEDED when the balance after it is above the customer's limit; and a
  * CASH_ROUNDING posting fact when the bill was rounded. Tenders (udhaar included) that do not
  * add up to total_paisa are flagged TENDER_MISMATCH (Q-021, Q-065, Q-068).
+ *
+ * Each line posts a COGS fact at the cost when the sale posts, not when it happened (STK-3,
+ * Q-097; no backfill of sales posted before slice 5a). An uncounted product costs at its last
+ * receipt or activation trade price and, its quantity being unknown, is never flagged
+ * NEGATIVE_STOCK (STK-7). A line whose product has no cost at all (the suspense product, or one
+ * never received or activated in the branch) posts no COGS and is flagged NO_COST (Q-101).
  */
 final class SalePoster
 {
@@ -26,6 +33,7 @@ final class SalePoster
         private readonly StockLedger $ledger,
         private readonly TenderLedger $tenders,
         private readonly KhataLedger $khata,
+        private readonly CostLedger $costs,
     ) {}
 
     /**
@@ -54,7 +62,26 @@ final class SalePoster
             ];
         }
 
+        // Cost state locked in sorted product order before the balances (STK-9), COGS line by line.
+        $states = $this->costs->lock($db, $row, array_column($movements, 'product_id'));
+        $cogs = [];
+        foreach ($movements as $m) {
+            $amount = $this->costs->issue($states[$m['product_id']], -$m['quantity_base_units']);
+            $cogs[] = [$m['source_line_id'], $m['product_id'], $amount];
+
+            if ($amount === null) {
+                $flags[] = [$m['source_line_id'], 'NO_COST', ['product_id' => $m['product_id']]];
+            }
+        }
+
         $this->ledger->record($db, $row, $documentRow, $movements);
+
+        foreach ($states as $state) {
+            $this->costs->save($db, $row, $state);
+        }
+        foreach ($cogs as [$lineId, $productId, $amount]) {
+            $this->costs->fact($db, $row, $documentRow->id, $lineId, $productId, 'COGS', $amount ?? 0);
+        }
 
         $tendered = 0;
         $entries = [];

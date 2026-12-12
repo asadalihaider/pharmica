@@ -1,0 +1,66 @@
+<?php
+
+namespace App\Filament\Resources\SupplierInvoices\Pages;
+
+use App\Filament\Resources\SupplierInvoices\SupplierInvoiceResource;
+use App\Modules\Stock\Data\PurchaseInvoiceData;
+use App\Modules\Stock\Data\PurchaseLineData;
+use App\Modules\Stock\Exceptions\ReceivingRefused;
+use App\Modules\Stock\Models\SupplierInvoice;
+use App\Modules\Stock\PurchasePoster;
+use App\Modules\Tenancy\Models\User;
+use Filament\Facades\Filament;
+use Filament\Resources\Pages\CreateRecord;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
+
+/** Keys a supplier invoice and posts it through PurchasePoster (STK-6, Q-093). */
+class CreateSupplierInvoice extends CreateRecord
+{
+    protected static string $resource = SupplierInvoiceResource::class;
+
+    protected static bool $canCreateAnother = false;
+
+    /** @param array<string, mixed> $data */
+    protected function handleRecordCreation(array $data): Model
+    {
+        $invoice = new PurchaseInvoiceData(
+            supplierId: (int) $data['supplier_id'],
+            invoiceNumber: (string) $data['invoice_number'],
+            invoiceDate: (string) $data['invoice_date'],
+            lines: array_values(array_map(fn (array $line) => new PurchaseLineData(
+                productId: (int) $line['product_id'],
+                packId: (int) $line['pack_id'],
+                billedPacks: (int) $line['billed_packs'],
+                bonusPacks: (int) $line['bonus_packs'],
+                ratePaisa: (int) $line['rate_paisa'],
+                discountPaisa: (int) $line['discount_paisa'],
+                taxPaisa: (int) $line['tax_paisa'],
+                quickReceiveLineId: SupplierInvoiceResource::id($line['quick_receive_line_id'] ?? null),
+            ), $data['lines'])),
+            reissueConfirmed: (bool) ($data['reissue_confirmed'] ?? false),
+        );
+
+        /** @var User $user */
+        $user = Filament::auth()->user();
+
+        try {
+            $documentId = app(PurchasePoster::class)->post($invoice, $user);
+        } catch (ReceivingRefused $e) {
+            throw ValidationException::withMessages(match ($e->reason) {
+                'duplicate_invoice' => ['data.invoice_number' => 'This supplier invoice number and date is already entered. Confirm a re-issue to enter it again.'],
+                'short_of_quick_receive' => ['data.lines' => 'An invoice line has fewer units than the quick-receive line it settles. Correct the shelf with a count.'],
+                'quick_receive_line_settled' => ['data.lines' => 'That quick-receive line is already settled by another invoice.'],
+                default => ['data.lines' => $e->getMessage()],
+            });
+        } catch (InvalidArgumentException) {
+            // A pack, batch or quick-receive line that does not belong to the line's product or this branch.
+            throw ValidationException::withMessages([
+                'data.lines' => 'A line names a pack, batch or quick-receive line that does not belong to its product in this branch.',
+            ]);
+        }
+
+        return SupplierInvoice::query()->where('document_id', $documentId)->firstOrFail();
+    }
+}

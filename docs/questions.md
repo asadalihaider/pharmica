@@ -461,3 +461,66 @@ Status: answered by arbiter 2026-12-12, confirmed by the owner 2026-12-12. As sp
 Question: `lease.rs::test_SYN_4_lease_with_bad_signature_ignored` sells an hour after the last input with no tick in between and expects the sale to succeed; the shell engaged the lock only on a tick, so the sale went through.
 Status: answered by arbiter 2026-12-12, confirmed by the owner 2026-12-12. The test is wrong: under Q-079 the POS is locked once 5 minutes pass without input, whether or not a tick ran ("Lock after 5 minutes without input"; SYN-7 "unlocks with the cashier's PIN"). The test must record input or unlock before selling; the shell refuses the sale (`Locked`).
 
+## Q-091 ENG-2: Who prepares the costing worked examples
+Question: slice 5 was a hard stop until an accountant's worked examples (ENG-2). No accountant can be engaged before there is a working product to show.
+Status: answered 2026-12-12 by the owner: Claude acts as the accountant and prepares the examples, marked provisional (`docs/worked-examples/costing.md`). A qualified accountant reviews them before a store relies on the product alone. The MVP is tested fully online on the owner's Mac (Laravel Herd) with one pilot first; Windows install and counter hardware come after.
+
+## Q-092 STK-3: Where the cost state lives and how it is computed
+Question: core-tables.md leaves average cost to slice 5. The method needs a stored value and an average that can be fractional paisa, while money stays integer.
+Options seen: (1) a `product_costs` table per (tenant, branch, product): `value_paisa`, `rate_amount_paisa`, `rate_units`, `counted` (boolean), `change_xid`; quantity stays in `stock_balances`. The value is the authority and every division rounds once, halves away from zero, as in `docs/worked-examples/costing.md`; (2) store an average per unit in a finer unit (for example 1/1000 paisa).
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
+
+## Q-093 STK-6, STK-7, STK-10: Back-office documents and how they are entered
+Question: purchases, quick-receives, opening stock and counts are online, back-office documents (`documents.source = 'back_office'`), but no doc types, tables or entry screens exist.
+Options seen: (1) new doc types `purchase`, `quick_receive`, `opening_stock` and `stock_count`, created by an owner or manager in Filament screens and posted at once in one transaction through plain services in `Modules/Stock` (no inbox, no signature). Tables: `suppliers`; `supplier_invoices` with `supplier_invoice_lines`; `quick_receives` with lines; `stock_counts` with lines and the devices' posted-through marks. A product's trade price becomes a pair `trade_price_paisa` for `trade_price_units` base units (one pack), updated by each invoice line's billed rate; (2) the same documents entered through a JSON API for a later back-office app.
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
+
+## Q-094 D10, ENG-2: The two tax profiles in slice 5
+Question: D10 defines an unregistered default (purchase tax into cost) and a registered profile (input and output tax). Nothing stores the profile or input tax.
+Options seen: (1) `tenants.tax_profile` (`unregistered` default, `registered`); each invoice line carries `tax_paisa`; under `registered` it is left out of cost and written as a new posting-fact category `INPUT_TAX`. Output tax on sales comes with a later tax slice; (2) build only the unregistered profile now.
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
+
+## Q-095 STK-6: Matching an invoice to a quick-receive, and the 48-hour flag
+Question: STK-6 does not say how an invoice is matched to a quick-receive, what happens when quantities differ, or what raises `QUICK_RECEIVE_UNMATCHED`.
+Options seen: (1) each invoice line may name the quick-receive line it settles; units beyond the quick-received quantity are received as a normal receipt; fewer units than quick-received are refused (correct the shelf with a count). An hourly scheduled job flags quick-receives still unmatched 48 hours after receipt (once each).
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
+
+## Q-096 STK-6: Duplicate supplier invoices and the licence-restriction warning
+Question: a duplicate is rejected "unless a manager confirms a re-issue", and licence restrictions warn the owner; no field records a re-issue and the catalog holds no licence restriction.
+Options seen: (1) unique (tenant, supplier, invoice number, invoice date) except where `reissue_confirmed_by_user_id` is set by a manager or owner; `LICENCE_RESTRICTION` is not raised until the catalog slice adds restriction data.
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
+
+## Q-097 STK-3, STK-5, STK-7: COGS on sales from slice 5
+Question: sales posted so far have no COGS. From slice 5 the sale poster must write COGS, and STK-7 says an uncounted product's quantity is unknown, not negative.
+Options seen: (1) from slice 5, every sale line posts a `COGS` fact at the average when it posts (no backfill of earlier sales); an uncounted product uses the last receipt cost (or the activation trade price) and raises no `NEGATIVE_STOCK` flag; existing activated products start uncounted.
+Note: flags.md `NEGATIVE_STOCK` needs an exception for uncounted products if option (1) is accepted. Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
+
+## Q-098 STK-10: Which later bills adjust a count
+Question: STK-10 says a bill that happened before the count but posts after it adjusts the count variance. The server knows each device's posted-through mark but not when a bill happened except by the device clock.
+Options seen: (1) the count records every device's posted-through mark and its own `counted_at` (server time). A bill that posts later adjusts the count when its device sequence is above that device's mark and its `occurred_at` is before `counted_at`; the adjustment is a stock movement back against the count and a `COUNT_VARIANCE` fact of the same cost. The count screen warns when a device's last sync is before the count started.
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
+
+## Q-099 Slice 5 split and what follows it
+Question: slice 5 is large, and the online MVP also needs a way to set up a store without SQL.
+Options seen: (1) split slice 5 into **5a** (costing and purchases: STK-3, STK-6, the tax profiles, COGS on sales) and **5b** (opening stock, progressive onboarding and counts: STK-7, STK-10). Then a new **slice 8, store setup** for the MVP: Filament screens for the store, users and roles, PINs, device enrolment codes, product activation with trade prices, and a CSV catalog import, plus a runbook for running it on a Mac with Laravel Herd; (2) one slice 5, and store setup later.
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
+
+## Q-100 Q-093, TEN-4: A receiving-screen test that switches users in one session
+Question: `ReceivingScreensTest::test_STK_6_cashier_cannot_open_receiving_screens` checks owner and manager get 200 and cashier and QP get 403, switching users inside one test session. The panel's `AuthenticateSession` middleware (since slice 2) logs out a session whose user changes, so the manager's request is sent to the login page. The code gives the right answer for each role with a fresh session.
+Options seen: (1) the test is wrong: it must start a fresh session for each user; the middleware stays (a session that changes user is logged out); (2) remove or change the middleware.
+Status: answered 2026-12-12 by the owner: option (1). The test is wrong and starts a fresh session per user; the middleware stays. Fixed as "Slice 5a tests (fix 1)".
+
+## Q-101 STK-3, Q-097, D6: A sale line for a product with no cost
+Question: a sale line whose product has no cost rate and no trade price (the suspense product, a provisional item, or a catalog product sold before it is activated in the branch) posts no COGS and nothing flags it, so margin is silently overstated. No source gives such a line a cost.
+Options seen: (1) COGS 0 (no fact written) and a new line-level flag `NO_COST` on the sale, listed for the owner, so the line is visible and the product can be priced; (2) COGS 0 with no flag (as built); (3) cost at another source such as the catalog trade price where one exists, else option 1.
+Status: answered 2026-12-12 by the owner: option (1): COGS 0 (no fact) and a line-level `NO_COST` flag on the sale, listed for the owner.
+
+## Q-102 STK-6, STK-7: An uncounted product whose invoice settles a quick-receive
+Question: STK-6 splits a quick-receive's cost difference by on-hand stock, but an uncounted product's on-hand is unknown and STK-7 says its receipts post no variance. The code records the difference nowhere and sets the rate from the extra units only.
+Options seen: (1) rate = the whole invoice line's (cost, units) (method rule 7), and the whole difference D goes to `COST_VARIANCE`, since on-hand is unknown and the units already sold were costed at the quick-receive price; (2) rate = the whole line, difference recorded nowhere; (3) keep the code.
+Status: answered 2026-12-12 by the owner: option (1): rate = the whole invoice line's (cost, units); the whole difference goes to `COST_VARIANCE`; worked example E13.
+
+## Q-103 Q-101, TXN-1: Earlier tests that sell unpriced products
+Question: after Q-101, 32 earlier tests fail: they sell products never activated in the branch (no trade price), or the suspense product, and expect `posted` or a flag list without `NO_COST`.
+Status: answered by arbiter 2026-12-12, pending owner review. The tests are wrong (flags.md §1 and the `NO_COST` row; Q-101). Where a test is not about an unpriced product, its fixture activates the product with a trade price (STK-7; core-tables.md); where it is (suspense, unknown or provisional product), it expects `NO_COST` and `posted_flagged`. Fixed as "Slice 5a tests (fix 3)".
+

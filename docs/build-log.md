@@ -14,16 +14,18 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 4 | Shell skeleton | merged 2026-12-11 (asadalihaider/pharmica#2); manual acceptance pending on Windows | 892d9d4 |
 | 6 | Khata, tenders and cash closing | merged 2026-12-11 (asadalihaider/pharmica#4); manual acceptance pending on Windows | cfe5189 |
 | 6b | Customer selection | merged 2026-12-11 (asadalihaider/pharmica#5); manual acceptance pending on Windows | 6586884 |
-| 7 | Offline hardening | PR open, branch `slice-7-offline-hardening`; manual acceptance pending on Windows | |
-| 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
+| 7 | Offline hardening | merged 2026-12-12 (asadalihaider/pharmica#6); manual acceptance pending on Windows | a18d917 |
+| 5a | Costing and purchases | PR open, branch `slice-5a-costing-purchases` | |
+| 5b | Opening stock and counts | not started | |
+| 8 | Store setup (online MVP) | not started | |
 
-Order: 4, 6, 6b, 7, then 5.
+Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 7 (PR open; slice 5 is a hard stop until the accountant's worked examples, ENG-2)
+Current slice: 5a (PR open; 5b starts after the merge). Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
 
 ## Arbiter answers pending owner review
 
-None (Q-084, Q-089 and Q-090 confirmed by the owner 2026-12-12).
+- Q-103 (earlier tests that sell unpriced products are wrong after Q-101; fixed in "Slice 5a tests (fix 3)").
 
 ## Slices
 
@@ -494,4 +496,63 @@ POS (Vitest):
 - Result: server 173/173, Rust 81/81, Vitest 11/11; pint, rules:check (22 required rules), migration checksums, tsc, cargo fmt, clippy clean.
 - Open for the owner: Q-076, Q-083 (answered 2026-12-12: SYN-1 `required` with a coverage note; 14-day cap only while no paid-through date); arbiter answers Q-084, Q-089, Q-090 (confirmed by the owner 2026-12-12).
 - Manual acceptance pending (Windows 10 or 11): journal on a real USB stick (insert, remove, full); the database key in Windows secure storage; lock and unlock on the installed shell, including after a restart; clock set wrong at shift open; migration copy and rollback on an installed update; set PINs with `users:set-pin` before a pilot counter is used.
+
+### Slice 5a: Costing and purchases (STK-3, STK-6, STK-7 uncounted costing)
+
+Branch: `slice-5a-costing-purchases`, base commit 7f44e3f (main after PR #8). Owner decisions: Q-091 (Claude prepares the provisional ENG-2 examples, `docs/worked-examples/costing.md`), Q-092 to Q-099 (option 1 each). Contracts amended in b63c5da.
+
+#### Plan
+
+- Migration: `tenants.tax_profile`; `tenant_products.trade_price_units`; `product_costs`; `suppliers`; `supplier_invoices` and lines; `quick_receives` and lines; `documents.doc_type` gains `purchase` and `quick_receive`; `posting_facts` category check gains `INPUT_TAX`. RLS, FORCE and grants as for other tables; insert-only where the contract says.
+- `Modules/Stock`: `CostLedger` (the method in the worked examples: receipts, COGS, rounding, uncounted rate); `PurchasePoster` (invoice lines with bonus, discount and tax by profile, trade price update, duplicate check with re-issue, quick-receive settlement and true-up split); `QuickReceivePoster`; the hourly `QUICK_RECEIVE_UNMATCHED` job (scheduled command).
+- `SalePoster`: a `COGS` fact per line at posting; no `NEGATIVE_STOCK` for an uncounted product.
+- Filament (owner and manager only, logic in services): suppliers; purchase invoice entry; quick-receive entry; invoice settling a quick-receive; re-issue confirmation.
+- Registry: STK-3 and STK-6 become `required`; STK-7 stays `not_yet` until 5b (5a covers only uncounted costing).
+
+#### Approved test list
+
+Server (PHPUnit), worked examples by number:
+- `test_STK_3_receipt_with_bonus_discount_and_tax_updates_average` (E1)
+- `test_STK_3_registered_profile_records_input_tax_outside_cost` (E2)
+- `test_STK_3_receipt_into_zero_stock_resets_average` (E3)
+- `test_STK_3_receipt_into_negative_stock_posts_cost_variance` (E4)
+- `test_STK_3_receipt_smaller_than_negative_stock` (E5)
+- `test_STK_3_sale_beyond_stock_then_from_negative_stock` (E6)
+- `test_STK_3_rounding_leaves_no_remainder` (E7)
+- `test_STK_3_cogs_uses_average_when_sale_posts`
+- `test_STK_3_posting_facts_immutable_for_app_role`
+- `test_STK_3_zero_amount_fact_not_written`
+- `test_STK_3_cost_state_isolated_per_branch_and_tenant`
+- `test_STK_3_sale_without_any_cost_flagged_no_cost` (Q-101)
+- `test_STK_6_quick_receive_at_last_trade_price`
+- `test_STK_6_quick_receive_new_product_uses_catalog_trade_price`
+- `test_STK_6_true_up_all_to_average_when_on_hand_covers` (E8)
+- `test_STK_6_true_up_split_when_on_hand_below_quick_received` (E9)
+- `test_STK_6_true_up_all_variance_when_nothing_on_hand` (E10)
+- `test_STK_6_invoice_extra_units_received_normally`
+- `test_STK_6_invoice_short_of_quick_receive_refused`
+- `test_STK_6_quick_receive_line_settled_once`
+- `test_STK_6_unmatched_quick_receive_flagged_after_48_hours_once`
+- `test_STK_6_duplicate_invoice_refused`
+- `test_STK_6_reissue_confirmed_by_manager_accepted`
+- `test_STK_6_invoice_updates_trade_price`
+- `test_STK_6_receiving_requires_owner_or_manager`
+- `test_STK_7_uncounted_sale_costs_at_last_receipt_cost` (E11, first part)
+- `test_STK_7_uncounted_sale_before_any_receipt_uses_activation_trade_price`
+- `test_STK_7_uncounted_receipt_posts_no_variance`
+- `test_STK_7_uncounted_product_not_flagged_negative_stock`
+- `test_STK_7_uncounted_invoice_settling_quick_receive_posts_variance` (E13, Q-102)
+
+Filament (PHPUnit with Livewire):
+- `test_STK_6_purchase_invoice_screen_posts_invoice`
+- `test_STK_6_quick_receive_screen_posts_quick_receive`
+- `test_STK_6_cashier_cannot_open_receiving_screens`
+
+#### Result
+
+- Tests: "Slice 5a tests" (7c7d177); fix 1 (1d915ff, Q-100), fix 2 (666fc44, Q-101 and Q-102), fix 3 (061c9e7, Q-103).
+- Implementation in 8 small commits: migration; cost ledger; COGS and NO_COST on sales; receiving inputs and checks; purchase poster; quick-receive poster; hourly unmatched flag; back-office screens.
+- Review round 1: two blocking (STK-7 registry status, fixed as Q-076; a sale line with no cost, answered by the owner as Q-101). Round 2: no blocking findings. Minor, left as is: the uncounted no-NEGATIVE_STOCK test only bites once STK-5 raises the flag; the discount and tax step is outside the overflow guard and a discount above billed value is accepted; a re-issue may be confirmed with no original invoice.
+- Result: server 206/206, Rust 81/81, Vitest 11/11; pint, rules:check (26 required rules), migration checksums clean.
+- Owner answers this slice: Q-091 to Q-102. Arbiter answer pending owner review: Q-103.
 
