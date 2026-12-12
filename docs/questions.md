@@ -457,3 +457,7 @@ Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escal
 Question: for a shift whose date the cashier confirmed because the clock looked wrong, `closed_at` still comes from the wrong PC clock, so a fast clock flags every such closing and a slow clock hides real late closings.
 Status: answered by arbiter 2026-12-12, pending owner review. As specified: flags.md compares the local date of `closed_at` (device clock) with the business date (the confirmed date for a confirmed shift), and a flag never blocks posting. Changing it would be a contract change.
 
+## Q-090 SYN-7, Q-079: A sale after 5 idle minutes with no tick
+Question: `lease.rs::test_SYN_4_lease_with_bad_signature_ignored` sells an hour after the last input with no tick in between and expects the sale to succeed; the shell engaged the lock only on a tick, so the sale went through.
+Status: answered by arbiter 2026-12-12, pending owner review. The test is wrong: under Q-079 the POS is locked once 5 minutes pass without input, whether or not a tick ran ("Lock after 5 minutes without input"; SYN-7 "unlocks with the cashier's PIN"). The test must record input or unlock before selling; the shell refuses the sale (`Locked`).
+

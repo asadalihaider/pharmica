@@ -25,6 +25,7 @@ Current slice: 7 (in progress)
 
 - Q-084 (three slice 7 tests wrong; fixed in "Slice 7 tests (fix 1)").
 - Q-089 (LATE_SHIFT_CLOSE for a confirmed shift: as specified).
+- Q-090 (a sale after 5 idle minutes is refused even with no tick; one test fixed).
 
 ## Slices
 
