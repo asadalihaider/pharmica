@@ -1,6 +1,6 @@
 # Core tables (contract)
 
-Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051, Q-054, Q-055, Q-056, Q-063, Q-064, Q-065, Q-066 and Q-069; 2026-12-12 by Q-092 to Q-097 (slice 5a). Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
+Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051, Q-054, Q-055, Q-056, Q-063, Q-064, Q-065, Q-066 and Q-069; 2026-12-12 by Q-092 to Q-097 (slice 5a) and Q-098 (slice 5b). Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
 
 Conventions:
 
@@ -352,7 +352,7 @@ Insert-only. One row per posted document of any type, from a device or the back 
 |---|---|---|---|
 | tenancy columns | | no | TEN-3, ACC-1 |
 | `id` | bigint | no | TXN-5 |
-| `doc_type` | text, `CHECK IN ('sale','payout','shift_close','purchase','quick_receive')` | no | TXN-1 (later slices add their types; Q-063, Q-064; `purchase` and `quick_receive` are back-office documents, Q-093) |
+| `doc_type` | text, `CHECK IN ('sale','payout','shift_close','purchase','quick_receive','opening_stock','stock_count')` | no | TXN-1 (later slices add their types; Q-063, Q-064; `purchase`, `quick_receive`, `opening_stock` and `stock_count` are back-office documents, Q-093) |
 | `source` | text, `CHECK IN ('device','back_office')` | no | TXN-1 |
 | `inbox_id` | bigint | yes | TXN-1 (set for device documents) |
 | `created_by_user_id` | bigint | yes | AUD-1 (set for back-office documents) |
@@ -583,8 +583,44 @@ Primary key `(tenant_id, supplier_invoice_id, line_no)`. Insert-only. A line tha
 
 `quick_receive_lines`: tenancy columns, `id`, `quick_receive_id`, `product_id`, `pack_id`, `packs` (integer `> 0`), `rate_paisa` (the trade price used: the last trade price, or the catalog TP for a new product, per pack), `batch_id` (null allowed). Primary key `(tenant_id, id)`. Insert-only except `quick_receives.unmatched_flagged_at`.
 
-## 18. Not in this contract
+## 18. Opening stock and counts (slice 5b)
 
-- Opening stock and counts (`opening_stock`, `stock_count`; STK-7, STK-10): slice 5b (Q-098, Q-099).
+Back-office documents (`opening_stock`, `stock_count`) created by an owner or manager and posted at once (STK-7, STK-10, Q-093, Q-098). Valuation: `docs/worked-examples/costing.md` rule 11, E11, E12, E14 to E17. Insert-only.
+
+### `stock_counts`
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | STK-10 |
+| `document_id` | bigint | no | TXN-5 (`doc_type` `opening_stock` or `stock_count`) |
+| `started_at` | timestamptz | no | STK-10 (server time the count screen was opened; for the stale-device warning) |
+| `counted_at` | timestamptz | no | STK-10 (server time it was posted, Q-098) |
+
+Primary key `(tenant_id, id)`; unique `(tenant_id, document_id)`.
+
+### `stock_count_lines`
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `stock_count_id` | bigint | no | STK-10 |
+| `product_id` | bigint | no | STK-7 |
+| `counted_units` | bigint, `CHECK (>= 0)` | no | STK-7, STK-10 |
+| `ledger_units` | bigint | no | STK-10 (saleable quantity when posted) |
+| `first_count` | boolean | no | STK-7 (true: the product was uncounted and this count set its opening stock) |
+
+Primary key `(tenant_id, stock_count_id, product_id)`.
+
+### `stock_count_marks`
+
+Every device's posted-through mark when the count posted (STK-10, Q-098): tenancy columns, `stock_count_id`, `device_id`, `install_epoch`, `posted_through_sequence` (bigint, 0 when none). Primary key `(tenant_id, stock_count_id, device_id, install_epoch)`.
+
+### `stock_count_adjustments`
+
+One row per late bill line that adjusted a count (Q-098): tenancy columns, `stock_count_id`, `product_id`, `sale_document_id`, `line_id` (uuid), `units`, `amount_paisa`. Primary key `(tenant_id, sale_document_id, line_id, stock_count_id)`. The adjustment's movement and posting fact (`COUNT_VARIANCE`, or `OPENING_BALANCE` for a first count) belong to the late sale's document, in the same transaction (TXN-5). A sale line adjusts only the latest count of its product that it happened before.
+
+## 19. Not in this contract
+
 - Users, sessions and device tokens: slice 2 (TEN). `created_by_user_id` references the users table defined there.
 - Branch pack selling prices (`pack_prices` in `/sync/state`), khata payments, distributor ledgers, prescribers, patients and recall records: their own slices.
