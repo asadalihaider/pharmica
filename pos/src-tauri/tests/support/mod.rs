@@ -70,20 +70,93 @@
 //!   (nullable). An item whose `client_uuid` is one this device created links that customer to
 //!   `customer_id`; from then on a sale given `CustomerInput::New` with that `client_uuid` is
 //!   sent as `{ "kind": "existing", "customer_id": ... }` and checked against the server limit.
+//!
+//! Slice 7 (offline hardening; SYN-2 journal and key backup, SYN-4, SYN-7, SYN-8, SYN-9 local part;
+//! build-log.md slice 7 plan; Q-047, Q-048, Q-077 to Q-082) adds, all exported from the crate root
+//! unless a module is named:
+//!
+//! - Injectable time. `pharmica_pos::Clock` (`Send + Sync`): `wall(&self) -> SystemTime` (the PC
+//!   clock, which may be wrong) and `monotonic(&self) -> Duration` (since an arbitrary start; it
+//!   starts again from an unknown base whenever the shell is opened, so the shell never compares
+//!   monotonic readings across an open). `pharmica_pos::SystemClock` is the real one. Here:
+//!   `FakeClock`, which also gives the fake server its time.
+//! - Injectable volumes, for "a folder on the same volume as the database is refused" (Q-077).
+//!   `pharmica_pos::Volumes` (`Send + Sync`): `volume_of(&self, path: &Path) -> Result<String, String>`,
+//!   an identifier of the volume (drive) holding `path`; `pharmica_pos::SystemVolumes` is the real
+//!   one. Here: `FakeVolumes`.
+//! - `Pos::open_with(db_path, Box<dyn KeyStore>, Box<dyn Printer>, Box<dyn Transport>,
+//!   Box<dyn Clock>, Box<dyn Volumes>)`; `Pos::open` is `open_with` with `SystemClock` and
+//!   `SystemVolumes`. Every "now" of the shell (documents, shifts, lease, clock check, lock, PIN
+//!   back-off, journal status) comes from the clock it was opened with.
+//! - `Pos::tick(&mut self) -> Result<(), Error>`: the app calls it at least once a minute. It saves
+//!   the "device time used" checkpoint (Q-078) and lets the inactivity lock take effect.
+//! - New `Error` variants: `LeaseLapsed` (a new sale or pay-out after the lease lapsed),
+//!   `Locked` (a sale while the POS is locked), `ClockConfirmationNeeded { device_time: String }`
+//!   (`open_shift` while the clock looks wrong).
+//! - Journal (SYN-2, Q-077): `Pos::set_journal_folder(&mut self, folder: &Path) -> Result<(), Error>`
+//!   (refused, and nothing changed, when `Volumes` puts the folder on the database's volume);
+//!   `Pos::journal_status(&self) -> Result<JournalStatus, Error>` with
+//!   `JournalStatus { status: String /* ok, missing or failing */, since: String /* RFC 3339, device clock */ }`.
+//!   No folder set is `missing`. Each sale is appended, after the SQLite commit and before
+//!   printing, to `<folder>/journal-<business date>.pjl`, one line per entry: base64url (base64 is
+//!   accepted by these tests) of a libsodium sealed box, to the tenant `recovery_public_key`, of
+//!   the JSON `{doc_id, receipt_number, sha256, bytes, signature}` (sha256 hex of the exact
+//!   document bytes, bytes and signature base64url, as in the sync API). A journal failure never
+//!   blocks or fails a sale. Every POST /sync/documents carries `journal_status` and
+//!   `journal_status_since`.
+//! - Key backup (SYN-2, Q-048): `sync()` uploads the database key sealed to
+//!   `recovery_public_key` with POST /devices/key-backup (device token, body `{"sealed_key": …}`)
+//!   until it gets 200, once per install epoch, surviving restarts. `register()` itself makes
+//!   only the registration request (slice 4 checks that).
+//! - Lease (SYN-4, Q-078): `Pos::lease(&self) -> Result<Option<Lease>, Error>`, with
+//!   `Lease { tenant_id: i64, device_id: i64, install_epoch: i64, issued_at: String, expires_at: String }`
+//!   as read from the verified bytes; `Pos::lease_lapsed(&self) -> Result<bool, Error>`. The
+//!   lease is checked at `close_shift` against the last server time plus monotonic time (after an
+//!   open, from the later of the saved checkpoint and the last server time); once lapsed,
+//!   `complete_sale` and `record_payout` return `Error::LeaseLapsed` (saving and printing nothing)
+//!   until a sync brings a lease that has not expired. Closing and syncing always work.
+//! - Cashiers and the lock (SYN-7, Q-079): `Pos::cashiers(&self) -> Result<Vec<Cashier>, Error>`
+//!   with `Cashier { user_id: i64, name: String }` (order not specified; tests sort), from
+//!   `/sync/state` `cashiers` (a full pull replaces them). `Pos::touch(&mut self) -> Result<(), Error>`
+//!   records input; after 5 minutes on the monotonic clock without input the POS is locked
+//!   (`Pos::is_locked(&mut self) -> Result<bool, Error>`), and input does not unlock it; while
+//!   locked `complete_sale` returns `Error::Locked`. `Pos::unlock(&mut self, user_id: i64, pin: &str)
+//!   -> Result<(), Error>` checks the PIN offline against that cashier's Argon2id hash. After 5
+//!   wrong PINs every attempt is refused for 1 minute, and each further wrong PIN doubles the wait;
+//!   a refused attempt is not counted, and an unlock resets the count. Whether the POS starts
+//!   locked when opened is not specified (tests call `Rig::wake`).
+//! - Clock check (SYN-8, Q-081): `Pos::check_clock(&self) -> Result<ClockCheck, Error>` with
+//!   `ClockCheck { looks_wrong: bool, device_time: String, device_date: String }` (local, by the
+//!   UTC offset). `open_shift(float)` returns `Error::ClockConfirmationNeeded` and opens nothing
+//!   when the clock looks wrong; `Pos::open_shift_confirmed(&mut self, opening_float_paisa: i64,
+//!   confirmed_date: &str) -> Result<Shift, Error>` opens it with the confirmed date as the
+//!   business date (and on the receipts). Selling never needs a confirmation: a sale with no
+//!   open shift still opens one. `close_shift` saves `shift_close` schema_version 2 with
+//!   `closed_at` and `clock_confirmation`.
+//! - Safe updates (SYN-9, Q-082): opening a database of an older schema version first copies the
+//!   file (somewhere under the database's directory) and keeps that copy;
+//!   `pharmica_pos::db::LocalDb::rollback(db_path: &Path) -> Result<(), Error>` puts the copy back
+//!   (shell closed). `Pos::ready_for_update(&self) -> Result<(), Error>` refuses while a shift is open.
+//!
+//! The fake server now sends `recovery_public_key` and `lease_public_key` on registration, a
+//! `lease` on every documents and state response (signed with `lease_signing_key()`, issued at
+//! the server's time), `recovery_public_key` on state, `cashiers` in state changes, and answers
+//! POST /devices/key-backup.
 
 #![allow(dead_code)]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
 use base64::Engine;
+use ed25519_dalek::{Signer, SigningKey};
 use pharmica_pos::keystore::KeyStore;
 use pharmica_pos::printer::Printer;
 use pharmica_pos::transport::{HttpRequest, HttpResponse, Transport};
-use pharmica_pos::{CustomerInput, Pos, SaleInput, SaleLineInput, TenderInput};
+use pharmica_pos::{Clock, CustomerInput, Pos, SaleInput, SaleLineInput, TenderInput, Volumes};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -91,6 +164,63 @@ pub const PRODUCT_ID: i64 = 11;
 pub const PACK_ID: i64 = 21;
 pub const DEVICE_ID: i64 = 7;
 pub const CASHIER_USER_ID: i64 = 5;
+pub const TENANT_ID: i64 = 1;
+
+/// 2026-12-10T04:00:00Z, 09:00 in Karachi: the start time of the slice-7 clock rigs.
+pub const T0_UNIX: u64 = 1_796_875_200;
+/// Asia/Karachi, UTC+5, for the clock rigs.
+pub const KARACHI_MINUTES: i32 = 300;
+
+/// The PIN of CASHIER_USER_ID and its Argon2id hash as PHP's password_hash makes it (low cost).
+pub const PIN: &str = "2468";
+pub const PIN_HASH: &str =
+    "$argon2id$v=19$m=1024,t=1,p=1$AFldqmTqd8UbY2rUhFug5g$/qa4wvPrMPpdAHeLwIxqavIbFi1/lRGELChmmsfGrms";
+/// A second cashier, with a PIN that starts with 0.
+pub const OTHER_CASHIER_ID: i64 = 6;
+pub const OTHER_PIN: &str = "0421";
+pub const OTHER_PIN_HASH: &str =
+    "$argon2id$v=19$m=1024,t=1,p=1$swAV9iC34mSJ37rgKRavLA$WHXrERpWrpEjyD+3Hnh61mc8PeJRQUU4skh+bRxGwWk";
+/// Another hash, of "1357".
+pub const PIN_1357_HASH: &str =
+    "$argon2id$v=19$m=1024,t=1,p=1$U2uySJ6waerpe8jbJCDTLQ$8KI4Mkz8gj4dCBcpF6hHeKgJevsMF3kfIg6xL4nKc14";
+
+pub fn t0() -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(T0_UNIX)
+}
+
+pub const MINUTE: Duration = Duration::from_secs(60);
+pub const HOUR: Duration = Duration::from_secs(3600);
+pub const DAY: Duration = Duration::from_secs(86_400);
+
+/// The tenant recovery key pair the fake server hands out (X25519; SYN-2, Q-047).
+pub fn recovery_secret() -> crypto_box::SecretKey {
+    crypto_box::SecretKey::from([0x5a; 32])
+}
+
+pub fn recovery_public_key() -> [u8; 32] {
+    recovery_secret().public_key().to_bytes()
+}
+
+/// Opens a sealed box to the recovery public key; None if it does not open.
+pub fn unseal(sealed: &[u8]) -> Option<Vec<u8>> {
+    recovery_secret().unseal(sealed).ok()
+}
+
+/// The server's lease signing key (Ed25519; SYN-4, Q-078).
+pub fn lease_signing_key() -> SigningKey {
+    SigningKey::from_bytes(&[0x4c; 32])
+}
+
+/// base64 in any of its usual forms (url-safe or standard, padded or not).
+pub fn decode_b64_any(text: &str) -> Vec<u8> {
+    let text = text.trim();
+    URL_SAFE_NO_PAD
+        .decode(text)
+        .or_else(|_| URL_SAFE.decode(text))
+        .or_else(|_| STANDARD_NO_PAD.decode(text))
+        .or_else(|_| STANDARD.decode(text))
+        .unwrap_or_else(|e| panic!("not base64 ({e}): {text}"))
+}
 
 pub fn b64url(bytes: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(bytes)
@@ -265,6 +395,44 @@ pub struct FakeState {
     pub posted_through: Value,
     pub cursor_counter: u64,
     pub requests: Vec<HttpRequest>,
+    /// The server's time; the real time when None.
+    pub clock: Option<FakeClock>,
+    /// The lease sent with every documents and state response.
+    pub lease: LeaseReply,
+    /// Status POST /devices/key-backup answers with.
+    pub key_backup_status: u16,
+}
+
+/// What the fake server puts in `lease` (sync-api.yaml Lease).
+#[derive(Clone, Debug, PartialEq)]
+pub enum LeaseReply {
+    /// Issued now, expiring after this many seconds (negative: already expired), signed with
+    /// `lease_signing_key()`.
+    Valid { ttl_secs: i64 },
+    /// Expiring after `ttl_secs`, but signed by another key.
+    BadSignature { ttl_secs: i64 },
+    /// Signed, then one byte of the lease changed.
+    Tampered { ttl_secs: i64 },
+}
+
+/// The exact lease bytes the fake server signs.
+pub fn lease_bytes(
+    device_id: i64,
+    install_epoch: i64,
+    issued: SystemTime,
+    ttl_secs: i64,
+) -> Vec<u8> {
+    let expires = if ttl_secs >= 0 {
+        issued + Duration::from_secs(ttl_secs as u64)
+    } else {
+        issued - Duration::from_secs(ttl_secs.unsigned_abs())
+    };
+    format!(
+        "{{\"tenant_id\":{TENANT_ID},\"device_id\":{device_id},\"install_epoch\":{install_epoch},\"issued_at\":\"{}\",\"expires_at\":\"{}\"}}",
+        rfc3339(issued),
+        rfc3339(expires)
+    )
+    .into_bytes()
 }
 
 /// Answers like sync-api.yaml; clones share state, so a test keeps a handle after
@@ -282,7 +450,9 @@ impl FakeServer {
                 "branch_code": "B2",
                 "device_code": "W3",
                 "install_epoch": 2,
-                "device_token": "1.Zm9yLXRlc3RzLW9ubHktbm90LWEtcmVhbC10b2tlbi0xMjM0NTY3OA"
+                "device_token": "1.Zm9yLXRlc3RzLW9ubHktbm90LWEtcmVhbC10b2tlbi0xMjM0NTY3OA",
+                "recovery_public_key": b64url(&recovery_public_key()),
+                "lease_public_key": b64url(&lease_signing_key().verifying_key().to_bytes())
             }),
             documents_reply: DocumentsReply::Ack,
             inbox: BTreeMap::new(),
@@ -290,6 +460,11 @@ impl FakeServer {
             posted_through: json!([]),
             cursor_counter: 0,
             requests: Vec::new(),
+            clock: None,
+            lease: LeaseReply::Valid {
+                ttl_secs: 14 * 86_400,
+            },
+            key_backup_status: 200,
         })))
     }
 
@@ -305,8 +480,45 @@ impl FakeServer {
         self.with(|s| s.requests.len())
     }
 
+    /// The server's time.
+    pub fn now(state: &FakeState) -> SystemTime {
+        state
+            .clock
+            .as_ref()
+            .map_or_else(SystemTime::now, FakeClock::now)
+    }
+
     fn meta(state: &FakeState) -> Value {
-        json!({ "server_epoch": state.server_epoch, "server_time": rfc3339(SystemTime::now()) })
+        json!({ "server_epoch": state.server_epoch, "server_time": rfc3339(Self::now(state)) })
+    }
+
+    /// A lease for the registered device and epoch, as `state.lease` says.
+    pub fn lease_json(state: &FakeState) -> Value {
+        let device_id = state.register_reply["device_id"].as_i64().unwrap();
+        let epoch = state.register_reply["install_epoch"].as_i64().unwrap();
+        let (ttl, signer, tamper) = match state.lease {
+            LeaseReply::Valid { ttl_secs } => (ttl_secs, lease_signing_key(), false),
+            LeaseReply::BadSignature { ttl_secs } => {
+                (ttl_secs, SigningKey::from_bytes(&[0x13; 32]), false)
+            }
+            LeaseReply::Tampered { ttl_secs } => (ttl_secs, lease_signing_key(), true),
+        };
+        let mut bytes = lease_bytes(device_id, epoch, Self::now(state), ttl);
+        let signature = signer.sign(&bytes).to_bytes();
+        if tamper {
+            // "install_epoch":2 becomes "install_epoch":3 and so on: same length, other bytes.
+            let at = bytes
+                .windows(15)
+                .position(|w| w == b"install_epoch\":")
+                .unwrap()
+                + 15;
+            bytes[at] = if bytes[at] == b'9' {
+                b'8'
+            } else {
+                bytes[at] + 1
+            };
+        }
+        json!({ "bytes": b64url(&bytes), "signature": b64url(&signature) })
     }
 
     fn reply(status: u16, mut body: Value, state: &FakeState) -> HttpResponse {
@@ -352,7 +564,12 @@ impl Transport for FakeServer {
                         .iter()
                         .map(|d| json!({ "doc_id": d["doc_id"], "status": status }))
                         .collect();
-                    return Ok(Self::reply(200, json!({ "results": results }), &state));
+                    let lease = Self::lease_json(&state);
+                    return Ok(Self::reply(
+                        200,
+                        json!({ "results": results, "lease": lease }),
+                        &state,
+                    ));
                 }
                 DocumentsReply::Ack => {
                     let batch: Value =
@@ -371,7 +588,7 @@ impl Transport for FakeServer {
                             "doc_id": doc_id,
                             "sha256": hex(&Sha256::digest(&bytes)),
                             "inbox_id": state.inbox.len() + 1,
-                            "received_at": rfc3339(SystemTime::now()),
+                            "received_at": rfc3339(Self::now(&state)),
                             "server_epoch": state.server_epoch,
                         });
                         state.inbox.insert(doc_id.clone(), (bytes, ack.clone()));
@@ -379,9 +596,24 @@ impl Transport for FakeServer {
                             json!({ "doc_id": doc_id, "status": "acknowledged", "ack": ack }),
                         );
                     }
-                    return Ok(Self::reply(200, json!({ "results": results }), &state));
+                    let lease = Self::lease_json(&state);
+                    return Ok(Self::reply(
+                        200,
+                        json!({ "results": results, "lease": lease }),
+                        &state,
+                    ));
                 }
             }
+        }
+
+        if request.path.ends_with("/devices/key-backup") {
+            let status = state.key_backup_status;
+            let body = if status == 200 {
+                json!({})
+            } else {
+                json!({ "error": "server_error" })
+            };
+            return Ok(Self::reply(status, body, &state));
         }
 
         if request.path.ends_with("/sync/state") {
@@ -392,6 +624,8 @@ impl Transport for FakeServer {
                 "full": full,
                 "changes": state.changes.clone(),
                 "posted_through": state.posted_through.clone(),
+                "recovery_public_key": b64url(&recovery_public_key()),
+                "lease": Self::lease_json(&state),
             });
             return Ok(Self::reply(200, body, &state));
         }
@@ -409,8 +643,19 @@ pub fn catalog_changes(saleable: i64) -> Value {
         "batches": [],
         "stock_snapshot": [{ "product_id": PRODUCT_ID, "stock_state": "saleable", "quantity_base_units": saleable }],
         "credit_limits": [],
+        "cashiers": [cashier_item(CASHIER_USER_ID, "cashier@acme.example", PIN_HASH)],
         "deletions": []
     })
+}
+
+/// One sync-api.yaml CashierItem (Q-079).
+pub fn cashier_item(user_id: i64, name: &str, pin_hash: &str) -> Value {
+    json!({ "user_id": user_id, "name": name, "pin_hash": pin_hash })
+}
+
+/// Sets the cashiers the fake server returns from /sync/state.
+pub fn serve_cashiers(server: &FakeServer, items: Vec<Value>) {
+    server.with(|s| s.changes["cashiers"] = json!(items));
 }
 
 /// One sent document: (doc_id, exact bytes, signature).
@@ -490,6 +735,10 @@ pub struct Rig {
     pub server: FakeServer,
     pub db_key: Vec<u8>,
     pub pos: Option<Pos>,
+    /// Set for the slice-7 clock rigs (`fresh_at`, `ready_at`): the shell runs on it and on
+    /// `volumes`, with the Karachi UTC offset.
+    pub clock: Option<FakeClock>,
+    pub volumes: FakeVolumes,
 }
 
 impl Rig {
@@ -522,7 +771,91 @@ impl Rig {
             server,
             db_key,
             pos: Some(pos),
+            clock: None,
+            volumes: FakeVolumes::default(),
         }
+    }
+
+    /// Opened on `clock` and fake volumes (everything on volume "C:"), not registered; the
+    /// fake server's time is the clock's true time.
+    pub fn fresh_at(clock: FakeClock) -> Self {
+        let dir = TempDir::new();
+        let db_path = dir.0.join("pos.db");
+        let keys = MemoryKeyStore::new();
+        let printer = RecordingPrinter::new();
+        let server = FakeServer::new();
+        server.with(|s| s.clock = Some(clock.clone()));
+        let volumes = FakeVolumes::default();
+        let mut pos = Pos::open_with(
+            &db_path,
+            Box::new(keys.clone()),
+            Box::new(printer.clone()),
+            Box::new(server.clone()),
+            Box::new(clock.clone()),
+            Box::new(volumes.clone()),
+        )
+        .expect("open the shell");
+        pos.set_utc_offset_minutes(KARACHI_MINUTES);
+        let db_key = keys
+            .get(pharmica_pos::db::DATABASE_KEY)
+            .unwrap()
+            .expect("the database key is in the key store");
+        Rig {
+            dir,
+            db_path,
+            keys,
+            printer,
+            server,
+            db_key,
+            pos: Some(pos),
+            clock: Some(clock),
+            volumes,
+        }
+    }
+
+    /// `fresh_at`, registered (B2, W3, epoch 2) and synced once, so it holds a lease and the
+    /// last server time.
+    pub fn ready_at(clock: FakeClock) -> Self {
+        let mut rig = Self::fresh_at(clock);
+        rig.pos().register("ABCD2345").expect("register");
+        rig.pos().sync().expect("first sync");
+        rig
+    }
+
+    /// `ready_at` a fake clock at T0 (2026-12-10 09:00 in Karachi).
+    pub fn at_t0() -> Self {
+        Self::ready_at(FakeClock::at(t0()))
+    }
+
+    pub fn clock(&self) -> FakeClock {
+        self.clock.clone().expect("a clock rig")
+    }
+
+    /// Moves true time, the PC clock and the monotonic clock forward together.
+    pub fn advance(&self, by: Duration) {
+        self.clock().advance(by);
+    }
+
+    /// A power cut or reboot: the monotonic clock starts again and the shell is reopened.
+    pub fn restart(&mut self) {
+        self.clock().reboot();
+        self.reopen();
+    }
+
+    /// Unlocks the POS with CASHIER_USER_ID's PIN if it is locked, and records input.
+    pub fn wake(&mut self) {
+        if self.pos().is_locked().expect("lock state") {
+            self.pos().unlock(CASHIER_USER_ID, PIN).expect("unlock");
+        }
+        self.pos().touch().expect("touch");
+    }
+
+    /// A folder on another volume ("E:"), like a USB stick, created empty.
+    pub fn plug_stick(&self) -> PathBuf {
+        let stick = self.dir.0.join("stick");
+        std::fs::create_dir_all(&stick).unwrap();
+        self.volumes.mount(&stick, "E:");
+        stick
     }
 
     /// Opened, registered (B2, W3, epoch 2 unless the reply is changed first) and synced once.
@@ -540,15 +873,27 @@ impl Rig {
     /// Closes and reopens the shell on the same database and key store.
     pub fn reopen(&mut self) {
         self.pos = None;
-        self.pos = Some(
-            Pos::open(
+        let pos = match &self.clock {
+            None => Pos::open(
                 &self.db_path,
                 Box::new(self.keys.clone()),
                 Box::new(self.printer.clone()),
                 Box::new(self.server.clone()),
+            ),
+            Some(clock) => Pos::open_with(
+                &self.db_path,
+                Box::new(self.keys.clone()),
+                Box::new(self.printer.clone()),
+                Box::new(self.server.clone()),
+                Box::new(clock.clone()),
+                Box::new(self.volumes.clone()),
             )
-            .expect("reopen the shell"),
-        );
+            .map(|mut pos| {
+                pos.set_utc_offset_minutes(KARACHI_MINUTES);
+                pos
+            }),
+        };
+        self.pos = Some(pos.expect("reopen the shell"));
     }
 
     pub fn sale_of(quantity: i64) -> SaleInput {
@@ -671,4 +1016,135 @@ pub fn sent_doc_types(requests: &[HttpRequest]) -> BTreeMap<String, String> {
         }
     }
     types
+}
+
+// ---------------------------------------------------------------- slice 7: clocks, volumes, journal
+
+pub struct ClockState {
+    /// True time (the server's).
+    pub now: SystemTime,
+    /// The PC clock is true time plus this many seconds.
+    pub skew_secs: i64,
+    /// Monotonic time since the last (re)boot.
+    pub mono: Duration,
+}
+
+/// A clock the test moves; clones share it.
+#[derive(Clone)]
+pub struct FakeClock(pub Arc<Mutex<ClockState>>);
+
+impl FakeClock {
+    pub fn at(now: SystemTime) -> Self {
+        FakeClock(Arc::new(Mutex::new(ClockState {
+            now,
+            skew_secs: 0,
+            mono: Duration::from_secs(1000),
+        })))
+    }
+
+    pub fn now(&self) -> SystemTime {
+        self.0.lock().unwrap().now
+    }
+
+    pub fn advance(&self, by: Duration) {
+        let mut c = self.0.lock().unwrap();
+        c.now += by;
+        c.mono += by;
+    }
+
+    /// Sets the PC clock to true time plus `secs` (negative: behind).
+    pub fn set_skew(&self, secs: i64) {
+        self.0.lock().unwrap().skew_secs = secs;
+    }
+
+    pub fn reboot(&self) {
+        self.0.lock().unwrap().mono = Duration::ZERO;
+    }
+}
+
+impl Clock for FakeClock {
+    fn wall(&self) -> SystemTime {
+        let c = self.0.lock().unwrap();
+        if c.skew_secs >= 0 {
+            c.now + Duration::from_secs(c.skew_secs as u64)
+        } else {
+            c.now - Duration::from_secs(c.skew_secs.unsigned_abs())
+        }
+    }
+
+    fn monotonic(&self) -> Duration {
+        self.0.lock().unwrap().mono
+    }
+}
+
+/// Volumes by folder: a path is on the volume of the longest mounted folder containing it, and
+/// on "C:" otherwise (where the database is). Clones share the mounts.
+#[derive(Clone, Default)]
+pub struct FakeVolumes(pub Arc<Mutex<Vec<(PathBuf, String)>>>);
+
+impl FakeVolumes {
+    pub fn mount(&self, folder: &Path, volume: &str) {
+        let mut mounts = self.0.lock().unwrap();
+        mounts.push((folder.to_path_buf(), volume.to_string()));
+        if let Ok(canonical) = folder.canonicalize() {
+            mounts.push((canonical, volume.to_string()));
+        }
+    }
+}
+
+impl Volumes for FakeVolumes {
+    fn volume_of(&self, path: &Path) -> Result<String, String> {
+        let mut candidates = vec![path.to_path_buf()];
+        if let Ok(canonical) = path.canonicalize() {
+            candidates.push(canonical);
+        }
+        let mounts = self.0.lock().unwrap();
+        let best = mounts
+            .iter()
+            .filter(|(folder, _)| candidates.iter().any(|c| c.starts_with(folder)))
+            .max_by_key(|(folder, _)| folder.components().count());
+        Ok(best.map_or_else(|| "C:".to_string(), |(_, v)| v.clone()))
+    }
+}
+
+/// The journal file of a business date in a journal folder (Q-077).
+pub fn journal_file(folder: &Path, business_date: &str) -> PathBuf {
+    folder.join(format!("journal-{business_date}.pjl"))
+}
+
+/// The non-empty lines of a journal file; none if it does not exist.
+pub fn journal_lines(folder: &Path, business_date: &str) -> Vec<String> {
+    match std::fs::read_to_string(journal_file(folder, business_date)) {
+        Ok(text) => text
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// A journal line opened with the recovery secret, as JSON.
+pub fn open_journal_line(line: &str) -> Value {
+    let plain =
+        unseal(&decode_b64_any(line)).expect("the journal entry opens with the recovery secret");
+    serde_json::from_slice(&plain).expect("the journal entry is JSON")
+}
+
+/// The JSON body of every POST /sync/documents request.
+pub fn document_batch_bodies(requests: &[HttpRequest]) -> Vec<Value> {
+    requests
+        .iter()
+        .filter(|r| r.path.ends_with("/sync/documents"))
+        .map(|r| serde_json::from_slice(r.body.as_deref().expect("documents body")).unwrap())
+        .collect()
+}
+
+/// Every POST /devices/key-backup request.
+pub fn key_backup_requests(requests: &[HttpRequest]) -> Vec<HttpRequest> {
+    requests
+        .iter()
+        .filter(|r| r.path.ends_with("/devices/key-backup"))
+        .cloned()
+        .collect()
 }
