@@ -16,12 +16,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 6b | Customer selection | merged 2026-12-11 (asadalihaider/pharmica#5); manual acceptance pending on Windows | 6586884 |
 | 7 | Offline hardening | merged 2026-12-12 (asadalihaider/pharmica#6); manual acceptance pending on Windows | a18d917 |
 | 5a | Costing and purchases | merged (7c6c3bf) | |
-| 5b | Opening stock and counts | PR open, branch `slice-5b-opening-stock-counts` | |
-| 8 | Store setup (online MVP) | not started | |
+| 5b | Opening stock and counts | merged (85e369c) | |
+| 8 | Store setup | in progress on branch `slice-8-store-setup` | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 5b (PR open; 8 starts after the merge). Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
+Current slice: 8 (in progress). Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
 
 ## Arbiter answers pending owner review
 
@@ -601,4 +601,44 @@ Filament:
 - Result: server 224/224; pint, rules:check (27 required rules), migration checksums clean; POS unchanged and passing.
 - Owner answers this slice: Q-104 to Q-107. Arbiter answer pending owner review: Q-108.
 - Note: only one suite run may use `pharmica_test` at a time.
+
+### Slice 8: Store setup for the online MVP (TEN, SYN-7, STK-7 activation; Q-099)
+
+Branch: `slice-8-store-setup`, base commit 85e369c (main after PR #10). Owner answers Q-109 to Q-114 (option 1 each).
+
+#### Plan
+
+- Migration: `users.disabled_at`; grants: `INSERT` and column `UPDATE (role, password_hash, pin_hash, disabled_at)` on `users`, column `UPDATE (tax_profile)` on `tenants`.
+- Operator commands (owner role): `tenants:create {slug} {branch-code} {owner-email}` (tenant, legal entity, branch, first owner; password asked); `tenants:paid-through {slug} {date}`; `catalog:import {file}` (products and packs by GTIN into the global catalog, unlinked; idempotent; bad rows reported, not imported).
+- Plain services in `Modules/Tenancy`, `Modules/Users`, `Modules/Devices`, `Modules/Stock`; Filament only maps input.
+- Filament: store screen (owner: tax profile); users (owner: create, role, disable; owner and manager: PINs for cashiers and QPs); devices and enrolment codes (code shown once; managers only for their own branch; device list with last sync and journal status); products (search the catalog, activate with a trade price for a chosen pack; store CSV of GTIN and trade price).
+- Login refuses a disabled user; `/sync/state` `cashiers` leaves disabled users out.
+- Runbook: `docs/runbook-mac-herd.md` (Herd site, PostgreSQL, Redis, `.env`, product domain on `.test`, migrations, `tenants:create`, `catalog:import`, first login, enrolling the POS).
+
+#### Approved test list
+
+Server (PHPUnit):
+- `test_TEN_3_tenants_create_command_sets_up_store`
+- `test_TEN_3_tenants_create_refuses_bad_or_taken_slug`
+- `test_TEN_4_new_store_owner_logs_in_on_own_subdomain_only`
+- `test_SYN_4_paid_through_command_sets_lease_end`
+- `test_STK_7_catalog_import_adds_unlinked_products_and_packs_by_gtin`
+- `test_STK_7_catalog_import_is_idempotent_and_reports_bad_rows`
+- `test_STK_7_activation_requires_trade_price_for_chosen_pack`
+- `test_STK_7_activation_csv_activates_by_gtin_and_reports_unknown`
+- `test_SYN_7_disabled_user_cannot_log_in_and_leaves_cashier_list`
+- `test_TEN_1_user_and_tenant_updates_isolated_per_tenant`
+
+Filament:
+- `test_STK_3_owner_changes_tax_profile_on_store_screen`
+- `test_TEN_2_only_owner_opens_store_screen`
+- `test_TEN_2_owner_creates_user_and_changes_role`
+- `test_TEN_2_manager_cannot_create_users_or_change_roles`
+- `test_SYN_7_owner_and_manager_set_pins_for_cashiers_and_qps`
+- `test_SYN_7_manager_cannot_set_owner_or_manager_pin`
+- `test_SYN_7_owner_creates_enrolment_code_shown_once`
+- `test_SYN_7_manager_enrols_only_into_own_branch`
+- `test_SYN_7_device_list_shows_last_sync_and_journal_status`
+- `test_STK_7_product_screen_activates_with_trade_price`
+- `test_STK_7_cashier_cannot_open_setup_screens`
 

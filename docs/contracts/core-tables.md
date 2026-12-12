@@ -272,7 +272,9 @@ Slice 2 defines `users`. Slice 7 adds:
 | `pin_hash` | text | yes | SYN-7 (Argon2id PHC string from PHP `password_hash(PASSWORD_ARGON2ID)`; PINs are 4 to 6 digits; set by `users:set-pin {tenant} {email}`, Q-079) |
 | `change_xid` | xid8 | no | SYN-5, SYN-7 (change tracking, below) |
 
-`/sync/state` `cashiers` lists the users of the device's branch with a non-null `pin_hash`, with their `role`; `name` is `email` until users have a display name (Q-079, Q-088).
+Slice 8 adds `disabled_at` (timestamptz, null; Q-111): a disabled user cannot log in and has `pin_hash` cleared. The owner creates users and changes roles; owners and managers set or clear PINs for cashiers and QPs (Q-111). The application role gets `INSERT` and column `UPDATE (role, password_hash, pin_hash, disabled_at)` on `users`, and column `UPDATE (tax_profile)` on `tenants` for the owner's store screen (Q-110). Tenants are created and `paid_through_date` is set only by operator commands run as the owner role (`tenants:create`, `tenants:paid-through`; Q-109, Q-110); global catalog rows only by `catalog:import` (Q-113).
+
+`/sync/state` `cashiers` lists the users of the device's branch with a non-null `pin_hash` and null `disabled_at`, with their `role`; `name` is `email` until users have a display name (Q-079, Q-088).
 
 ### Change tracking for `/sync/state` (SYN-5, Q-054)
 
