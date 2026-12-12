@@ -8,6 +8,7 @@ use App\Modules\Users\Exceptions\UserRefused;
 use App\Modules\Users\UserAdmin;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\CostingFixtures;
@@ -98,6 +99,90 @@ class UserAdminTest extends TestCase
         $this->fixture()->update('update users set pin_hash = ? where id = ?', [self::cheapPinHash('1357'), $sana]);
         $this->assertSame([$ali], $this->cashierIds($this->state($device)->assertOk()));
         $this->assertNotContains($sana, $this->cashierIds($this->state($device, $full->json('cursor'))->assertOk()));
+    }
+
+    /** @return list<int> user IDs of the response's `cashier` deletions; each item has exactly entity and id */
+    private function cashierDeletionIds(TestResponse $response): array
+    {
+        $ids = [];
+        foreach ($response->json('changes.deletions') as $item) {
+            $keys = array_keys($item);
+            sort($keys);
+            $this->assertSame(['entity', 'id'], $keys, 'sync-api.yaml DeletionItem');
+            if ($item['entity'] === 'cashier') {
+                $ids[] = (int) $item['id'];
+            }
+        }
+        sort($ids);
+
+        return $ids;
+    }
+
+    public function test_SYN_7_disabled_user_or_cleared_pin_sent_as_cashier_deletion(): void
+    {
+        $device = $this->makeDevice($this->acme, 'W1');
+        $manager = $this->makeUser($this->acme, 'manager', 'manager@acme.example');
+        $sana = $this->makeUser($this->acme, 'cashier', 'sana@acme.example');
+        $ali = $this->makeUser($this->acme, 'cashier', 'ali@acme.example');
+        $imran = $this->makeUser($this->acme, 'qp', 'imran@acme.example');
+        $b2 = $this->makeBranch($this->acme, 'B2');
+        $b2Device = $this->makeDevice($b2, 'W1');
+        $zara = $this->makeUser($b2, 'cashier', 'zara@acme.example');
+        foreach ([$sana, $ali, $imran, $zara] as $userId) {
+            $this->fixture()->update('update users set pin_hash = ? where id = ?', [self::cheapPinHash('2468'), $userId]);
+        }
+        $full = $this->state($device)->assertOk();
+        $b2Full = $this->state($b2Device)->assertOk();
+        $this->assertSame([$sana, $ali, $imran], $this->cashierIds($full));
+        $this->assertSame([], $full->json('changes.deletions'));
+
+        // The owner disables Sana; a manager clears Ali's PIN; the owner disables Zara of branch B2.
+        $this->asUser($this->acme, $this->owner, fn (User $by) => app(UserAdmin::class)->disable($sana, $by));
+        $this->asUser($this->acme, $manager, fn (User $by) => app(UserAdmin::class)->clearPin($ali, $by));
+        $this->asUser($this->acme, $this->owner, fn (User $by) => app(UserAdmin::class)->disable($zara, $by));
+
+        // The next incremental pull removes both from W1, and lists neither as a cashier (Q-116).
+        $incremental = $this->state($device, $full->json('cursor'))->assertOk();
+        $incremental->assertJsonPath('full', false);
+        $this->assertSame([$sana, $ali], $this->cashierDeletionIds($incremental), "Zara is another branch's; Imran did not change");
+        $this->assertSame([], array_values(array_intersect([$sana, $ali], $this->cashierIds($incremental))));
+
+        // B2's counter is told about Zara only.
+        $this->assertSame([$zara], $this->cashierDeletionIds($this->state($b2Device, $b2Full->json('cursor'))->assertOk()));
+
+        // A full pull sends no deletions: it replaces the list, which leaves them out.
+        $again = $this->state($device)->assertOk();
+        $again->assertJsonPath('full', true);
+        $this->assertSame([], $again->json('changes.deletions'));
+        $this->assertSame([$imran], $this->cashierIds($again));
+    }
+
+    public function test_TEN_2_disabled_user_session_ends(): void
+    {
+        $manager = $this->makeUser($this->acme, 'manager', 'manager@acme.example', 'manager-password');
+        $sessionKey = Auth::guard('web')->getName();
+
+        $this->assertLoggedIn($this->submitLogin('acme', 'manager@acme.example', 'manager-password'), $manager);
+        Auth::forgetGuards();
+        $this->get($this->tenantUrl('acme', '/admin'))->assertOk();
+        $this->assertTrue(session()->has($sessionKey), 'the session is logged in');
+
+        // The owner disables the manager while their session is open.
+        Auth::forgetGuards();
+        $this->asUser($this->acme, $this->owner, fn (User $by) => app(UserAdmin::class)->disable($manager, $by));
+
+        // The next request from that session is refused and the session ended (Q-119).
+        Auth::forgetGuards();
+        $response = $this->get($this->tenantUrl('acme', '/admin'));
+        $this->assertContains($response->getStatusCode(), [302, 403], 'the disabled user is refused');
+        if ($response->getStatusCode() === 302) {
+            $response->assertRedirect($this->tenantUrl('acme', '/admin/login'));
+        }
+        $this->assertFalse(Auth::check());
+        $this->assertFalse(session()->has($sessionKey), 'the session no longer holds the user');
+
+        Auth::forgetGuards();
+        $this->get($this->tenantUrl('acme', '/admin/users'))->assertRedirect($this->tenantUrl('acme', '/admin/login'));
     }
 
     public function test_TEN_1_user_and_tenant_updates_isolated_per_tenant(): void

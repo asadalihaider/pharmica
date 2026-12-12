@@ -36,9 +36,11 @@ use Illuminate\Testing\TestResponse;
  * - `catalog:import {file}` reads a UTF-8 CSV whose first line is exactly the header
  *   `gtin,brand_name,manufacturer,registration_number,pack_units,reference_mrp_paisa,catalog_trade_price_paisa`
  *   (a file with any other header, or no such file, is refused as a whole). Each further line adds
- *   one product (`concept_id` null, so unlinked and sold flagged UNLINKED_PRODUCT until the catalog
- *   slice links it, `is_suspense` false) and its one pack (`conversion_version` 1) to the global
- *   catalog. `registration_number` and `catalog_trade_price_paisa` may be empty (stored as null).
+ *   one pack (`conversion_version` 1) to the global catalog. Lines of the file with the same
+ *   `brand_name`, `manufacturer` and `registration_number` (an empty registration matches only an
+ *   empty one) are packs of one product (Q-118); each such product is added with `concept_id` null
+ *   (unlinked, sold flagged UNLINKED_PRODUCT until the catalog slice links it) and `is_suspense`
+ *   false. `registration_number` and `catalog_trade_price_paisa` may be empty (stored as null).
  *   A line whose GTIN already belongs to a pack is skipped and changes nothing, so importing a file
  *   again is idempotent. A bad line is not imported and is reported in the output as "line N" (N is
  *   the line number in the file; the header is line 1); the other lines are still imported. A line
@@ -60,6 +62,12 @@ use Illuminate\Testing\TestResponse;
  *     owner or manager, for a user whose role is cashier or qp; the PIN is 4 to 6 digits, stored as
  *     an Argon2id PHC string (Q-079);
  *   - `disable(int $userId, User $by): void`, owner only: sets `disabled_at` and clears `pin_hash`.
+ *     A disabled user cannot log in, and an open back-office session of theirs is refused and
+ *     ended at its next request (Q-119). An incremental /sync/state then sends a `cashier`
+ *     DeletionItem `{entity: cashier, id: user id}` for each user of the device's branch whose row
+ *     changed since the cursor and who is disabled or has no PIN; a full pull sends no deletions
+ *     (sync-api.yaml DeletionItem, Q-116). Owner and manager PINs come only from `users:set-pin`
+ *     (Q-115).
  *   An actor whose role may not do it, or a PIN for an owner or manager set or cleared by a manager,
  *   gets `Illuminate\Auth\Access\AuthorizationException`. Other refusals throw
  *   `App\Modules\Users\Exceptions\UserRefused` (a RuntimeException) with a public readonly string

@@ -628,6 +628,9 @@ Server (PHPUnit):
 - `test_STK_7_activation_csv_activates_by_gtin_and_reports_unknown`
 - `test_SYN_7_disabled_user_cannot_log_in_and_leaves_cashier_list`
 - `test_TEN_1_user_and_tenant_updates_isolated_per_tenant`
+- `test_SYN_7_disabled_user_or_cleared_pin_sent_as_cashier_deletion` (Q-116, fix 1)
+- `test_STK_7_catalog_import_groups_packs_of_one_product` (Q-118, fix 1)
+- `test_TEN_2_disabled_user_session_ends` (Q-119, fix 1)
 
 Filament:
 - `test_STK_3_owner_changes_tax_profile_on_store_screen`
@@ -641,4 +644,7 @@ Filament:
 - `test_SYN_7_device_list_shows_last_sync_and_journal_status`
 - `test_STK_7_product_screen_activates_with_trade_price`
 - `test_STK_7_cashier_cannot_open_setup_screens`
+
+POS (Rust, `pos/src-tauri/tests/lock.rs`):
+- `test_SYN_7_cashier_deletion_removes_local_cashier` (Q-116, fix 1)
 

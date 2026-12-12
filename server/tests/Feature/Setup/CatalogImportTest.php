@@ -143,4 +143,42 @@ class CatalogImportTest extends TestCase
         $this->assertNotSame(0, $exit, 'a missing file was accepted');
         $this->assertSame(3, $this->productCount());
     }
+
+    public function test_STK_7_catalog_import_groups_packs_of_one_product(): void
+    {
+        $g = fn (int $n) => self::gtin13(sprintf('8960004%05d', $n));
+        $file = $this->csvFile(implode("\n", [
+            self::HEADER,
+            "{$g(1)},Augmentin 625mg,GSK,R-100,10,3000,2500",   // product A
+            "{$g(2)},Augmentin 625mg,GSK,R-100,100,30000,25000", // A again: another pack of A
+            "{$g(3)},Augmentin 625mg,GSK,,10,3000,",            // empty registration: not A (product B)
+            "{$g(4)},Augmentin 625mg,GSK,,20,6000,",            // empty matches empty: B again
+            "{$g(5)},Augmentin 625mg,Abbott,R-100,10,3000,",    // another manufacturer (product C)
+            "{$g(6)},Augmentin 1g,GSK,R-100,10,4000,",          // another brand (product D)
+            "{$g(7)},Augmentin 625mg,GSK,R-101,10,3000,",       // another registration (product E)
+        ])."\n");
+
+        [$exit, $output] = $this->catalogImportCommand($file);
+
+        $this->assertSame(0, $exit, "catalog:import failed: {$output}");
+        $productOf = collect($this->catalog())->mapWithKeys(fn ($r) => [$r->gtin => $r->product_id]);
+        $this->assertCount(7, $productOf, 'one pack per line');
+        $this->assertSame($productOf[$g(1)], $productOf[$g(2)], 'same brand, manufacturer and registration: one product (Q-118)');
+        $this->assertSame($productOf[$g(3)], $productOf[$g(4)], 'an empty registration matches an empty one');
+        $distinct = [$productOf[$g(1)], $productOf[$g(3)], $productOf[$g(5)], $productOf[$g(6)], $productOf[$g(7)]];
+        $this->assertCount(5, array_unique($distinct), 'every other difference is another product');
+        $this->assertSame(5, $this->productCount());
+
+        // The product's packs keep their own units and prices.
+        $packs = collect($this->catalog())->keyBy('gtin');
+        $this->assertSame([10, 3000, 2500, 'R-100'], [$packs[$g(1)]->pack_units, $packs[$g(1)]->reference_mrp_paisa, $packs[$g(1)]->catalog_trade_price_paisa, $packs[$g(1)]->registration_number]);
+        $this->assertSame([100, 30000, 25000], [$packs[$g(2)]->pack_units, $packs[$g(2)]->reference_mrp_paisa, $packs[$g(2)]->catalog_trade_price_paisa]);
+        $this->assertNull($packs[$g(3)]->registration_number);
+
+        // Importing the file again changes nothing.
+        $before = $this->catalog();
+        [$exit] = $this->catalogImportCommand($file);
+        $this->assertSame(0, $exit);
+        $this->assertEquals($before, $this->catalog());
+    }
 }
