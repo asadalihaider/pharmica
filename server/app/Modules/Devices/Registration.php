@@ -4,6 +4,7 @@ namespace App\Modules\Devices;
 
 use App\Modules\Devices\Exceptions\EnrolmentCodeInvalid;
 use App\Modules\Sync\Base64Url;
+use App\Modules\Sync\LeaseIssuer;
 use App\Modules\Tenancy\TenantContext;
 use App\Modules\Tenancy\TenantTransaction;
 use Illuminate\Support\Facades\DB;
@@ -16,15 +17,20 @@ use Illuminate\Support\Facades\DB;
  * The code is found with find_enrolment before any tenant context exists; tenant, legal entity
  * and branch then come from the code row, never from the request (TEN-3). The claim, the device
  * or its next epoch, the epoch's public key and the new device token are written in one
- * transaction.
+ * transaction. The response also carries the tenant recovery public key (created on the tenant's
+ * first registration) and the lease public key (SYN-2, SYN-4; Q-047, Q-078).
  */
 final class Registration
 {
-    public function __construct(private readonly TenantTransaction $transaction) {}
+    public function __construct(
+        private readonly TenantTransaction $transaction,
+        private readonly RecoveryKeys $recoveryKeys,
+        private readonly LeaseIssuer $leases,
+    ) {}
 
     /**
      * @param  string  $publicKey  Ed25519 public key, 32 raw bytes
-     * @return array{device_id: int, branch_code: string, device_code: string, install_epoch: int, device_token: string}
+     * @return array{device_id: int, branch_code: string, device_code: string, install_epoch: int, device_token: string, recovery_public_key: string, lease_public_key: string}
      *
      * @throws EnrolmentCodeInvalid
      */
@@ -89,6 +95,8 @@ final class Registration
             'device_code' => (string) $device->code,
             'install_epoch' => (int) $device->current_install_epoch,
             'device_token' => $token,
+            'recovery_public_key' => Base64Url::encode($this->recoveryKeys->publicKeyFor($tenantId)),
+            'lease_public_key' => Base64Url::encode($this->leases->publicKey()),
         ];
     }
 

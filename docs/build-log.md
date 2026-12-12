@@ -13,17 +13,19 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 3 | Walking skeleton | merged 2026-12-11 (asadalihaider/pharmica#1) | b4addc8 |
 | 4 | Shell skeleton | merged 2026-12-11 (asadalihaider/pharmica#2); manual acceptance pending on Windows | 892d9d4 |
 | 6 | Khata, tenders and cash closing | merged 2026-12-11 (asadalihaider/pharmica#4); manual acceptance pending on Windows | cfe5189 |
-| 6b | Customer selection | PR open, branch `slice-6b-customer-selection`; manual acceptance pending on Windows | |
-| 7 | Offline hardening | not started; manual acceptance on Windows to follow | |
+| 6b | Customer selection | merged 2026-12-11 (asadalihaider/pharmica#5); manual acceptance pending on Windows | 6586884 |
+| 7 | Offline hardening | PR open, branch `slice-7-offline-hardening`; manual acceptance pending on Windows | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
 
 Order: 4, 6, 6b, 7, then 5.
 
-Current slice: 6b (PR open; slice 7 starts after the merge)
+Current slice: 7 (PR open; slice 5 is a hard stop until the accountant's worked examples, ENG-2)
 
 ## Arbiter answers pending owner review
 
-None (Q-070 owner confirmed 2026-12-11).
+- Q-084 (three slice 7 tests wrong; fixed in "Slice 7 tests (fix 1)").
+- Q-089 (LATE_SHIFT_CLOSE for a confirmed shift: as specified).
+- Q-090 (a sale after 5 idle minutes is refused even with no tick; one test fixed).
 
 ## Slices
 
@@ -374,3 +376,124 @@ Shell, Vitest (`pos/src`):
 - Implementation choices the reviewer found fine: a negative credit remaining is shown as is; a "Remove customer" button on the sale screen; an empty search returns everyone (the UI never sends one); a credit limit item without `name` fails the pull.
 - Result: server 146/146, Rust 46/46, Vitest 7/7; pint, rules:check (18 required rules), migration checksums, tsc, cargo fmt, clippy clean.
 - Manual acceptance pending (Windows 10 or 11): customer search and creation on the installed shell, an udhaar sale for a synced customer, and the customer linking after sync.
+
+### Slice 7: Offline hardening (SYN-2 journal and key backup, SYN-4, SYN-7, SYN-8, SYN-9)
+
+Branch: `slice-7-offline-hardening`, base commit 6586884 (main after PR #5). State: stopped before the plan and test list.
+
+Stopped 2026-12-11: arbiter ESCALATE on Q-077 (journal location, format and owner alert), Q-078 (licence lease), Q-079 (cashier PINs and the lock), Q-080 (posting a sequence fork), Q-081 (clock threshold, confirmation record, late-closing flag), Q-082 (what slice 7 builds of safe updates). Each has suggested options in `docs/questions.md`. Q-076 (SYN-1 in the registry) is also still open.
+
+Owner answers 2026-12-11: Q-077 to Q-082 accepted as suggested. Contracts amended (9c7157c): `sync-api.yaml` (`/devices/key-backup`, `recovery_public_key` and `lease_public_key` in RegisterResponse, `recovery_public_key` and `lease` in StateResponse, `lease` in DocumentBatchResult, `journal_status` in DocumentBatch, `cashiers` in state), `core-tables.md` (`tenants.paid_through_date`, `tenant_keys`, `device_key_backups`, `devices.journal_status*`, `users.pin_hash` and `change_xid`), `flags.md` (`SEQUENCE_FORK` details, `LATE_SHIFT_CLOSE`), new `shift_close.v2.schema.json`. Q-083 (lease for a tenant with no paid-through date) is open pending owner review; the contract uses "14-day cap only".
+
+#### Plan
+
+Rules: SYN-2 (journal and key backup), SYN-4, SYN-7, SYN-8, SYN-9 (local part). Registry: SYN-4, SYN-7, SYN-8 and SYN-9 become `required`. Approved new dependencies: Rust `crypto_box` (sealed box, Q-047) and `argon2` (Q-079); PHP's bundled sodium extension.
+
+Server:
+- One migration: `tenants.paid_through_date`, `tenant_keys`, `device_key_backups`, `devices.journal_status`, `journal_status_since`, `journal_status_reported_at`, `users.pin_hash`, `users.change_xid` with its trigger and index. RLS and grants as for the other tables; `tenant_keys` and `device_key_backups` insert-only for the app role.
+- `Modules/Devices`: tenant recovery key (created on first registration, secret sealed with `RECOVERY_KEK`); key backup service and `POST /devices/key-backup`; RegisterResponse gains `recovery_public_key` and `lease_public_key`.
+- `Modules/Sync`: `LeaseIssuer` (Ed25519 with `LEASE_SIGNING_KEY`, exact JSON bytes, `expires_at` rule incl. Q-083); lease in `/sync/documents` and `/sync/state` responses; `journal_status` stored per device; `cashiers` in state.
+- `users:set-pin {tenant} {email}` Artisan command (PIN read from the option `--pin` or stdin; 4 to 6 digits; Argon2id).
+- Posting: `SEQUENCE_FORK` per Q-080; `shift_close` schema_version 2 decoder (v1 still decodes); `LATE_SHIFT_CLOSE` per Q-081.
+
+Shell (Rust):
+- Local schema version 4: journal settings, recovery and lease public keys, lease bytes and signature, last server time, time-used checkpoint, cashiers, key-backup state, clock confirmation on shifts.
+- Journal: folder chosen by a manager, refused on the database's volume; one file per business date; each line base64url of a sealed box of `{doc_id, receipt_number, sha256, bytes, signature}`; written after the SQLite commit and before printing; failures never block and set `missing` or `failing`, sent with each batch.
+- Key backup: after registration, seal the database key to `recovery_public_key` and upload, retrying until 200.
+- Lease: verify and store from every sync; time from last server time plus a monotonic clock, checkpoint every minute, restart counts from the later of checkpoint and last server time (clocks injectable for tests); checked at shift close; after lapse new sales and pay-outs are refused until a sync renews it; closing, syncing and export still work.
+- PIN lock: cashiers from state; lock after 5 minutes idle keeping the sale; unlock with Argon2id check; after 5 wrong PINs wait 1 minute, doubling.
+- Clock check at shift open per Q-081; the confirmed date is the business date; shift closings are sent as `shift_close` schema_version 2 with `closed_at` and `clock_confirmation`.
+- Safe updates (local part, Q-082): before a local migration copy the SQLite file and keep the previous copy; rollback restores it; an update is refused while a shift is open; nothing unsynced is deleted. The updater and rings are a later slice.
+
+UI: lock screen with PIN entry; date confirmation at shift open; journal banner; lease-lapsed banner; journal folder setting for a manager.
+
+Manual acceptance pending (Windows 10 or 11): journal on a real USB stick (insert, remove, full), the database key in Windows secure storage, lock and unlock on the installed shell, clock set wrong at shift open, migration copy and rollback on an installed update.
+
+#### Approved test list
+
+Server (PHPUnit):
+- `test_SYN_2_register_returns_recovery_and_lease_public_keys`
+- `test_SYN_2_tenant_recovery_key_created_once_with_secret_sealed`
+- `test_SYN_2_key_backup_stored_per_install_epoch`
+- `test_SYN_2_key_backup_repeat_keeps_first_row`
+- `test_SYN_2_key_backup_rejects_malformed_body`
+- `test_SYN_2_key_backup_requires_device_token`
+- `test_SYN_2_key_backups_insert_only_for_app_role`
+- `test_SYN_2_journal_status_recorded_per_device`
+- `test_SYN_2_state_carries_recovery_public_key`
+- `test_SYN_4_documents_response_carries_signed_lease`
+- `test_SYN_4_state_response_carries_signed_lease`
+- `test_SYN_4_lease_expires_14_days_after_issue`
+- `test_SYN_4_lease_capped_by_paid_through_plus_grace`
+- `test_SYN_4_lease_without_paid_through_uses_14_day_cap`
+- `test_SYN_7_set_pin_stores_argon2id_hash`
+- `test_SYN_7_set_pin_rejects_bad_pin`
+- `test_SYN_7_state_lists_branch_cashiers_with_pin`
+- `test_SYN_7_cashier_resent_after_pin_change`
+- `test_SYN_7_sequence_fork_first_posts_later_flagged`
+- `test_SYN_7_sequence_fork_never_changes_first_document`
+- `test_SYN_8_shift_close_v2_posts_with_clock_confirmation`
+- `test_SYN_8_shift_close_v1_still_posts`
+- `test_SYN_8_late_shift_close_flagged_and_posts`
+- `test_SYN_8_same_day_shift_close_not_flagged`
+- `test_SYN_4_state_carries_lease_public_key` (Q-086)
+- `test_SYN_2_state_pull_creates_missing_recovery_key_once` (Q-087)
+- `test_SYN_7_cashiers_carry_role` (Q-088)
+
+Shell (cargo test):
+- `test_SYN_2_sale_journalled_before_print`
+- `test_SYN_2_journal_entry_opens_with_recovery_secret`
+- `test_SYN_2_journal_on_database_volume_refused`
+- `test_SYN_2_missing_journal_never_blocks_sale`
+- `test_SYN_2_failing_journal_never_blocks_sale`
+- `test_SYN_2_journal_status_sent_with_batch`
+- `test_SYN_2_database_key_backup_uploaded_after_register`
+- `test_SYN_2_key_backup_retried_until_stored`
+- `test_SYN_4_lease_from_sync_verified_and_stored`
+- `test_SYN_4_lease_with_bad_signature_ignored`
+- `test_SYN_4_lapsed_lease_refuses_sales_after_shift_close`
+- `test_SYN_4_lapse_never_interrupts_open_shift`
+- `test_SYN_4_clock_set_back_does_not_extend_lease`
+- `test_SYN_4_sync_renews_lapsed_lease`
+- `test_SYN_4_closing_and_sync_work_after_lapse`
+- `test_SYN_7_cashiers_stored_from_state`
+- `test_SYN_7_unlock_with_correct_pin`
+- `test_SYN_7_wrong_pins_back_off`
+- `test_SYN_7_locks_after_inactivity_keeping_sale`
+- `test_SYN_8_clock_before_last_server_time_needs_confirmation`
+- `test_SYN_8_clock_far_off_needs_confirmation`
+- `test_SYN_8_confirmed_date_is_business_date`
+- `test_SYN_8_wrong_clock_never_blocks_sale`
+- `test_SYN_8_shift_close_sent_as_v2`
+- `test_SYN_9_migration_copies_database_first`
+- `test_SYN_9_rollback_restores_previous_copy`
+- `test_SYN_9_update_refused_while_shift_open`
+- `test_SYN_9_upgrade_keeps_unsynced_documents`
+- `test_SYN_7_shell_opens_locked` (Q-085)
+- `test_SYN_7_pin_back_off_survives_restart` (Q-085)
+- `test_SYN_4_lease_key_from_state_for_device_registered_earlier` (Q-086)
+- `test_SYN_2_only_owner_or_manager_sets_journal_folder` (Q-088)
+- `test_SYN_9_rollback_refused_after_new_documents` (review round 1)
+
+POS (Vitest):
+- "SYN_7 lock screen unlocks with the cashier's PIN"
+- "SYN_8 shift open asks to confirm the date when the clock looks wrong"
+- "SYN_2 journal banner shows when the journal is missing or failing"
+- "SYN_4 lapsed lease banner blocks new sales"
+
+#### Progress
+
+- Tests: "Slice 7 tests" (a96e833); "Slice 7 tests (fix 1)" (7f36eec) after the arbiter confirmed three tests wrong (Q-084).
+- Implementation (uncommitted): server 170/170, Rust 75/75, Vitest 11/11, lint clean.
+- Review round 1: two blocking findings. (1) Rollback could discard documents saved after the update (SYN-9, SYN-3): sent to the implementer. (2) Restarting the shell clears the PIN lock and back-off: arbiter ESCALATE, Q-085. Minor findings: a sale just after 5 idle minutes could slip through before the lock engaged (sent to the implementer); Q-086 (lease key for older devices), Q-087 (recovery key for existing tenants), Q-088 (who sets the journal folder) escalated; Q-089 answered by the arbiter.
+- Stopped 2026-12-12: arbiter ESCALATE on Q-085 to Q-088. Owner answered the same day: option (1) for each. Contracts amended: `lease_public_key` in StateResponse (Q-086), recovery key created on first need (Q-087), `role` in CashierItem (Q-088). Q-085 is shell behaviour: open locked; wrong-PIN count and wait stored in the encrypted database, measured with the device-time checkpoint.
+
+#### Result
+
+- Tests: "Slice 7 tests" (a96e833), "(fix 1)" (7f36eec, Q-084), "(fix 2)" (2790e22: Q-090 and tests for Q-085 to Q-088 and the rollback refusal).
+- Implementation in 18 small commits: migration; key config; recovery key and key backup endpoint; lease issuer; cashier PINs and `users:set-pin`; registration, documents and state; shift_close v2; fork and late-closing flags; shell dependencies; clock and volumes; local schema v4 and safe rollback; journal; lease; PIN lock; Pos wiring; Tauri commands; lock screen and banners; screen wiring.
+- Review round 1: two blocking (rollback could lose bills; a restart cleared the lock), both fixed. Review round 2: no blocking findings. Minor, left as is: before the first server time the PIN wait uses the PC clock (cannot happen in practice, since cashiers only arrive with a state pull); a branch with no PINs set cannot unlock a counter, so `users:set-pin` is a setup step.
+- Result: server 173/173, Rust 81/81, Vitest 11/11; pint, rules:check (22 required rules), migration checksums, tsc, cargo fmt, clippy clean.
+- Open for the owner: Q-076, Q-083; arbiter answers pending review: Q-084, Q-089, Q-090.
+- Manual acceptance pending (Windows 10 or 11): journal on a real USB stick (insert, remove, full); the database key in Windows secure storage; lock and unlock on the installed shell, including after a restart; clock set wrong at shift open; migration copy and rollback on an installed update; set PINs with `users:set-pin` before a pilot counter is used.
+

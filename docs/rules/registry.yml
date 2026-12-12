@@ -13,12 +13,12 @@ TXN-5: required
 SYN-1: not_yet
 SYN-2: required
 SYN-3: required
-SYN-4: not_yet
+SYN-4: required
 SYN-5: required
 SYN-6: required
-SYN-7: not_yet
-SYN-8: not_yet
-SYN-9: not_yet
+SYN-7: required
+SYN-8: required
+SYN-9: required # local part only (Q-082): copy before migration, rollback, no update during a shift; signed updates in rings are a later slice
 
 STK-1: required
 STK-2: required # pricing only so far (Q-060); batch tracking in its own slice

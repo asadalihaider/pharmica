@@ -302,7 +302,8 @@ fn test_SYN_6_shift_close_document_signed_and_saved() {
     // Envelope (envelope.md section 2): the next device sequence, the shift's ID.
     let doc: Value = serde_json::from_slice(&saved.bytes).unwrap();
     assert_eq!(doc["doc_type"], json!("shift_close"));
-    assert_eq!(doc["schema_version"], json!(1));
+    // Sent as shift_close schema_version 2 since slice 7 (SYN-8, Q-081).
+    assert_eq!(doc["schema_version"], json!(2));
     assert_eq!(doc["install_epoch"], json!(2));
     assert_eq!(doc["device_sequence"], json!(sale.device_sequence + 1));
     assert_eq!(closing.device_sequence, sale.device_sequence + 1);
@@ -313,7 +314,7 @@ fn test_SYN_6_shift_close_document_signed_and_saved() {
     assert_eq!(doc_id, closing.doc_id);
     assert_eq!(doc_id.as_bytes()[14], b'7', "UUIDv7: {doc_id}");
 
-    // Body (shift_close.schema.json): exactly its fields, integer paisa.
+    // Body (shift_close.v2.schema.json since slice 7): exactly its fields, integer paisa.
     let body = doc["body"].as_object().unwrap();
     let mut keys: Vec<&str> = body.keys().map(String::as_str).collect();
     keys.sort();
@@ -321,6 +322,8 @@ fn test_SYN_6_shift_close_document_signed_and_saved() {
         keys,
         vec![
             "cashier_user_id",
+            "clock_confirmation",
+            "closed_at",
             "counted_cash_paisa",
             "expected_cash_paisa",
             "opened_at",

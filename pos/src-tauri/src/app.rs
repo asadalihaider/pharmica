@@ -1,6 +1,8 @@
 //! The Tauri app: opens the shell on the counter's data directory and exposes it to the
-//! React sale screen (with customer selection) and shift panel as commands. Calls run on blocking threads, never on the UI thread.
+//! React sale screen (with customer selection), shift panel, lock screen, status banners and
+//! journal setting as commands. Calls run on blocking threads, never on the UI thread.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -10,8 +12,8 @@ use crate::keystore::SystemKeyStore;
 use crate::printer::Printer;
 use crate::transport::HttpTransport;
 use crate::{
-    CatalogPack, CompletedPayout, CustomerInput, CustomerSummary, Identity, PayoutInput, Pos,
-    SaleInput, SaleLineInput, Shift, ShiftClosing, TenderInput,
+    Cashier, CatalogPack, ClockCheck, CompletedPayout, CustomerInput, CustomerSummary, Identity,
+    PayoutInput, Pos, SaleInput, SaleLineInput, Shift, ShiftClosing, TenderInput,
 };
 
 type Shell = Arc<Mutex<Pos>>;
@@ -54,6 +56,14 @@ fn cashier(id: Option<i64>) -> Result<i64, String> {
 struct Completed {
     receipt_number: String,
     printed: bool,
+}
+
+/// What the status banners show (SYN-2, SYN-4).
+#[derive(Serialize)]
+struct Status {
+    journal_status: String,
+    journal_status_since: String,
+    lease_lapsed: bool,
 }
 
 async fn with_shell<T: Send + 'static>(
@@ -188,6 +198,92 @@ async fn identity(shell: tauri::State<'_, Shell>) -> Result<Option<Identity>, St
     with_shell(shell.inner().clone(), |pos| pos.identity()).await
 }
 
+#[tauri::command]
+async fn open_shift_confirmed(
+    shell: tauri::State<'_, Shell>,
+    opening_float_paisa: i64,
+    confirmed_date: String,
+    utc_offset_minutes: i32,
+) -> Result<Shift, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.set_utc_offset_minutes(utc_offset_minutes);
+        pos.open_shift_confirmed(opening_float_paisa, &confirmed_date)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn check_clock(
+    shell: tauri::State<'_, Shell>,
+    utc_offset_minutes: i32,
+) -> Result<ClockCheck, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.set_utc_offset_minutes(utc_offset_minutes);
+        pos.check_clock()
+    })
+    .await
+}
+
+/// Called at least once a minute: the lease checkpoint and the inactivity lock (Q-078, Q-079).
+#[tauri::command]
+async fn tick(shell: tauri::State<'_, Shell>) -> Result<bool, String> {
+    with_shell(shell.inner().clone(), |pos| {
+        pos.tick()?;
+        pos.is_locked()
+    })
+    .await
+}
+
+/// Input on the window (a key or a click).
+#[tauri::command]
+async fn touch(shell: tauri::State<'_, Shell>) -> Result<(), String> {
+    with_shell(shell.inner().clone(), |pos| pos.touch()).await
+}
+
+#[tauri::command]
+async fn is_locked(shell: tauri::State<'_, Shell>) -> Result<bool, String> {
+    with_shell(shell.inner().clone(), |pos| pos.is_locked()).await
+}
+
+#[tauri::command]
+async fn cashiers(shell: tauri::State<'_, Shell>) -> Result<Vec<Cashier>, String> {
+    with_shell(shell.inner().clone(), |pos| pos.cashiers()).await
+}
+
+#[tauri::command]
+async fn unlock(shell: tauri::State<'_, Shell>, user_id: i64, pin: String) -> Result<(), String> {
+    with_shell(shell.inner().clone(), move |pos| pos.unlock(user_id, &pin)).await
+}
+
+#[tauri::command]
+async fn status(shell: tauri::State<'_, Shell>) -> Result<Status, String> {
+    with_shell(shell.inner().clone(), |pos| {
+        let journal = pos.journal_status()?;
+        Ok(Status {
+            journal_status: journal.status,
+            journal_status_since: journal.since,
+            lease_lapsed: pos.lease_lapsed()?,
+        })
+    })
+    .await
+}
+
+/// Whether the POS is unlocked by an owner or manager, who may change its settings (Q-088).
+#[tauri::command]
+async fn may_change_settings(shell: tauri::State<'_, Shell>) -> Result<bool, String> {
+    with_shell(shell.inner().clone(), |pos| pos.may_change_settings()).await
+}
+
+/// The journal folder on a second drive or USB stick, set by an owner or manager (SYN-2, Q-077,
+/// Q-088).
+#[tauri::command]
+async fn set_journal_folder(shell: tauri::State<'_, Shell>, folder: String) -> Result<(), String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.set_journal_folder(&PathBuf::from(folder))
+    })
+    .await
+}
+
 /// No receipt printer on this platform; sales are still saved.
 #[cfg(not(windows))]
 struct NoPrinter;
@@ -239,9 +335,19 @@ pub fn run() {
             open_shift,
             current_shift,
             close_shift,
+            open_shift_confirmed,
+            check_clock,
             register,
             sync,
-            identity
+            identity,
+            tick,
+            touch,
+            is_locked,
+            cashiers,
+            unlock,
+            status,
+            may_change_settings,
+            set_journal_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running the PharmicaPro shell");

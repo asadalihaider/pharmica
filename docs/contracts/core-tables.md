@@ -35,6 +35,34 @@ Not tenant-owned; the application role reads only the row matching `app.tenant_i
 | Column | Type | Null | Rule |
 |---|---|---|---|
 | `id` | bigint | no | TEN-1, TEN-3 |
+| `paid_through_date` | date | yes | SYN-4, PRM-6 (Q-078; null until billing records a payment, Q-083) |
+
+`expires_at` of a lease is the earlier of `issued_at` + 14 days and the end of `paid_through_date` + `LICENCE_GRACE_DAYS` (config, default 7), in Asia/Karachi. While `paid_through_date` is null, only the 14-day cap applies (Q-083, pending owner review).
+
+### `tenant_keys`
+One X25519 recovery key pair per tenant (SYN-2, Q-047). Insert-only.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `tenant_id` | bigint | no | TEN-3 (primary key) |
+| `recovery_public_key` | bytea, `CHECK (length = 32)` | no | SYN-2 |
+| `recovery_secret_sealed` | bytea | no | SYN-2 (the private key encrypted with `RECOVERY_KEK` from the environment, libsodium secretbox, nonce prefixed; never `APP_KEY`) |
+| `created_at` | timestamptz | no | SYN-2 |
+
+Created on first need, at a device registration or a `/sync/state` pull, if missing (Q-087); never replaced. The application role may insert and select its own tenant's row; it never updates or deletes.
+
+### `device_key_backups`
+The device's SQLite database key sealed to the tenant recovery key (SYN-2, Q-048). Insert-only.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `device_id` | bigint | no | SYN-2 |
+| `install_epoch` | integer | no | SYN-2 |
+| `sealed_key` | bytea | no | SYN-2 (libsodium sealed box, 80 bytes) |
+| `created_at` | timestamptz | no | SYN-2 |
+
+Primary key `(tenant_id, device_id, install_epoch)`; FK to `device_epochs`. A repeat upload keeps the first row.
 
 ### `legal_entities`
 
@@ -64,6 +92,9 @@ Primary key `(tenant_id, id)`; unique `(tenant_id, code)`.
 | `id` | bigint | no | SYN-7 |
 | `code` | text | no | SYN-3 (device part of the receipt number, e.g. `W3`) |
 | `current_install_epoch` | integer | no | SYN-3 (1 for a new device; incremented by each re-enrolment, Q-023) |
+| `journal_status` | text, `CHECK IN ('ok','missing','failing')` | yes | SYN-2 (latest reported by the device, Q-077; null until first reported) |
+| `journal_status_since` | timestamptz | yes | SYN-2 (device clock, as reported) |
+| `journal_status_reported_at` | timestamptz | yes | SYN-2 (server time of the report) |
 
 Primary key `(tenant_id, id)`; unique `(tenant_id, branch_id, code)`; unique `(tenant_id, branch_id, id)`, the target of the `enrolment_codes` device FK (SYN-3, Q-023).
 
@@ -230,9 +261,19 @@ Primary key `id`. Classification is not stored on the concept; it lives per rule
 - Partial unique index on `(tenant_id) WHERE is_suspense`: one suspense customer per tenant. Posting gets or creates it inside the posting transaction (`INSERT … ON CONFLICT DO NOTHING` on this index, then select), with the legal entity and branch of the document being posted (Q-046).
 - A customer created offline (`customer.kind` `new` in a sale) is created at posting: `INSERT … ON CONFLICT DO NOTHING` on `(tenant_id, client_uuid)`, then select, with the name and phone from the document, the legal entity and branch of the document being posted, `credit_limit_paisa` 0 and `is_suspense` false. A later document carrying the same `client_uuid` reuses the row; its name and phone are not updated (Q-069).
 
+### `users` (amended in slice 7)
+Slice 2 defines `users`. Slice 7 adds:
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `pin_hash` | text | yes | SYN-7 (Argon2id PHC string from PHP `password_hash(PASSWORD_ARGON2ID)`; PINs are 4 to 6 digits; set by `users:set-pin {tenant} {email}`, Q-079) |
+| `change_xid` | xid8 | no | SYN-5, SYN-7 (change tracking, below) |
+
+`/sync/state` `cashiers` lists the users of the device's branch with a non-null `pin_hash`, with their `role`; `name` is `email` until users have a display name (Q-079, Q-088).
+
 ### Change tracking for `/sync/state` (SYN-5, Q-054)
 
-Every table that `/sync/state` serves (`products`, `packs`, `batches`, `stock_balances`, for product classification `rule_versions` and `concept_classifications` (Q-055), and for `credit_limits` `customers` and `khata_balances` (Q-066)) has:
+Every table that `/sync/state` serves (`products`, `packs`, `batches`, `stock_balances`, for product classification `rule_versions` and `concept_classifications` (Q-055), and for `credit_limits` `customers` and `khata_balances` (Q-066), and for `cashiers` `users` (Q-079)) has:
 
 | Column | Type | Null | Rule |
 |---|---|---|---|

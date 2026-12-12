@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Modules\Posting\Jobs\PostDeviceDocuments;
 use App\Modules\Sync\Inbox;
+use App\Modules\Sync\JournalStatus;
+use App\Modules\Sync\LeaseIssuer;
 use App\Modules\Sync\ServerMeta;
 use App\Modules\Sync\TransportSchema;
 use App\Modules\Tenancy\TenantTransaction;
@@ -11,15 +13,18 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-/** POST /api/v1/sync/documents: stage 1 for a batch of signed documents (sync-api.yaml postDocuments). */
+/**
+ * POST /api/v1/sync/documents: stage 1 for a batch of signed documents (sync-api.yaml postDocuments),
+ * the device's journal status (SYN-2, Q-077) and a fresh licence lease in the response (SYN-4, Q-078).
+ */
 final class SyncDocumentsController extends Controller
 {
-    public function __invoke(Request $request, Inbox $inbox, TenantTransaction $transaction): JsonResponse
+    public function __invoke(Request $request, Inbox $inbox, TenantTransaction $transaction, JournalStatus $journal, LeaseIssuer $leases): JsonResponse
     {
-        $items = TransportSchema::batch($request->getContent());
+        $batch = TransportSchema::batch($request->getContent());
 
         // Only a batch whose shape is invalid fails the whole request (Q-041, Q-044).
-        if ($items === null) {
+        if ($batch === null) {
             return new JsonResponse(ServerMeta::toArray() + [
                 'error' => 'bad_request',
                 'message' => 'The request body is not a batch of 1 to '.TransportSchema::MAX_DOCUMENTS.' document objects.',
@@ -27,10 +32,15 @@ final class SyncDocumentsController extends Controller
         }
 
         $device = $transaction->current();
+
+        if (isset($batch->journal_status)) {
+            $journal->record($device, $batch->journal_status, $batch->journal_status_since ?? null);
+        }
+
         $results = [];
         $epochs = [];
 
-        foreach ($items as $item) {
+        foreach ($batch->documents as $item) {
             // A malformed item is rejected on its own; the rest of the batch is processed.
             if (! TransportSchema::itemValid($item)) {
                 $results[] = ['doc_id' => TransportSchema::echoedDocId($item), 'status' => 'rejected_malformed'];
@@ -51,6 +61,6 @@ final class SyncDocumentsController extends Controller
             PostDeviceDocuments::dispatch($device->tenantId, $device->deviceId, $epoch);
         }
 
-        return new JsonResponse(ServerMeta::toArray() + ['results' => $results]);
+        return new JsonResponse(ServerMeta::toArray() + ['results' => $results, 'lease' => $leases->issue($device)]);
     }
 }

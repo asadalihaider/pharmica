@@ -53,9 +53,13 @@ fn batch(batch_id: i64, product_id: i64, printed_mrp_paisa: i64, presumed_gone: 
 /// Registered and synced once with `state` as the full state.
 fn rig_with(state: Value) -> Rig {
     let mut rig = Rig::fresh();
+    // Every state carries cashiers since slice 7 (Q-079); the shell opens locked (Q-085).
+    let mut state = state;
+    state["cashiers"] = default_cashiers();
     rig.server.with(|s| s.changes = state);
     rig.pos().register("ABCD2345").expect("register");
     rig.pos().sync().expect("first sync");
+    rig.unlock_if_possible();
     rig
 }
 

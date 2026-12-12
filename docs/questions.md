@@ -378,3 +378,86 @@ Status: answered by owner 2026-12-11 (option accepted). `CreditLimitItem` gains 
 Question: slice 6b adds tests named `test_SYN_1_*` (customer search, offline creation, credit remaining), but the approved plan kept SYN-1 `not_yet` in `docs/rules/registry.yml` because most of SYN-1 (offline prescriptions, controlled medicines, provisional items, returns) belongs to other slices. Q-031 says a rule in scope becomes `required`. Should SYN-1 become `required` now (with a note on what is covered), or stay `not_yet` until its last part is built?
 Status: open (reviewer minor finding, slice 6b round 1); not blocking slice 6b.
 
+## Q-077 SYN-2, Q-047, Q-048: Journal location, entry format and the owner alert
+Question: Q-047 and Q-048 settle the keys and the sealed-box scheme. Not settled: how the journal location (second drive or USB stick) is chosen, the file and entry format, and how "alerts the owner" works when the journal is missing or failing (no alert channel exists).
+Options seen:
+- Location: a manager picks a folder in the shell's settings; the shell refuses a folder on the same volume as its database. No journal set counts as "missing".
+- Format: one append-only file per business date (`journal-YYYY-MM-DD.pjl`); each line is base64 of a sealed box (to `recovery_public_key`) of `{doc_id, receipt_number, sha256, bytes, signature}` with the exact document bytes. Written right after the SQLite commit and before printing; a failure shows a banner and the sale continues.
+- Alert: every `POST /sync/documents` request carries `journal_status` (`ok`, `missing`, `failing`) and `journal_status_since`; the server keeps the latest per device (`devices.journal_status`, `devices.journal_status_at`) for the back office to show. No push alert in R1. Reading a journal back is the restore slice (REC).
+Status: answered 2026-12-11 by the owner: the options above are accepted (arbiter had escalated). Contract amendments written in slice 7.
+
+## Q-078 SYN-4, PRM-6: Licence lease format, paid-through date and grace
+Question: sync-api.yaml leaves the lease to slice 7. Not defined: lease format and signing key, where the paid-through date lives, the grace length, which responses carry the lease, and how the last server time and monotonic counter survive a restart.
+Options seen:
+- `tenants.paid_through_date` (date) and `LICENCE_GRACE_DAYS` (config, default 7).
+- The lease is a JSON object `{tenant_id, device_id, install_epoch, issued_at, expires_at}` sent as exact bytes (base64) with an Ed25519 signature by `LEASE_SIGNING_KEY` (environment); the public key comes in RegisterResponse (`lease_public_key`). The device verifies the bytes it received (no canonical form). `expires_at` = the earlier of `issued_at` + 14 days and the end of `paid_through_date` + grace.
+- Carried in StateResponse and every `POST /sync/documents` response, so every sync renews it.
+- The device measures time from the last server time plus the monotonic counter while running, and saves a "device time used" checkpoint every minute; after a restart it counts from the later of that checkpoint and the last server time, so turning the PC clock back never extends the lease.
+- Checked at shift close: once lapsed, new sales and pay-outs are refused until a sync renews the lease; closing, syncing and exporting always work.
+Status: answered 2026-12-11 by the owner: the options above are accepted (arbiter had escalated). Contract amendments written in slice 7.
+
+## Q-079 SYN-7: Cashier PINs and the inactivity lock
+Question: "The POS locks after inactivity and unlocks with the cashier's PIN." Not defined: where PINs are stored, how they reach the device for offline unlock, the timeout and attempt limits.
+Options seen:
+- `users.pin_hash` (Argon2id, PHP `password_hash`), set with an Artisan command `users:set-pin` until the back office has a screen; PINs of 4 to 6 digits.
+- StateResponse carries `cashiers`: `{user_id, name, pin_hash}` for users with a role in the device's branch, re-sent on change (`change_xid`). The device verifies offline with Argon2id (new Rust dependency `argon2`, RustCrypto). The hashes sit in the encrypted SQLite database.
+- Lock after 5 minutes without input (config per tenant later); the sale in progress is kept. After 5 wrong PINs, wait 1 minute, doubling each further failure.
+Status: answered 2026-12-11 by the owner: the options above are accepted (arbiter had escalated). Contract amendments written in slice 7.
+
+## Q-080 SYN-7, TXN-1: Posting a sequence fork
+Question: flags.md has `SEQUENCE_FORK` and the inbox keeps both rows, and both documents post (a flag never blocks). Not settled: which document is flagged, how stage 2 orders two documents with the same sequence, and what `details` holds.
+Options seen: within one (device, install epoch, sequence), stage 2 posts in inbox order (`inbox.id`); the first to arrive posts normally and every later one posts with `SEQUENCE_FORK`, `details` = `{other_doc_id, other_inbox_id}`. The first document is not changed (posted documents are never edited).
+Status: answered 2026-12-11 by the owner: the options above are accepted (arbiter had escalated). Contract amendments written in slice 7.
+
+## Q-081 SYN-8, Q-071: Clock check threshold, recording the confirmation, and the late-closing flag
+Question: SYN-8 does not say how far is "far", or where the cashier's date confirmation is recorded. Q-071 wants a late closing flagged, but flags.md has no such code.
+Options seen:
+- At shift open the clock "looks wrong" if it is earlier than the last server time, or differs by more than 10 minutes from (last server time + monotonic time since, when there was no restart), or is more than 14 days after the last server time after a restart. The cashier confirms today's date; the shift's business date is the confirmed date. Selling is never blocked.
+- The confirmation is recorded in `shift_close` schema_version 2: `clock_confirmation` `{device_time, confirmed_date}` or null.
+- New flag `LATE_SHIFT_CLOSE` (shift_close, document level, SYN-8, Q-071): the closing happened on a later local date than the shift's business date. It still posts.
+Status: answered 2026-12-11 by the owner: the options above are accepted (arbiter had escalated). Contract amendments written in slice 7.
+
+## Q-082 SYN-9: What slice 7 builds of safe updates
+Question: signed updates in rings need an updater (not in the fixed stack), a place serving manifests per ring, ring assignment per device and a definition of "trading hours". Code signing is a person's task.
+Options seen:
+- Slice 7 builds the parts that need nothing new: before a local migration the shell copies the SQLite file and keeps the previous one for rollback; an update never deletes unsynced data; no update while a shift is open (that is "trading hours"). The updater (`tauri-plugin-updater`, signed manifests per ring served by the server, `devices.update_ring`) moves to a later slice once code signing is arranged.
+- Or approve `tauri-plugin-updater` now and build the rings in slice 7, with Windows install tests left to manual acceptance.
+Status: answered 2026-12-11 by the owner: the options above are accepted (arbiter had escalated). Contract amendments written in slice 7.
+
+## Q-083 SYN-4, PRM-6, Q-078: A tenant with no paid-through date
+Question: Q-078 puts `paid_through_date` on `tenants`, but no billing exists yet, so every current tenant has none. What lease does such a tenant get?
+Options seen: only the 14-day cap applies until billing records a payment (chosen in the slice 7 contract so existing stores keep selling); or no lease at all (the counter goes read-only at its next shift close).
+Status: open, pending owner review. The slice 7 contract (core-tables.md `tenants`) uses the first option; changing it later is a one-line rule change and a test fix.
+
+## Q-084 TXN-1, SYN-7, SYN-8, TEN-1: Three slice 7 tests reported wrong by the implementer
+Question: (1) `SequenceForkTest` expects `posted` for later fork documents flagged `SEQUENCE_FORK`; (2) `LateShiftCloseTest` expects `posted` for a closing flagged `LATE_SHIFT_CLOSE`; (3) `RowLevelSecurityTest::test_TEN_1_raw_sql_as_app_role_sees_only_current_tenant` has no fixture rows in the new tenant-owned tables `tenant_keys` and `device_key_backups`.
+Status: answered by arbiter 2026-12-12, pending owner review. All three tests are wrong. (1) and (2): flags.md §1, "A flagged document posts and its `document_postings.status` is `posted_flagged`"; only the first fork document is `posted` (Q-080). (3): incomplete fixtures, as Q-058 and Q-070; the fixtures must create a `tenant_keys` and a `device_key_backups` row per tenant. Fixed by the test writer as "Slice 7 tests (fix 1)".
+
+## Q-085 SYN-7, Q-079: The PIN lock across a restart
+Question: the shell opens unlocked and keeps the wrong-PIN count and wait in memory, so closing and reopening it clears the lock and resets the back-off (unlimited guesses, 5 per restart). Q-079 does not say what a restart does.
+Options seen: (1) open locked, and store the wrong-PIN count and the end of the wait in the encrypted SQLite database, measured with the device-time checkpoint like the lease so turning the clock back does not shorten it; (2) open locked, count kept in memory; (3) keep what is built and accept the restart bypass.
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
+
+## Q-086 SYN-4, Q-078: The lease key for a device registered before slice 7
+Question: `lease_public_key` comes only in RegisterResponse, so a device registered before slice 7 never stores a lease and never lapses until it re-enrols.
+Options seen: (1) StateResponse also carries `lease_public_key` (required), so every device gets it at its next pull; (2) re-enrol every existing counter with a bound code (new install epoch); (3) build the key into the shell.
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
+
+## Q-087 SYN-2, Q-047: Creating the tenant recovery key for an existing tenant
+Question: core-tables.md says the key is created when the tenant's first device registers, but StateResponse requires `recovery_public_key`, and tenants enrolled before slice 7 have none. The implementation also creates it on a state pull.
+Options seen: (1) amend core-tables.md to "created on first need (registration or state pull) if missing", which is what is built; (2) an Artisan command run once to create keys for existing tenants; (3) re-enrol existing devices.
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
+
+## Q-088 SYN-2, Q-077: Who may set the journal folder
+Question: Q-077 says a manager picks the folder, but CashierItem has no role, so the device cannot tell a manager from a cashier; any unlocked user can set it now.
+Options seen: (1) CashierItem carries `role` (`owner`, `manager`, `qp`, `cashier`, from `users.role`) and the shell lets only an owner or manager set the folder; (2) set the folder only from the back office; (3) accept any unlocked user for R1 and amend Q-077.
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
+
+## Q-089 SYN-8, Q-081: LATE_SHIFT_CLOSE for a shift opened with a confirmed date
+Question: for a shift whose date the cashier confirmed because the clock looked wrong, `closed_at` still comes from the wrong PC clock, so a fast clock flags every such closing and a slow clock hides real late closings.
+Status: answered by arbiter 2026-12-12, pending owner review. As specified: flags.md compares the local date of `closed_at` (device clock) with the business date (the confirmed date for a confirmed shift), and a flag never blocks posting. Changing it would be a contract change.
+
+## Q-090 SYN-7, Q-079: A sale after 5 idle minutes with no tick
+Question: `lease.rs::test_SYN_4_lease_with_bad_signature_ignored` sells an hour after the last input with no tick in between and expects the sale to succeed; the shell engaged the lock only on a tick, so the sale went through.
+Status: answered by arbiter 2026-12-12, pending owner review. The test is wrong: under Q-079 the POS is locked once 5 minutes pass without input, whether or not a tick ran ("Lock after 5 minutes without input"; SYN-7 "unlocks with the cashier's PIN"). The test must record input or unlock before selling; the shell refuses the sale (`Locked`).
+

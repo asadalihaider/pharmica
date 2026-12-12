@@ -98,6 +98,7 @@ class RowLevelSecurityTest extends TestCase
             $userId = $this->makeUser($tenant);
             $device = $this->makeDevice($tenant);
             $this->makeEnrolmentCodeRow($tenant, $userId);
+            $this->makeRecoveryKeyRows($tenant, $device);
             $this->makeBatch($tenant, $product['product_id']);
             $customer = $this->makeCustomer($tenant);
 
@@ -140,6 +141,34 @@ class RowLevelSecurityTest extends TestCase
             "insert into enrolment_codes (tenant_id, legal_entity_id, branch_id, code_hash, device_id, created_by_user_id, expires_at, used_at)
              values (?, ?, ?, decode(?, 'hex'), null, ?, now() + interval '15 minutes', null)",
             [$tenant['tenant_id'], $tenant['legal_entity_id'], $tenant['branch_id'], bin2hex(random_bytes(32)), $userId],
+        );
+    }
+
+    /**
+     * The tenant recovery key and one database key backup of the device, with columns as in
+     * core-tables.md tenant_keys and device_key_backups (slice 7, Q-047, Q-048, Q-084).
+     */
+    private function makeRecoveryKeyRows(array $tenant, array $device): void
+    {
+        $recovery = sodium_crypto_box_keypair();
+        $kek = sodium_crypto_secretbox_keygen();
+        $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+        $this->fixture()->insert(
+            "insert into tenant_keys (tenant_id, recovery_public_key, recovery_secret_sealed, created_at)
+             values (?, decode(?, 'hex'), decode(?, 'hex'), now())",
+            [
+                $tenant['tenant_id'],
+                bin2hex(sodium_crypto_box_publickey($recovery)),
+                bin2hex($nonce.sodium_crypto_secretbox(sodium_crypto_box_secretkey($recovery), $nonce, $kek)),
+            ],
+        );
+        $this->fixture()->insert(
+            "insert into device_key_backups (tenant_id, legal_entity_id, branch_id, device_id, install_epoch, sealed_key, created_at)
+             values (?, ?, ?, ?, ?, decode(?, 'hex'), now())",
+            [
+                $tenant['tenant_id'], $tenant['legal_entity_id'], $tenant['branch_id'], $device['device_id'], $device['install_epoch'],
+                bin2hex(sodium_crypto_box_seal(random_bytes(32), sodium_crypto_box_publickey($recovery))),
+            ],
         );
     }
 

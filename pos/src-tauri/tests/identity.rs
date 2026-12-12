@@ -157,6 +157,8 @@ fn test_SYN_3_sequence_restarts_at_1_for_new_epoch() {
         .with(|s| s.register_reply["install_epoch"] = json!(1));
     rig.pos().register("ABCD2345").unwrap();
     rig.pos().sync().unwrap();
+    // The shell opens locked (Q-085); the synced cashier unlocks it.
+    rig.unlock_if_possible();
     let first_key = registered_public_key(&rig.server);
     rig.sell(1);
     rig.sell(1);
@@ -176,6 +178,7 @@ fn test_SYN_3_sequence_restarts_at_1_for_new_epoch() {
     let second_key = registered_public_key(&rig.server);
     assert_ne!(first_key, second_key, "each install generates a new key");
 
+    rig.unlock_if_possible();
     let sale = rig.sell(1);
     assert_eq!(sale.device_sequence, 1);
     assert_eq!(sale.receipt_number, "B2-W3-E2-000001");

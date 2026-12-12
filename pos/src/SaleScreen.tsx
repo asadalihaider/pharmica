@@ -88,7 +88,16 @@ export function rupees(paisa: bigint): string {
   return `${sign}Rs ${abs / 100n}.${String(abs % 100n).padStart(2, "0")}`;
 }
 
-export function SaleScreen({ api, cashierUserId }: { api: SaleApi; cashierUserId?: number }) {
+export function SaleScreen({
+  api,
+  cashierUserId,
+  leaseLapsed = false,
+}: {
+  api: SaleApi;
+  cashierUserId?: number;
+  /** The licence lease lapsed (SYN-4): no new sale until a sync renews it. */
+  leaseLapsed?: boolean;
+}) {
   const [packs, setPacks] = useState<CatalogPack[]>([]);
   const [quantity, setQuantity] = useState("1");
   const [lines, setLines] = useState<Line[]>([]);
@@ -193,7 +202,7 @@ export function SaleScreen({ api, cashierUserId }: { api: SaleApi; cashierUserId
   }
 
   async function complete() {
-    if (lines.length === 0 || saving) return;
+    if (lines.length === 0 || saving || leaseLapsed) return;
     setSaving(true);
     setError(null);
     setReceipt(null);
@@ -320,7 +329,7 @@ export function SaleScreen({ api, cashierUserId }: { api: SaleApi; cashierUserId
           ))}
         </ul>
       </fieldset>
-      <button type="button" onClick={complete} disabled={saving || lines.length === 0}>
+      <button type="button" onClick={complete} disabled={saving || lines.length === 0 || leaseLapsed}>
         Complete sale
       </button>
       {saving && <p>Saving the bill…</p>}

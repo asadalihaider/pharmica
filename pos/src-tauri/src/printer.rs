@@ -13,10 +13,13 @@ pub struct ReceiptLine {
     pub amount_paisa: i64,
 }
 
-/// What the receipt shows.
+/// What the receipt shows. The date is the shift's business date, which is the date the cashier
+/// confirmed when the PC clock looked wrong (SYN-8); the time is the PC clock's.
 pub struct Receipt {
     pub receipt_number: String,
-    pub occurred_at: String,
+    pub business_date: String,
+    /// `HH:MM`, local.
+    pub time: String,
     pub lines: Vec<ReceiptLine>,
     pub total_paisa: i64,
 }
@@ -35,7 +38,7 @@ pub fn escpos(receipt: &Receipt) -> Vec<u8> {
     out.extend_from_slice(b"\x1ba\x01"); // centre
     out.extend_from_slice(receipt.receipt_number.as_bytes());
     out.push(b'\n');
-    out.extend_from_slice(receipt.occurred_at.as_bytes());
+    out.extend_from_slice(format!("{} {}", receipt.business_date, receipt.time).as_bytes());
     out.push(b'\n');
     out.extend_from_slice(b"\x1ba\x00"); // left
     for line in &receipt.lines {

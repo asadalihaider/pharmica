@@ -1,6 +1,6 @@
 # Flag codes, review reasons and posting-fact categories (contract)
 
-Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-042, Q-055 and Q-068. Changes need a questions.md entry. These lists are fixed: code that raises or stores a value not listed here is a contract violation. Adding a value needs a change to this file.
+Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-042, Q-055, Q-068, Q-080 and Q-081. Changes need a questions.md entry. These lists are fixed: code that raises or stores a value not listed here is a contract violation. Adding a value needs a change to this file.
 
 Flags are stored in `document_flags` and posting facts in `posting_facts`, both referencing `documents`. Review reasons are stored in `document_postings.review_reason` (core-tables.md).
 
@@ -16,7 +16,7 @@ A flag never blocks posting. A flagged document posts and its `document_postings
 | `UNKNOWN_PRODUCT` | A line references a product the server does not know; the line posts against a suspense product | sale | line | TXN-1 |
 | `UNKNOWN_CUSTOMER` | The document references a customer the server does not know; it posts against a suspense customer | sale | document | TXN-1 |
 | `DUPLICATE_RECEIPT_NUMBER` | A receipt number already posted for the tenant arrives on a different document; it still posts | sale | document | SYN-3 |
-| `SEQUENCE_FORK` | Two different documents arrive for the same (device, install epoch, sequence) | any device document | document | SYN-7 |
+| `SEQUENCE_FORK` | Two different documents arrive for the same (device, install epoch, sequence). Stage 2 posts them in inbox order (`inbox.id`); the first posts normally and every later one posts with this flag, `details` `{"other_doc_id": …, "other_inbox_id": …}` naming the first. The first document is never changed (Q-080) | any device document | document | SYN-7 (Q-080) |
 | `NEGATIVE_STOCK` | A sale line posts below zero saleable stock without an override or sell-through, whether captured offline or from two online counters racing; it still posts | sale | line | STK-5, TXN-1 |
 | `STOCK_OVERRIDE` | An online sale line sold beyond stock under a manager override (`approval_ref`) | sale | line | STK-5 |
 | `SELL_THROUGH` | An online sale line sold beyond stock because the store has sell-through switched on | sale | line | STK-5 |
@@ -35,6 +35,7 @@ A flag never blocks posting. A flagged document posts and its `document_postings
 | `DOUBLE_REFUND` | The same receipt has been refunded at two counters | return | document | RET-1 |
 | `WEAK_APPROVAL` | A no-invoice return was approved offline with a manager's PIN; listed for the owner | return | document | RET-2 |
 | `SELF_APPROVAL` | In sole-operator mode the owner approved their own action; appears on the exception report | any approved action | document | PRM-2 |
+| `LATE_SHIFT_CLOSE` | A `shift_close` whose `closed_at` local date (Asia/Karachi) is later than the shift's business date; it still posts (Q-071, Q-081) | shift_close | document | SYN-8 (Q-071, Q-081) |
 | `LATE_DOCUMENT` | The document's business date is a day that has already closed | any document | document | ACC-5 |
 | `LATE_REGISTER_ENTRY` | A controlled register entry arrived after later entries were numbered | sale (controlled line) | line | SAF-4 |
 | `REGISTER_DISCREPANCY` | A controlled sale posted with missing stock and a discrepancy entry was written | sale (controlled line) | line | SAF-4 |

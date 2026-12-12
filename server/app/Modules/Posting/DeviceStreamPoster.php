@@ -4,6 +4,7 @@ namespace App\Modules\Posting;
 
 use App\Modules\Tenancy\TenantContext;
 use App\Modules\Tenancy\TenantTransaction;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\DetectsLostConnections;
 use Illuminate\Database\QueryException;
@@ -26,6 +27,10 @@ use Throwable;
  * deadlock, lost connection) do not count. After 5 counted failures the document goes to
  * review as POSTING_FAILED and the stream moves on; a document later resolved from review
  * posts out of order (Q-042).
+ *
+ * Two different documents with the same (device, install epoch, sequence) both post, in inbox
+ * order: the first normally, every later one with SEQUENCE_FORK naming the first; the first is
+ * never changed (SYN-7, Q-080).
  */
 final class DeviceStreamPoster
 {
@@ -184,13 +189,33 @@ final class DeviceStreamPoster
 
         // Each doc_type has its own poster; each creates its documents row (TXN-5, Q-063, Q-064).
         if ($document !== null) {
+            $flags = [...$this->recorder->gapFlags($gap), ...$this->forkFlags($db, $next)];
+
             match ($document->doc_type) {
-                'sale' => $this->sales->post($db, $next, $document, $gap),
-                'payout' => $this->payouts->post($db, $next, $document, $gap),
-                'shift_close' => $this->closings->post($db, $next, $document, $gap),
+                'sale' => $this->sales->post($db, $next, $document, $flags),
+                'payout' => $this->payouts->post($db, $next, $document, $flags),
+                'shift_close' => $this->closings->post($db, $next, $document, $flags),
             };
         }
 
         return true;
+    }
+
+    /**
+     * SEQUENCE_FORK when an earlier inbox row has the same (device, install epoch, sequence),
+     * with details naming the first of them (Q-080).
+     *
+     * @return list<array{0: ?string, 1: string, 2: ?array}>
+     */
+    private function forkFlags(Connection $db, object $row): array
+    {
+        $first = $db->selectOne(
+            'select id, doc_id from inbox
+             where device_id = ? and install_epoch = ? and device_sequence = ? and id < ?
+             order by id limit 1',
+            [$row->device_id, $row->install_epoch, $row->device_sequence, $row->id],
+        );
+
+        return $first === null ? [] : [[null, 'SEQUENCE_FORK', ['other_doc_id' => $first->doc_id, 'other_inbox_id' => (int) $first->id]]];
     }
 }

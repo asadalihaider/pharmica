@@ -22,8 +22,11 @@ class TenancyKeysTest extends TestCase
      */
     private const KEY_EXCEPTIONS = ['enrolment_codes' => ['code_hash']];
 
-    /** Supporting tables that are themselves the tenancy (core-tables.md section 2). */
-    private const SUPPORTING_TABLES = ['legal_entities', 'branches'];
+    /**
+     * Supporting tables that are themselves the tenancy (core-tables.md section 2). tenant_keys
+     * (slice 7, Q-047) is keyed by tenant_id alone.
+     */
+    private const SUPPORTING_TABLES = ['legal_entities', 'branches', 'tenant_keys'];
 
     private array $acme;
 
