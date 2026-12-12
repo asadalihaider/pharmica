@@ -505,3 +505,8 @@ Question: slice 5 is large, and the online MVP also needs a way to set up a stor
 Options seen: (1) split slice 5 into **5a** (costing and purchases: STK-3, STK-6, the tax profiles, COGS on sales) and **5b** (opening stock, progressive onboarding and counts: STK-7, STK-10). Then a new **slice 8, store setup** for the MVP: Filament screens for the store, users and roles, PINs, device enrolment codes, product activation with trade prices, and a CSV catalog import, plus a runbook for running it on a Mac with Laravel Herd; (2) one slice 5, and store setup later.
 Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
 
+## Q-100 Q-093, TEN-4: A receiving-screen test that switches users in one session
+Question: `ReceivingScreensTest::test_STK_6_cashier_cannot_open_receiving_screens` checks owner and manager get 200 and cashier and QP get 403, switching users inside one test session. The panel's `AuthenticateSession` middleware (since slice 2) logs out a session whose user changes, so the manager's request is sent to the login page. The code gives the right answer for each role with a fresh session.
+Options seen: (1) the test is wrong: it must start a fresh session for each user; the middleware stays (a session that changes user is logged out); (2) remove or change the middleware.
+Status: open. Arbiter ESCALATE 2026-12-12 (no source covers session handling).
+
