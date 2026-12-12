@@ -431,7 +431,7 @@ Status: answered 2026-12-12 by the owner: the first option. While `paid_through_
 
 ## Q-084 TXN-1, SYN-7, SYN-8, TEN-1: Three slice 7 tests reported wrong by the implementer
 Question: (1) `SequenceForkTest` expects `posted` for later fork documents flagged `SEQUENCE_FORK`; (2) `LateShiftCloseTest` expects `posted` for a closing flagged `LATE_SHIFT_CLOSE`; (3) `RowLevelSecurityTest::test_TEN_1_raw_sql_as_app_role_sees_only_current_tenant` has no fixture rows in the new tenant-owned tables `tenant_keys` and `device_key_backups`.
-Status: answered by arbiter 2026-12-12, pending owner review. All three tests are wrong. (1) and (2): flags.md §1, "A flagged document posts and its `document_postings.status` is `posted_flagged`"; only the first fork document is `posted` (Q-080). (3): incomplete fixtures, as Q-058 and Q-070; the fixtures must create a `tenant_keys` and a `device_key_backups` row per tenant. Fixed by the test writer as "Slice 7 tests (fix 1)".
+Status: answered by arbiter 2026-12-12, confirmed by the owner 2026-12-12. All three tests are wrong. (1) and (2): flags.md §1, "A flagged document posts and its `document_postings.status` is `posted_flagged`"; only the first fork document is `posted` (Q-080). (3): incomplete fixtures, as Q-058 and Q-070; the fixtures must create a `tenant_keys` and a `device_key_backups` row per tenant. Fixed by the test writer as "Slice 7 tests (fix 1)".
 
 ## Q-085 SYN-7, Q-079: The PIN lock across a restart
 Question: the shell opens unlocked and keeps the wrong-PIN count and wait in memory, so closing and reopening it clears the lock and resets the back-off (unlimited guesses, 5 per restart). Q-079 does not say what a restart does.
@@ -455,9 +455,9 @@ Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escal
 
 ## Q-089 SYN-8, Q-081: LATE_SHIFT_CLOSE for a shift opened with a confirmed date
 Question: for a shift whose date the cashier confirmed because the clock looked wrong, `closed_at` still comes from the wrong PC clock, so a fast clock flags every such closing and a slow clock hides real late closings.
-Status: answered by arbiter 2026-12-12, pending owner review. As specified: flags.md compares the local date of `closed_at` (device clock) with the business date (the confirmed date for a confirmed shift), and a flag never blocks posting. Changing it would be a contract change.
+Status: answered by arbiter 2026-12-12, confirmed by the owner 2026-12-12. As specified: flags.md compares the local date of `closed_at` (device clock) with the business date (the confirmed date for a confirmed shift), and a flag never blocks posting. Changing it would be a contract change.
 
 ## Q-090 SYN-7, Q-079: A sale after 5 idle minutes with no tick
 Question: `lease.rs::test_SYN_4_lease_with_bad_signature_ignored` sells an hour after the last input with no tick in between and expects the sale to succeed; the shell engaged the lock only on a tick, so the sale went through.
-Status: answered by arbiter 2026-12-12, pending owner review. The test is wrong: under Q-079 the POS is locked once 5 minutes pass without input, whether or not a tick ran ("Lock after 5 minutes without input"; SYN-7 "unlocks with the cashier's PIN"). The test must record input or unlock before selling; the shell refuses the sale (`Locked`).
+Status: answered by arbiter 2026-12-12, confirmed by the owner 2026-12-12. The test is wrong: under Q-079 the POS is locked once 5 minutes pass without input, whether or not a tick ran ("Lock after 5 minutes without input"; SYN-7 "unlocks with the cashier's PIN"). The test must record input or unlock before selling; the shell refuses the sale (`Locked`).
 
