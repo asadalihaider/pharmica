@@ -2,6 +2,9 @@
 // its float, records pay-outs and closes the shift with the counted cash. The shell computes the
 // closing from its own documents; the panel shows the expected cash and variance only after the
 // shell has saved the closing. Money is integer paisa.
+//
+// Slice 7 (SYN-8, Q-081): opening first checks the PC clock; when it looks wrong the cashier
+// confirms today's date, which becomes the shift's business date.
 import { useEffect, useState } from "react";
 import { rupees } from "./SaleScreen";
 
@@ -24,9 +27,14 @@ export type PayoutDraft = { amount_paisa: number; reason: string; note?: string;
 
 export type CloseDraft = { counted_cash_paisa: number; cashier_user_id?: number };
 
+export type ClockCheck = { looks_wrong: boolean; device_time: string; device_date: string };
+
 export type ShiftApi = {
   currentShift(): Promise<Shift | null>;
-  openShift(opening_float_paisa: number): Promise<Shift>;
+  /** The shell's check_clock (SYN-8); without it the shift opens at once. */
+  checkClock?(): Promise<ClockCheck>;
+  /** Without a date the shell's open_shift; with one (YYYY-MM-DD) open_shift_confirmed. */
+  openShift(opening_float_paisa: number, confirmed_date?: string): Promise<Shift>;
   recordPayout(payout: PayoutDraft): Promise<unknown>;
   closeShift(close: CloseDraft): Promise<ShiftClosing>;
 };
@@ -58,6 +66,8 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
   const [note, setNote] = useState("");
   const [counted, setCounted] = useState("");
   const [closing, setClosing] = useState<ShiftClosing | null>(null);
+  const [wrongClock, setWrongClock] = useState<{ check: ClockCheck; float: number } | null>(null);
+  const [confirmedDate, setConfirmedDate] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -95,7 +105,27 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
     }
     void run(async () => {
       setClosing(null);
+      const check = api.checkClock ? await api.checkClock() : null;
+      if (check?.looks_wrong) {
+        // Nothing opens until the cashier confirms today's date.
+        setWrongClock({ check, float: amount });
+        setConfirmedDate("");
+        return;
+      }
       setShift(await api.openShift(amount));
+    });
+  }
+
+  function confirmDate() {
+    if (wrongClock === null) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(confirmedDate)) {
+      setError("Enter today's date.");
+      return;
+    }
+    const { float: amount } = wrongClock;
+    void run(async () => {
+      setShift(await api.openShift(amount, confirmedDate));
+      setWrongClock(null);
     });
   }
 
@@ -149,6 +179,21 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
           <button type="button" onClick={open} disabled={busy}>
             Open shift
           </button>
+          {wrongClock && (
+            <div>
+              <p>
+                The PC clock looks wrong: it shows {wrongClock.check.device_time}. Confirm today's date to open the
+                shift.
+              </p>
+              <label>
+                Today's date
+                <input type="date" value={confirmedDate} onChange={(e) => setConfirmedDate(e.target.value)} />
+              </label>
+              <button type="button" onClick={confirmDate} disabled={busy}>
+                Confirm date
+              </button>
+            </div>
+          )}
         </div>
       )}
       <div>
