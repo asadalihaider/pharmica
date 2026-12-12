@@ -2,6 +2,7 @@
 
 namespace App\Modules\Sync;
 
+use App\Modules\Devices\RecoveryKeys;
 use App\Modules\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 
@@ -15,10 +16,17 @@ use Illuminate\Support\Facades\DB;
  * duplicates are expected. Products and packs are the whole global catalog; batches and stock
  * are the device's branch only (row-level security limits them to the tenant); credit_limits
  * cover the whole tenant (Q-066). pack_prices and deletions stay empty until the slices that
- * create their sources.
+ * create their sources. cashiers are the users of the device's branch with a PIN (SYN-7, Q-079).
+ * Every response also carries the tenant recovery public key (SYN-2, Q-047) and a fresh licence
+ * lease and the key that verifies it (SYN-4, Q-078, Q-086).
  */
 final class StateFeed
 {
+    public function __construct(
+        private readonly RecoveryKeys $recoveryKeys,
+        private readonly LeaseIssuer $leases,
+    ) {}
+
     private const CURSOR = '/^[0-9]{1,19}$/';
 
     /** Whether a cursor sent by a device is well formed. */
@@ -30,7 +38,7 @@ final class StateFeed
     /**
      * Must run inside the device's tenant transaction.
      *
-     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>}
+     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>, recovery_public_key: string, lease_public_key: string, lease: array{bytes: string, signature: string}}
      */
     public function pull(TenantContext $device, ?string $cursor): array
     {
@@ -46,9 +54,13 @@ final class StateFeed
                 'batches' => $this->batches($device->branchId, $cursor),
                 'stock_snapshot' => $this->stock($device->branchId, $cursor),
                 'credit_limits' => $this->creditLimits($cursor),
+                'cashiers' => $this->cashiers($device->branchId, $cursor),
                 'deletions' => [],
             ],
             'posted_through' => $this->postedThrough($device->branchId),
+            'recovery_public_key' => Base64Url::encode($this->recoveryKeys->publicKeyFor($device->tenantId)),
+            'lease_public_key' => Base64Url::encode($this->leases->publicKey()),
+            'lease' => $this->leases->issue($device),
         ];
     }
 
@@ -168,6 +180,26 @@ final class StateFeed
             'limit_paisa' => (int) $c->credit_limit_paisa,
             'balance_paisa' => (int) $c->balance_paisa,
         ], DB::select($sql.' order by c.id', $bindings));
+    }
+
+    /**
+     * Users of the device's branch (their home branch) with a PIN set, with their role (Q-088):
+     * name is the email until users have a display name. Re-sent when the user row changed at or above the cursor
+     * (users.change_xid, Q-079).
+     */
+    private function cashiers(int $branchId, ?string $cursor): array
+    {
+        [$where, $bindings] = $this->since($cursor, 'and');
+
+        return array_map(fn (object $u) => [
+            'user_id' => (int) $u->id,
+            'name' => (string) $u->email,
+            'role' => (string) $u->role,
+            'pin_hash' => (string) $u->pin_hash,
+        ], DB::select(
+            "select id, email, role, pin_hash from users where branch_id = ? and pin_hash is not null {$where} order by id",
+            [$branchId, ...$bindings],
+        ));
     }
 
     /**

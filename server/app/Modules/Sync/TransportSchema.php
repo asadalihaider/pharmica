@@ -8,7 +8,8 @@ use Opis\JsonSchema\Validator;
  * The request body of POST /sync/documents (sync-api.yaml DocumentBatch and DocumentItem).
  * The batch shape is checked first; only a bad shape fails the whole request with 400.
  * Each item is then validated on its own: one that fails is rejected_malformed and the
- * rest of the batch is processed (Q-041, Q-044, Q-045).
+ * rest of the batch is processed (Q-041, Q-044, Q-045). A journal_status outside its enum is a
+ * bad batch shape (Q-077).
  */
 final class TransportSchema
 {
@@ -34,10 +35,16 @@ final class TransportSchema
         }
         JSON;
 
+    /** RFC 3339 date-time with an offset (sync-api.yaml format: date-time). */
+    private const DATE_TIME = '^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})$';
+
     /**
-     * @return list<mixed>|null the batch's items, or null when the batch shape is invalid
+     * The batch: `documents` (its items) and, optionally, the device's `journal_status` and
+     * `journal_status_since` (SYN-2, Q-077).
+     *
+     * @return object|null the decoded batch, or null when its shape is invalid
      */
-    public static function batch(string $body): ?array
+    public static function batch(string $body): ?object
     {
         try {
             // Integers beyond 64 bits stay strings, so they fail the item's integer types.
@@ -50,15 +57,19 @@ final class TransportSchema
             'type' => 'object',
             'additionalProperties' => false,
             'required' => ['documents'],
-            'properties' => ['documents' => [
-                'type' => 'array',
-                'minItems' => 1,
-                'maxItems' => self::MAX_DOCUMENTS,
-                'items' => ['type' => 'object'],
-            ]],
+            'properties' => [
+                'documents' => [
+                    'type' => 'array',
+                    'minItems' => 1,
+                    'maxItems' => self::MAX_DOCUMENTS,
+                    'items' => ['type' => 'object'],
+                ],
+                'journal_status' => ['type' => 'string', 'enum' => JournalStatus::STATUSES],
+                'journal_status_since' => ['type' => 'string', 'pattern' => self::DATE_TIME],
+            ],
         ]);
 
-        return (new Validator)->validate($data, $shape)->isValid() ? $data->documents : null;
+        return (new Validator)->validate($data, $shape)->isValid() ? $data : null;
     }
 
     /** Whether an item matches DocumentItem and its bytes and signature are valid base64url. */
