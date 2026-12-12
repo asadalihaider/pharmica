@@ -1,7 +1,12 @@
 //! The shell's encrypted SQLite database (SQLCipher) with full sync to disk (SYN-2; Q-047).
 //! The raw 32-byte database key is created once and kept only in secure storage.
+//!
+//! Safe updates (SYN-9, Q-082): before a local migration the database file is copied next to
+//! it and that copy is kept; `LocalDb::rollback` puts it back. Migrations only add, so an
+//! update never deletes unsynced data.
 
-use std::path::Path;
+use std::fs::File;
+use std::path::{Path, PathBuf};
 
 use rand::RngCore;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -12,7 +17,7 @@ use crate::Error;
 /// Name of the database key in secure storage.
 pub const DATABASE_KEY: &str = "pharmica-pos-database-key";
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 const SCHEMA: &str = "
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -112,6 +117,19 @@ const SCHEMA_V3: &str = "
     );
 ";
 
+/// Schema version 4 (slice 7; SYN-2, SYN-4, SYN-7, SYN-8; Q-077 to Q-081): the schema version
+/// each document was saved at (shift closings are version 2), the cashiers who can unlock the POS
+/// with their roles and PIN hashes, and the date confirmation of a shift opened with a wrong-looking clock.
+/// Journal settings and status, the recovery and lease public keys, the lease, the last server
+/// time, the time-used checkpoint, the wrong-PIN count and wait and the key backup state are
+/// `meta` entries.
+const SCHEMA_V4: &str = "
+    ALTER TABLE documents ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE shifts ADD COLUMN confirmed_device_time TEXT;
+    ALTER TABLE shifts ADD COLUMN confirmed_date TEXT;
+    CREATE TABLE cashiers (user_id INTEGER PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, pin_hash TEXT NOT NULL);
+";
+
 /// A document the shell holds (SYN-5).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeldDocument {
@@ -121,6 +139,8 @@ pub struct HeldDocument {
     pub receipt_number: String,
     /// `sale`, `payout` or `shift_close` (envelope.md, Q-063, Q-064).
     pub doc_type: String,
+    /// The envelope's schema_version: 2 for shift closings since slice 7 (Q-081), else 1.
+    pub schema_version: i64,
     /// The exact bytes first signed and sent (TXN-2).
     pub bytes: Vec<u8>,
     pub signature: Vec<u8>,
@@ -169,21 +189,60 @@ impl LocalDb {
 
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version < SCHEMA_VERSION {
-            let v1 = if version < 1 { SCHEMA } else { "" };
-            let v2 = if version < 2 { SCHEMA_V2 } else { "" };
-            // An existing database has cached customers without names or phones: drop the state
-            // cursor so the next pull is a full pull and fills them in (SYN-5, Q-074, Q-075).
+            // An older database is copied before it is changed, and the copy kept (SYN-9).
+            if version >= 1 {
+                keep_previous_version(path)?;
+            }
+            let step = |from: i64, sql: &'static str| if version < from { sql } else { "" };
+            // An existing database lacks state that only a full pull fills in (customer names and
+            // phones from version 3, cashiers from version 4): drop the state cursor so the next
+            // pull is a full pull (SYN-5, Q-074, Q-075, Q-079).
             let refill = if version >= 1 {
                 "DELETE FROM meta WHERE key = 'cursor';"
             } else {
                 ""
             };
             conn.execute_batch(&format!(
-                "BEGIN IMMEDIATE; {v1} {v2} {SCHEMA_V3} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
+                "BEGIN IMMEDIATE; {} {} {} {} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;",
+                step(1, SCHEMA),
+                step(2, SCHEMA_V2),
+                step(3, SCHEMA_V3),
+                step(4, SCHEMA_V4),
             ))?;
         }
 
         Ok(LocalDb { conn })
+    }
+
+    /// Puts back the copy of the database taken before the last migration (SYN-9, Q-082). The
+    /// shell must be closed. The copy is kept, so a later update copies again before migrating.
+    /// Refused, with the database untouched, when there is no copy (a database that was never
+    /// migrated) or when a document was saved after the migration: putting the copy back would
+    /// lose that bill and let its device sequence be used again (SYN-3, SYN-9, Q-082).
+    pub fn rollback(db_path: &Path) -> Result<(), Error> {
+        let previous = previous_version_path(db_path);
+        if !previous.is_file() {
+            return Err(Error::Invalid(
+                "there is no previous version of the database to roll back to".into(),
+            ));
+        }
+        if saved_after_update_path(db_path).exists() {
+            return Err(Error::Invalid(
+                "documents were saved after the update: rolling back would lose them".into(),
+            ));
+        }
+        let restoring = sibling(db_path, ".rollback-tmp");
+        std::fs::copy(&previous, &restoring)?;
+        File::open(&restoring)?.sync_all()?;
+        // A journal left by the newer version must not be applied to the older file.
+        for suffix in ["-journal", "-wal", "-shm"] {
+            let leftover = sibling(db_path, suffix);
+            if leftover.exists() {
+                std::fs::remove_file(leftover)?;
+            }
+        }
+        std::fs::rename(&restoring, db_path)?;
+        Ok(())
     }
 
     /// The connection's `PRAGMA synchronous` (2 = FULL).
@@ -197,7 +256,7 @@ impl LocalDb {
     pub fn held_documents(&self) -> Result<Vec<HeldDocument>, Error> {
         let mut stmt = self.conn.prepare(
             "SELECT doc_id, install_epoch, device_sequence, receipt_number, doc_type, bytes, signature,
-                    acknowledged_at IS NOT NULL
+                    acknowledged_at IS NOT NULL, schema_version
              FROM documents ORDER BY install_epoch, device_sequence",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -210,6 +269,7 @@ impl LocalDb {
                 bytes: r.get(5)?,
                 signature: r.get(6)?,
                 acknowledged: r.get(7)?,
+                schema_version: r.get(8)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -237,5 +297,77 @@ impl LocalDb {
         self.conn
             .execute("DELETE FROM meta WHERE key = ?1", params![key])?;
         Ok(())
+    }
+}
+
+/// Marks the copy taken before the last migration as superseded, before the first document saved
+/// after that migration is committed (SYN-9): from then on `rollback` is refused. Written and
+/// synced to disk first, so a crash can only refuse a rollback, never allow a lossy one.
+pub(crate) fn mark_saved_after_update(db_path: &Path) -> Result<(), Error> {
+    let marker = saved_after_update_path(db_path);
+    if !previous_version_path(db_path).exists() || marker.exists() {
+        return Ok(());
+    }
+    File::create(&marker)?.sync_all()?;
+    if let Some(dir) = marker.parent() {
+        // The marker's directory entry is on disk too (where the platform allows opening it).
+        if let Ok(d) = File::open(dir) {
+            let _ = d.sync_all();
+        }
+    }
+    Ok(())
+}
+
+fn saved_after_update_path(db_path: &Path) -> PathBuf {
+    sibling(db_path, ".saved-after-update")
+}
+
+/// Where the copy of the database taken before a migration is kept, next to the database.
+fn previous_version_path(db_path: &Path) -> PathBuf {
+    sibling(db_path, ".before-update")
+}
+
+fn sibling(db_path: &Path, suffix: &str) -> PathBuf {
+    let mut name = db_path.file_name().unwrap_or_default().to_os_string();
+    name.push(suffix);
+    db_path.with_file_name(name)
+}
+
+/// Copies the database file, as it is before a migration, over the previous copy (SYN-9). The
+/// copy is complete and on disk before it replaces the old one.
+fn keep_previous_version(db_path: &Path) -> Result<(), Error> {
+    let copying = sibling(db_path, ".before-update-tmp");
+    std::fs::copy(db_path, &copying)?;
+    File::open(&copying)?.sync_all()?;
+    std::fs::rename(&copying, previous_version_path(db_path))?;
+    // The new copy holds every document saved so far.
+    let marker = saved_after_update_path(db_path);
+    if marker.exists() {
+        std::fs::remove_file(marker)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rollback_refused_after_a_document_was_saved() {
+        let dir = std::env::temp_dir().join(format!("pharmica-db-unit-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("pos.db");
+        std::fs::write(&db, b"migrated, then a bill").unwrap();
+        std::fs::write(previous_version_path(&db), b"before the update").unwrap();
+
+        mark_saved_after_update(&db).unwrap();
+
+        assert!(LocalDb::rollback(&db).is_err());
+        assert_eq!(std::fs::read(&db).unwrap(), b"migrated, then a bill");
+
+        // The next migration's copy holds every document again: rollback is allowed.
+        keep_previous_version(&db).unwrap();
+        assert!(LocalDb::rollback(&db).is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
