@@ -25,6 +25,7 @@ final class StateFeed
     public function __construct(
         private readonly RecoveryKeys $recoveryKeys,
         private readonly LeaseIssuer $leases,
+        private readonly PostedThrough $postedThrough,
     ) {}
 
     private const CURSOR = '/^[0-9]{1,19}$/';
@@ -57,7 +58,7 @@ final class StateFeed
                 'cashiers' => $this->cashiers($device->branchId, $cursor),
                 'deletions' => [],
             ],
-            'posted_through' => $this->postedThrough($device->branchId),
+            'posted_through' => $this->postedThrough->marks($device->branchId),
             'recovery_public_key' => Base64Url::encode($this->recoveryKeys->publicKeyFor($device->tenantId)),
             'lease_public_key' => Base64Url::encode($this->leases->publicKey()),
             'lease' => $this->leases->issue($device),
@@ -199,31 +200,6 @@ final class StateFeed
         ], DB::select(
             "select id, email, role, pin_hash from users where branch_id = ? and pin_hash is not null {$where} order by id",
             [$branchId, ...$bindings],
-        ));
-    }
-
-    /**
-     * One mark per (device, install epoch) registered in the branch: the highest device sequence
-     * posted, 0 if none (TXN-1, STK-10). Each device's documents post in sequence order.
-     */
-    private function postedThrough(int $branchId): array
-    {
-        return array_map(fn (object $m) => [
-            'device_id' => (int) $m->device_id,
-            'install_epoch' => (int) $m->install_epoch,
-            'device_sequence' => (int) $m->device_sequence,
-        ], DB::select(
-            "select e.device_id, e.install_epoch,
-                    coalesce((select max(i.device_sequence)
-                              from inbox i
-                              join document_postings p on p.tenant_id = i.tenant_id and p.inbox_id = i.id
-                              where i.tenant_id = e.tenant_id and i.device_id = e.device_id
-                                and i.install_epoch = e.install_epoch
-                                and p.status in ('posted', 'posted_flagged')), 0) as device_sequence
-             from device_epochs e
-             where e.branch_id = ?
-             order by e.device_id, e.install_epoch",
-            [$branchId],
         ));
     }
 
