@@ -23,7 +23,7 @@ Rules:
 7. **Uncounted products** (STK-7): the quantity is unknown, not negative. `V` is not kept (the product is left out of stock value), `rate` is always the last receipt's `(cost, units)`, or the activation trade price `(trade_price_paisa, trade_price_units)` before any receipt (Q-097). COGS = `round(rate.amount × q / rate.units)`, receipts post no variance, and no `NEGATIVE_STOCK` flag is raised (Q-097).
 8. A posting fact with amount 0 is not written.
 9. A sale line whose product has no rate at all (no receipt, no trade price) posts no COGS and is flagged `NO_COST` (Q-101).
-11. **Counts and opening stock** (STK-7, STK-10, slice 5b): an `opening_stock` document and a `stock_count` document post the same way. For an uncounted product the line is its first count (E11): opening units = counted − ledger quantity, `V = round(rate.amount × counted / rate.units)`, `OPENING_BALANCE = V − (receipt costs − COGS since go-live)`, and the product becomes counted. For a counted product the difference `d = counted − Q` is valued like a sale or receipt at the current average (`round(V × d / Q)` if `Q > 0`, else at the rate) and posted as `COUNT_VARIANCE` with the opposite sign (positive is a loss). A bill that happened before a count but posts after it (Q-098) posts its sale as usual, then moves its units back against the count; the same cost goes to `COUNT_VARIANCE` (negative) for a counted product, or to `OPENING_BALANCE` (positive) when the count was the product's first.
+11. **Counts and opening stock** (STK-7, STK-10, slice 5b): an `opening_stock` document and a `stock_count` document post the same way. For an uncounted product the line is its first count (E11): opening units = counted − ledger quantity, `V = round(rate.amount × counted / rate.units)`, `OPENING_BALANCE = V − (receipt costs − COGS since go-live)`, and the product becomes counted. For a counted product the difference `d = counted − Q` is valued like a sale or receipt at the current average (`round(V × d / Q)` if `Q > 0`, else at the rate) and posted as `COUNT_VARIANCE` with the opposite sign (positive is a loss). A bill that happened before a count but posts after it (Q-098) posts its sale as usual, then moves its units back against the count; the same cost goes to `COUNT_VARIANCE` (negative) for a counted product, or to `OPENING_BALANCE` (positive) when the count was the product's first (Q-104). An `opening_stock` line for a product that is already counted is refused (Q-104).
 10. An uncounted product's invoice that settles a quick-receive: the rate becomes the whole invoice line's `(cost, units)`, and the difference between the settled units' invoice cost (`round(line cost × quick-received units / line units)`) and their quick-receive cost goes entirely to `COST_VARIANCE`, since on-hand is unknown (Q-102).
 
 ## Examples
@@ -193,7 +193,7 @@ After E11's first count: `Q = 150`, `V = 67,500`, opening units 66. A bill for 2
 - Purchase returns (RET-4) and sales returns (RET-1): their own slice.
 - Output tax on sales under the registered profile: a later tax slice.
 - Sub-ledger reports (ACC-2): the reports slice.
-- "Controlled products are counted before go-live" (STK-7): enforced with the controlled register (SAF-4), not in slice 5b.
+- "Controlled products are counted before go-live" (STK-7): enforced with the controlled register (SAF-4), not in slice 5b (Q-107).
 
 ## Unresolved list
 

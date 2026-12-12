@@ -1,6 +1,6 @@
 # Core tables (contract)
 
-Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051, Q-054, Q-055, Q-056, Q-063, Q-064, Q-065, Q-066 and Q-069; 2026-12-12 by Q-092 to Q-097 (slice 5a) and Q-098 (slice 5b). Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
+Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051, Q-054, Q-055, Q-056, Q-063, Q-064, Q-065, Q-066 and Q-069; 2026-12-12 by Q-092 to Q-097 (slice 5a) and Q-098, Q-104 to Q-107 (slice 5b). Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
 
 Conventions:
 
@@ -96,6 +96,7 @@ Primary key `(tenant_id, id)`; unique `(tenant_id, code)`.
 | `journal_status` | text, `CHECK IN ('ok','missing','failing')` | yes | SYN-2 (latest reported by the device, Q-077; null until first reported) |
 | `journal_status_since` | timestamptz | yes | SYN-2 (device clock, as reported) |
 | `journal_status_reported_at` | timestamptz | yes | SYN-2 (server time of the report) |
+| `last_synced_at` | timestamptz | yes | STK-10 (server time of the device's latest push or `/sync/state` call; null until it first syncs; Q-106) |
 
 Primary key `(tenant_id, id)`; unique `(tenant_id, branch_id, code)`; unique `(tenant_id, branch_id, id)`, the target of the `enrolment_codes` device FK (SYN-3, Q-023).
 
