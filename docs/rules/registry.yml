@@ -10,7 +10,7 @@ TXN-3: not_yet
 TXN-4: not_yet
 TXN-5: required
 
-SYN-1: not_yet
+SYN-1: required # partly built (Q-076): offline cash, non-cash and udhaar sales within the cached credit limit, customer search and offline creation, pay-outs, cash closing; prescriptions, controlled medicines, provisional items and returns come with their own slices
 SYN-2: required
 SYN-3: required
 SYN-4: required
