@@ -3,6 +3,7 @@
 namespace App\Modules\Stock;
 
 use Illuminate\Database\Connection;
+use InvalidArgumentException;
 use OverflowException;
 
 /**
@@ -159,7 +160,7 @@ final class CostLedger
      */
     public function settle(CostState $state, int $lineUnits, int $lineCost, int $quickUnits, int $quickCost): array
     {
-        $settledCost = self::round($lineCost, $quickUnits, $lineUnits);
+        $settledCost = self::settledCost($lineCost, $quickUnits, $lineUnits);
         $difference = $settledCost - $quickCost;
         $state->changed = true;
 
@@ -183,8 +184,78 @@ final class CostLedger
     }
 
     /**
+     * The first count of an uncounted product (method rule 11, E11, E14; STK-7): $counted units on
+     * the shelf are valued at the rate, V = round(rate x counted / rate units), and the product
+     * becomes counted with Q = $counted. Returns the OPENING_BALANCE: V less the value already
+     * recorded since go-live ($recorded, receipt costs less COGS). The opening units, counted less
+     * the ledger quantity, are moved by the caller.
+     *
+     * @throws InvalidArgumentException when the product has no rate (not activated, never received)
+     */
+    public function firstCount(CostState $state, int $counted, int $recorded): int
+    {
+        if (! $state->hasRate()) {
+            throw new InvalidArgumentException("Product {$state->productId} has no cost: activate it with a trade price first.");
+        }
+
+        $value = self::round($state->rateAmount, $counted, $state->rateUnits);
+
+        $state->counted = true;
+        $state->quantity = $counted;
+        $state->value = $value;
+        $state->changed = true;
+
+        return $value - $recorded;
+    }
+
+    /**
+     * A count of a counted product (method rule 11, E12, E15, E16; STK-10): the difference
+     * d = counted - Q is valued like a sale or receipt at the current average, round(V x d / Q)
+     * while Q > 0, else at the rate, and added to V. Returns the COUNT_VARIANCE, the opposite of
+     * that value (positive is a loss).
+     *
+     * @throws InvalidArgumentException when Q <= 0, units differ and the product has no rate
+     */
+    public function recount(CostState $state, int $counted): int
+    {
+        $difference = $counted - $state->quantity;
+
+        if ($difference === 0) {
+            return 0;
+        }
+
+        if ($state->quantity > 0) {
+            $value = self::round($state->value, $difference, $state->quantity);
+        } elseif ($state->hasRate()) {
+            $value = self::round($state->rateAmount, $difference, $state->rateUnits);
+        } else {
+            throw new InvalidArgumentException("Product {$state->productId} has no cost rate to value the count difference.");
+        }
+
+        $state->quantity = $counted;
+        $state->value += $value;
+        $state->changed = true;
+
+        return -$value;
+    }
+
+    /**
+     * A late bill's units moved back against a count (Q-098, E12, E17): $units return to the
+     * balance with the $cost the sale took out of V, so the balance is the count again.
+     */
+    public function restore(CostState $state, int $units, int $cost): void
+    {
+        $state->quantity += $units;
+
+        if ($state->counted) {
+            $state->value += $cost;
+            $state->changed = true;
+        }
+    }
+
+    /**
      * Writes a changed cost state. A counted product with Q > 0 after posting has the rate (V, Q).
-     * Whether a product is counted is not changed here (slice 5b).
+     * A first count sets counted (STK-7); nothing unsets it.
      *
      * @param  object  $tenancy  tenant_id, legal_entity_id, branch_id
      */
@@ -203,7 +274,7 @@ final class CostLedger
             'insert into product_costs (tenant_id, legal_entity_id, branch_id, product_id, counted, value_paisa, rate_amount_paisa, rate_units, change_xid)
              values (?, ?, ?, ?, ?, ?, ?, ?, pg_current_xact_id())
              on conflict (tenant_id, branch_id, product_id) do update
-             set value_paisa = excluded.value_paisa, rate_amount_paisa = excluded.rate_amount_paisa, rate_units = excluded.rate_units',
+             set counted = excluded.counted, value_paisa = excluded.value_paisa, rate_amount_paisa = excluded.rate_amount_paisa, rate_units = excluded.rate_units',
             [
                 $tenancy->tenant_id, $tenancy->legal_entity_id, $tenancy->branch_id, $state->productId,
                 $state->counted, $state->counted ? $state->value : 0, $state->rateAmount, $state->rateUnits,
@@ -227,6 +298,21 @@ final class CostLedger
              values (?, ?, ?, ?, ?, ?, ?, ?)',
             [$tenancy->tenant_id, $tenancy->legal_entity_id, $tenancy->branch_id, $documentId, $lineId, $productId, $category, $amount],
         );
+    }
+
+    /**
+     * Receipt cost of an invoice line (method rule 1, D10, Q-094): billed packs x rate - discount,
+     * plus the tax unless the tenant is registered (then the tax is INPUT_TAX, outside cost).
+     */
+    public static function receiptCost(int $billedPacks, int $ratePaisa, int $discountPaisa, int $taxPaisa, bool $registered): int
+    {
+        return self::multiply($billedPacks, $ratePaisa) - $discountPaisa + ($registered ? 0 : $taxPaisa);
+    }
+
+    /** The invoice cost of the quick-received units an invoice line settles, pro rata to units (STK-6, Q-102). */
+    public static function settledCost(int $lineCost, int $quickUnits, int $lineUnits): int
+    {
+        return self::round($lineCost, $quickUnits, $lineUnits);
     }
 
     /** $a x $b for money and quantities; never lets an overflow turn into a float. */
