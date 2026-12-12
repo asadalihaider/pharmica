@@ -16,12 +16,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 6b | Customer selection | merged 2026-12-11 (asadalihaider/pharmica#5); manual acceptance pending on Windows | 6586884 |
 | 7 | Offline hardening | merged 2026-12-12 (asadalihaider/pharmica#6); manual acceptance pending on Windows | a18d917 |
 | 5a | Costing and purchases | merged (7c6c3bf) | |
-| 5b | Opening stock and counts | in progress on branch `slice-5b-opening-stock-counts` | |
+| 5b | Opening stock and counts | PR open, branch `slice-5b-opening-stock-counts` | |
 | 8 | Store setup (online MVP) | not started | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 5b (in progress). Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
+Current slice: 5b (PR open; 8 starts after the merge). Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
 
 ## Arbiter answers pending owner review
 
@@ -592,4 +592,13 @@ Filament:
 - `test_STK_10_count_screen_posts_count`
 - `test_STK_10_count_screen_warns_device_not_synced_since_start` (Q-106)
 - `test_STK_10_cashier_cannot_open_count_screens`
+
+#### Result
+
+- Tests: "Slice 5b tests" (e18563b); fix 1 (c4fae7a, Q-108).
+- Implementation in 8 small commits: migration; shared posted-through marks; device last sync; cost ledger first count and recount with a shared receipt cost; count inputs; count poster; late-bill adjustments; back-office screens.
+- Review round 1: no blocking code findings (two blocking process findings: an uncommitted test fix and a clashing test run, both resolved). Three minors fixed: stale-device warning on both screens, shared receipt-cost formula, sync comments. Round 2: no blocking findings. Minor, left as is: the first count's settled quick-receive share and registered-tax paths have no dedicated test.
+- Result: server 224/224; pint, rules:check (27 required rules), migration checksums clean; POS unchanged and passing.
+- Owner answers this slice: Q-104 to Q-107. Arbiter answer pending owner review: Q-108.
+- Note: only one suite run may use `pharmica_test` at a time.
 
