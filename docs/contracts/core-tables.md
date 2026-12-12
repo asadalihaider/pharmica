@@ -37,7 +37,7 @@ Not tenant-owned; the application role reads only the row matching `app.tenant_i
 | `id` | bigint | no | TEN-1, TEN-3 |
 | `paid_through_date` | date | yes | SYN-4, PRM-6 (Q-078; null until billing records a payment, Q-083) |
 
-`expires_at` of a lease is the earlier of `issued_at` + 14 days and the end of `paid_through_date` + `LICENCE_GRACE_DAYS` (config, default 7), in Asia/Karachi. While `paid_through_date` is null, only the 14-day cap applies (Q-083, pending owner review).
+`expires_at` of a lease is the earlier of `issued_at` + 14 days and the end of `paid_through_date` + `LICENCE_GRACE_DAYS` (config, default 7), in Asia/Karachi. While `paid_through_date` is null, only the 14-day cap applies (Q-083).
 
 ### `tenant_keys`
 One X25519 recovery key pair per tenant (SYN-2, Q-047). Insert-only.
