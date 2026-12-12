@@ -14,12 +14,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 4 | Shell skeleton | merged 2026-12-11 (asadalihaider/pharmica#2); manual acceptance pending on Windows | 892d9d4 |
 | 6 | Khata, tenders and cash closing | merged 2026-12-11 (asadalihaider/pharmica#4); manual acceptance pending on Windows | cfe5189 |
 | 6b | Customer selection | merged 2026-12-11 (asadalihaider/pharmica#5); manual acceptance pending on Windows | 6586884 |
-| 7 | Offline hardening | in progress on branch `slice-7-offline-hardening`; manual acceptance on Windows to follow | |
+| 7 | Offline hardening | PR open, branch `slice-7-offline-hardening`; manual acceptance pending on Windows | |
 | 5 | Costing and purchases | hard stop until the accountant's worked examples (ENG-2) are provided | |
 
 Order: 4, 6, 6b, 7, then 5.
 
-Current slice: 7 (in progress)
+Current slice: 7 (PR open; slice 5 is a hard stop until the accountant's worked examples, ENG-2)
 
 ## Arbiter answers pending owner review
 
@@ -487,4 +487,13 @@ POS (Vitest):
 - Implementation (uncommitted): server 170/170, Rust 75/75, Vitest 11/11, lint clean.
 - Review round 1: two blocking findings. (1) Rollback could discard documents saved after the update (SYN-9, SYN-3): sent to the implementer. (2) Restarting the shell clears the PIN lock and back-off: arbiter ESCALATE, Q-085. Minor findings: a sale just after 5 idle minutes could slip through before the lock engaged (sent to the implementer); Q-086 (lease key for older devices), Q-087 (recovery key for existing tenants), Q-088 (who sets the journal folder) escalated; Q-089 answered by the arbiter.
 - Stopped 2026-12-12: arbiter ESCALATE on Q-085 to Q-088. Owner answered the same day: option (1) for each. Contracts amended: `lease_public_key` in StateResponse (Q-086), recovery key created on first need (Q-087), `role` in CashierItem (Q-088). Q-085 is shell behaviour: open locked; wrong-PIN count and wait stored in the encrypted database, measured with the device-time checkpoint.
+
+#### Result
+
+- Tests: "Slice 7 tests" (a96e833), "(fix 1)" (7f36eec, Q-084), "(fix 2)" (2790e22: Q-090 and tests for Q-085 to Q-088 and the rollback refusal).
+- Implementation in 18 small commits: migration; key config; recovery key and key backup endpoint; lease issuer; cashier PINs and `users:set-pin`; registration, documents and state; shift_close v2; fork and late-closing flags; shell dependencies; clock and volumes; local schema v4 and safe rollback; journal; lease; PIN lock; Pos wiring; Tauri commands; lock screen and banners; screen wiring.
+- Review round 1: two blocking (rollback could lose bills; a restart cleared the lock), both fixed. Review round 2: no blocking findings. Minor, left as is: before the first server time the PIN wait uses the PC clock (cannot happen in practice, since cashiers only arrive with a state pull); a branch with no PINs set cannot unlock a counter, so `users:set-pin` is a setup step.
+- Result: server 173/173, Rust 81/81, Vitest 11/11; pint, rules:check (22 required rules), migration checksums, tsc, cargo fmt, clippy clean.
+- Open for the owner: Q-076, Q-083; arbiter answers pending review: Q-084, Q-089, Q-090.
+- Manual acceptance pending (Windows 10 or 11): journal on a real USB stick (insert, remove, full); the database key in Windows secure storage; lock and unlock on the installed shell, including after a restart; clock set wrong at shift open; migration copy and rollback on an installed update; set PINs with `users:set-pin` before a pilot counter is used.
 
