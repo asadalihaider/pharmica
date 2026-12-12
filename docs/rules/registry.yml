@@ -26,7 +26,7 @@ STK-3: required
 STK-4: not_yet
 STK-5: not_yet
 STK-6: required # licence restriction warning waits for catalog restriction data (Q-096)
-STK-7: not_yet
+STK-7: required # partly built (as Q-076): slice 5a costs uncounted products; opening stock, progressive onboarding and the first count come in slice 5b
 STK-8: not_yet
 STK-9: not_yet
 STK-10: not_yet
