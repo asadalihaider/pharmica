@@ -122,6 +122,8 @@ class ReceivingScreensTest extends TestCase
         $paths = ['/admin/supplier-invoices/create', '/admin/quick-receives/create', '/admin/suppliers'];
 
         foreach ([[$owner, 200], [$this->manager, 200], [$cashier, 403], [$qp, 403]] as [$userId, $status]) {
+            // A fresh session per user: AuthenticateSession logs out a session whose user changes (Q-100).
+            session()->invalidate();
             foreach ($paths as $path) {
                 Auth::forgetGuards();
                 $this->withSession([$sessionKey => $userId])
