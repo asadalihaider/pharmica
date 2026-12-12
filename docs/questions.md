@@ -520,3 +520,7 @@ Question: STK-6 splits a quick-receive's cost difference by on-hand stock, but a
 Options seen: (1) rate = the whole invoice line's (cost, units) (method rule 7), and the whole difference D goes to `COST_VARIANCE`, since on-hand is unknown and the units already sold were costed at the quick-receive price; (2) rate = the whole line, difference recorded nowhere; (3) keep the code.
 Status: answered 2026-12-12 by the owner: option (1): rate = the whole invoice line's (cost, units); the whole difference goes to `COST_VARIANCE`; worked example E13.
 
+## Q-103 Q-101, TXN-1: Earlier tests that sell unpriced products
+Question: after Q-101, 32 earlier tests fail: they sell products never activated in the branch (no trade price), or the suspense product, and expect `posted` or a flag list without `NO_COST`.
+Status: answered by arbiter 2026-12-12, pending owner review. The tests are wrong (flags.md §1 and the `NO_COST` row; Q-101). Where a test is not about an unpriced product, its fixture activates the product with a trade price (STK-7; core-tables.md); where it is (suspense, unknown or provisional product), it expects `NO_COST` and `posted_flagged`. Fixed as "Slice 5a tests (fix 3)".
+

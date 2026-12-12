@@ -25,7 +25,7 @@ Current slice: 5a (in progress). Owner decision Q-091: Claude prepares the provi
 
 ## Arbiter answers pending owner review
 
-None (Q-084, Q-089 and Q-090 confirmed by the owner 2026-12-12).
+- Q-103 (earlier tests that sell unpriced products are wrong after Q-101; fixed in "Slice 5a tests (fix 3)").
 
 ## Slices
 
