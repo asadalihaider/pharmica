@@ -19,7 +19,7 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 
 Order: 4, 6, 6b, 7, then 5.
 
-Current slice: 7 (in progress; stopped at review round 1 for the owner's answers to Q-085 to Q-088)
+Current slice: 7 (in progress)
 
 ## Arbiter answers pending owner review
 
@@ -477,5 +477,5 @@ POS (Vitest):
 - Tests: "Slice 7 tests" (a96e833); "Slice 7 tests (fix 1)" (7f36eec) after the arbiter confirmed three tests wrong (Q-084).
 - Implementation (uncommitted): server 170/170, Rust 75/75, Vitest 11/11, lint clean.
 - Review round 1: two blocking findings. (1) Rollback could discard documents saved after the update (SYN-9, SYN-3): sent to the implementer. (2) Restarting the shell clears the PIN lock and back-off: arbiter ESCALATE, Q-085. Minor findings: a sale just after 5 idle minutes could slip through before the lock engaged (sent to the implementer); Q-086 (lease key for older devices), Q-087 (recovery key for existing tenants), Q-088 (who sets the journal folder) escalated; Q-089 answered by the arbiter.
-- Stopped 2026-12-12: arbiter ESCALATE on Q-085 to Q-088.
+- Stopped 2026-12-12: arbiter ESCALATE on Q-085 to Q-088. Owner answered the same day: option (1) for each. Contracts amended: `lease_public_key` in StateResponse (Q-086), recovery key created on first need (Q-087), `role` in CashierItem (Q-088). Q-085 is shell behaviour: open locked; wrong-PIN count and wait stored in the encrypted database, measured with the device-time checkpoint.
 

@@ -49,7 +49,7 @@ One X25519 recovery key pair per tenant (SYN-2, Q-047). Insert-only.
 | `recovery_secret_sealed` | bytea | no | SYN-2 (the private key encrypted with `RECOVERY_KEK` from the environment, libsodium secretbox, nonce prefixed; never `APP_KEY`) |
 | `created_at` | timestamptz | no | SYN-2 |
 
-Created when the tenant's first device registers if missing. The application role may insert and select its own tenant's row; it never updates or deletes.
+Created on first need, at a device registration or a `/sync/state` pull, if missing (Q-087); never replaced. The application role may insert and select its own tenant's row; it never updates or deletes.
 
 ### `device_key_backups`
 The device's SQLite database key sealed to the tenant recovery key (SYN-2, Q-048). Insert-only.
@@ -269,7 +269,7 @@ Slice 2 defines `users`. Slice 7 adds:
 | `pin_hash` | text | yes | SYN-7 (Argon2id PHC string from PHP `password_hash(PASSWORD_ARGON2ID)`; PINs are 4 to 6 digits; set by `users:set-pin {tenant} {email}`, Q-079) |
 | `change_xid` | xid8 | no | SYN-5, SYN-7 (change tracking, below) |
 
-`/sync/state` `cashiers` lists the users of the device's branch with a non-null `pin_hash`; `name` is `email` until users have a display name (Q-079).
+`/sync/state` `cashiers` lists the users of the device's branch with a non-null `pin_hash`, with their `role`; `name` is `email` until users have a display name (Q-079, Q-088).
 
 ### Change tracking for `/sync/state` (SYN-5, Q-054)
 

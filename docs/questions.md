@@ -436,22 +436,22 @@ Status: answered by arbiter 2026-12-12, pending owner review. All three tests ar
 ## Q-085 SYN-7, Q-079: The PIN lock across a restart
 Question: the shell opens unlocked and keeps the wrong-PIN count and wait in memory, so closing and reopening it clears the lock and resets the back-off (unlimited guesses, 5 per restart). Q-079 does not say what a restart does.
 Options seen: (1) open locked, and store the wrong-PIN count and the end of the wait in the encrypted SQLite database, measured with the device-time checkpoint like the lease so turning the clock back does not shorten it; (2) open locked, count kept in memory; (3) keep what is built and accept the restart bypass.
-Status: open. Arbiter ESCALATE 2026-12-12 (slice 7 review round 1, blocking).
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
 
 ## Q-086 SYN-4, Q-078: The lease key for a device registered before slice 7
 Question: `lease_public_key` comes only in RegisterResponse, so a device registered before slice 7 never stores a lease and never lapses until it re-enrols.
 Options seen: (1) StateResponse also carries `lease_public_key` (required), so every device gets it at its next pull; (2) re-enrol every existing counter with a bound code (new install epoch); (3) build the key into the shell.
-Status: open. Arbiter ESCALATE 2026-12-12.
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
 
 ## Q-087 SYN-2, Q-047: Creating the tenant recovery key for an existing tenant
 Question: core-tables.md says the key is created when the tenant's first device registers, but StateResponse requires `recovery_public_key`, and tenants enrolled before slice 7 have none. The implementation also creates it on a state pull.
 Options seen: (1) amend core-tables.md to "created on first need (registration or state pull) if missing", which is what is built; (2) an Artisan command run once to create keys for existing tenants; (3) re-enrol existing devices.
-Status: open. Arbiter ESCALATE 2026-12-12.
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
 
 ## Q-088 SYN-2, Q-077: Who may set the journal folder
 Question: Q-077 says a manager picks the folder, but CashierItem has no role, so the device cannot tell a manager from a cashier; any unlocked user can set it now.
 Options seen: (1) CashierItem carries `role` (`owner`, `manager`, `qp`, `cashier`, from `users.role`) and the shell lets only an owner or manager set the folder; (2) set the folder only from the back office; (3) accept any unlocked user for R1 and amend Q-077.
-Status: open. Arbiter ESCALATE 2026-12-12.
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
 
 ## Q-089 SYN-8, Q-081: LATE_SHIFT_CLOSE for a shift opened with a confirmed date
 Question: for a shift whose date the cashier confirmed because the clock looked wrong, `closed_at` still comes from the wrong PC clock, so a fast clock flags every such closing and a slow clock hides real late closings.
