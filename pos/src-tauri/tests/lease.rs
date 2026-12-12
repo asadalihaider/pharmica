@@ -95,6 +95,8 @@ fn test_SYN_4_lease_with_bad_signature_ignored() {
     ] {
         rig.server.with(|s| s.lease = reply.clone());
         rig.advance(HOUR);
+        // An hour without input locks the POS (Q-079, Q-090): the cashier unlocks first.
+        rig.wake();
         let sale = rig.sell(1);
         let _ = rig.pos().sync();
 

@@ -3,7 +3,8 @@
 //! shift is open; an update never deletes unsynced data. The signed updater and the rings are a
 //! later slice.
 //!
-//! The old database is built here exactly as the slice-6b shell (schema version 3) left it.
+//! The old database is built here exactly as the slice-6b shell (schema version 3) left it. It
+//! also serves SYN-4 (Q-086): such a device was registered without a lease public key.
 //! The test-facing API is described at the top of `support/mod.rs` (slice 7).
 #![allow(non_snake_case)]
 
@@ -436,4 +437,91 @@ fn test_SYN_9_upgrade_keeps_unsynced_documents() {
     let next = pos.complete_sale(&Rig::sale_of(1)).unwrap();
     assert_eq!(next.device_sequence, 4);
     assert_eq!(next.receipt_number, "B2-W3-E2-000004");
+}
+
+#[test]
+fn test_SYN_9_rollback_refused_after_new_documents() {
+    let dir = TempDir::new();
+    let path = dir.0.join("pos.db");
+    let (keys, _) = slice_6b_database(&path);
+    let clock = FakeClock::at(t0());
+    let server = fake_server_at(&clock);
+
+    // The update, then a sync (cashiers) and a new sale on the new version.
+    let mut pos = open_upgraded(&path, &keys, &server, &clock);
+    pos.sync().expect("sync after the update");
+    if pos.is_locked().unwrap() {
+        pos.unlock(CASHIER_USER_ID, PIN).unwrap();
+    }
+    let sale = pos.complete_sale(&Rig::sale_of(1)).unwrap();
+    drop(pos);
+    let migrated = std::fs::read(&path).unwrap();
+
+    // Rolling back would lose that sale: refused, and the database is left as it is.
+    assert!(
+        LocalDb::rollback(&path).is_err(),
+        "no rollback over documents made after the update"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), migrated);
+    let pos = open_upgraded(&path, &keys, &server, &clock);
+    let held = held_summary(&pos);
+    assert!(held.iter().any(|d| d.0 == sale.doc_id), "the sale is kept");
+    assert!(user_version(&path, &keys) > 3, "still the new version");
+}
+
+#[test]
+fn test_SYN_4_lease_key_from_state_for_device_registered_earlier() {
+    let dir = TempDir::new();
+    let path = dir.0.join("pos.db");
+    let (keys, _) = slice_6b_database(&path);
+    let clock = FakeClock::at(t0());
+    let server = fake_server_at(&clock);
+
+    // Registered before slice 7: no lease public key stored, so no lease can be verified.
+    server.with(|s| s.state_lease_key = false);
+    let mut pos = open_upgraded(&path, &keys, &server, &clock);
+    assert_eq!(pos.lease().unwrap(), None);
+    pos.sync().expect("sync without a lease key");
+    assert_eq!(
+        pos.lease().unwrap(),
+        None,
+        "an unverifiable lease is not kept"
+    );
+
+    // /sync/state brings the key (Q-086): the lease is verified and stored.
+    server.with(|s| s.state_lease_key = true);
+    clock.advance(HOUR);
+    pos.sync().expect("sync with the lease key in state");
+    let lease = pos
+        .lease()
+        .unwrap()
+        .expect("a lease kept once the key came with state");
+    assert_eq!(
+        (lease.tenant_id, lease.device_id, lease.install_epoch),
+        (TENANT_ID, DEVICE_ID, 2)
+    );
+    assert_eq!(lease.issued_at, rfc3339(t0() + HOUR));
+    assert_eq!(lease.expires_at, rfc3339(t0() + HOUR + 14 * DAY));
+
+    // The key is kept: after a restart, with state no longer carrying it, leases are still
+    // verified (a bad signature is ignored, a good one renews).
+    drop(pos);
+    server.with(|s| {
+        s.state_lease_key = false;
+        s.lease = LeaseReply::BadSignature {
+            ttl_secs: 60 * 86_400,
+        };
+    });
+    clock.advance(HOUR);
+    let mut pos = open_upgraded(&path, &keys, &server, &clock);
+    let _ = pos.sync();
+    assert_eq!(pos.lease().unwrap(), Some(lease.clone()));
+    server.with(|s| {
+        s.lease = LeaseReply::Valid {
+            ttl_secs: 14 * 86_400,
+        }
+    });
+    pos.sync().unwrap();
+    let renewed = pos.lease().unwrap().unwrap();
+    assert_eq!(renewed.issued_at, rfc3339(t0() + 2 * HOUR));
 }

@@ -12,7 +12,8 @@ use Tests\TestCase;
  * change_xid; sync-api.yaml StateChanges.cashiers and CashierItem; Q-079). `users:set-pin
  * {tenant} {email}` stores an Argon2id PHC string from PHP's password_hash for a 4 to 6 digit
  * PIN. /sync/state lists the users of the device's branch with a PIN as
- * {user_id, name (the email), pin_hash}, re-sent when the user row changes.
+ * {user_id, name (the email), role (users.role, Q-088), pin_hash}, re-sent when the user row
+ * changes.
  */
 class CashierPinTest extends TestCase
 {
@@ -35,12 +36,22 @@ class CashierPinTest extends TestCase
         foreach ($response->json('changes.cashiers') as $item) {
             $keys = array_keys($item);
             sort($keys);
-            $this->assertSame(['name', 'pin_hash', 'user_id'], $keys);
+            $this->assertSame(['name', 'pin_hash', 'role', 'user_id'], $keys);
             $cashiers[$item['user_id']] = ['name' => $item['name'], 'pin_hash' => $item['pin_hash']];
         }
         ksort($cashiers);
 
         return $cashiers;
+    }
+
+    /** @return array<int, string> the role of each cashier in the response, by user ID */
+    private function rolesOf(TestResponse $response): array
+    {
+        $this->cashiersOf($response);
+        $roles = array_column($response->json('changes.cashiers'), 'role', 'user_id');
+        ksort($roles);
+
+        return $roles;
     }
 
     private function storePinHash(int $userId, string $pin): string
@@ -188,5 +199,31 @@ class CashierPinTest extends TestCase
         $xid = $db->selectOne('select pg_current_xact_id()::text as x')->x;
         $db->commit();
         $this->assertSame($xid, $db->selectOne('select change_xid::text as x from users where id = ?', [$imran])->x);
+    }
+
+    public function test_SYN_7_cashiers_carry_role(): void
+    {
+        $device = $this->makeDevice($this->acme, 'W1');
+        $owner = $this->makeUser($this->acme, 'owner', 'owner@acme.example');
+        $manager = $this->makeUser($this->acme, 'manager', 'manager@acme.example');
+        $qp = $this->makeUser($this->acme, 'qp', 'qp@acme.example');
+        $cashier = $this->makeUser($this->acme, 'cashier', 'cashier@acme.example');
+        foreach ([$owner, $manager, $qp, $cashier] as $userId) {
+            $this->storePinHash($userId, '2468');
+        }
+
+        $full = $this->state($device);
+
+        $full->assertOk()->assertJsonPath('full', true);
+        $this->assertSame(
+            [$owner => 'owner', $manager => 'manager', $qp => 'qp', $cashier => 'cashier'],
+            $this->rolesOf($full),
+        );
+
+        // A role change re-sends the user with the new role.
+        $this->fixture()->update("update users set role = 'manager' where id = ?", [$cashier]);
+        $changed = $this->state($device, $full->json('cursor'));
+        $changed->assertOk()->assertJsonPath('full', false);
+        $this->assertSame([$cashier => 'manager'], $this->rolesOf($changed));
     }
 }

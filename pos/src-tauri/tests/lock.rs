@@ -32,8 +32,13 @@ fn rig_with_cashiers() -> Rig {
     serve_cashiers(
         &rig.server,
         vec![
-            cashier_item(CASHIER_USER_ID, "cashier@acme.example", PIN_HASH),
-            cashier_item(OTHER_CASHIER_ID, "sana@acme.example", OTHER_PIN_HASH),
+            cashier_item(CASHIER_USER_ID, "cashier@acme.example", "cashier", PIN_HASH),
+            cashier_item(
+                OTHER_CASHIER_ID,
+                "sana@acme.example",
+                "cashier",
+                OTHER_PIN_HASH,
+            ),
         ],
     );
     rig.pos().register("ABCD2345").unwrap();
@@ -78,6 +83,7 @@ fn test_SYN_7_cashiers_stored_from_state() {
         vec![cashier_item(
             OTHER_CASHIER_ID,
             "sana@acme.example",
+            "cashier",
             PIN_1357_HASH,
         )],
     );
@@ -101,6 +107,7 @@ fn test_SYN_7_cashiers_stored_from_state() {
         vec![cashier_item(
             CASHIER_USER_ID,
             "cashier@acme.example",
+            "cashier",
             PIN_HASH,
         )],
     );
@@ -237,4 +244,86 @@ fn test_SYN_7_locks_after_inactivity_keeping_sale() {
     assert_eq!(done.device_sequence, first.device_sequence + 1);
     let doc = held_document(rig.pos(), &done.doc_id);
     assert_eq!(doc["shift_id"], serde_json::json!(shift.shift_id));
+}
+
+#[test]
+fn test_SYN_7_shell_opens_locked() {
+    let mut rig = rig_with_cashiers();
+    let first = rig.sell(1);
+
+    // A restart, with no time passing: the shell opens locked (Q-085).
+    rig.reopen_locked();
+    assert!(rig.pos().is_locked().unwrap(), "opens locked");
+    rig.pos().touch().unwrap();
+    assert!(rig.pos().is_locked().unwrap(), "input does not unlock it");
+    let held = rig.pos().held_documents().unwrap().len();
+    let printed = rig.printer.printed().len();
+    let sale = rig.pos().complete_sale(&Rig::sale_of(1));
+    assert!(matches!(sale, Err(Error::Locked)), "sale: {sale:?}");
+    assert_eq!(rig.pos().held_documents().unwrap().len(), held);
+    assert_eq!(rig.printer.printed().len(), printed);
+
+    // A cashier's PIN unlocks it, and selling goes on.
+    rig.pos()
+        .unlock(OTHER_CASHIER_ID, OTHER_PIN)
+        .expect("unlock after open");
+    assert!(!rig.pos().is_locked().unwrap());
+    let next = rig.sell(1);
+    assert_eq!(next.device_sequence, first.device_sequence + 1);
+
+    // A shell that has never been registered also opens locked.
+    let mut fresh = Rig::fresh_at(FakeClock::at(t0()));
+    assert!(fresh.pos().is_locked().unwrap());
+}
+
+#[test]
+fn test_SYN_7_pin_back_off_survives_restart() {
+    let mut rig = rig_with_cashiers();
+    lock(&mut rig);
+    for attempt in 1..=5 {
+        assert!(
+            rig.pos().unlock(CASHIER_USER_ID, "0000").is_err(),
+            "wrong PIN {attempt}"
+        );
+    }
+    assert!(rig.pos().unlock(CASHIER_USER_ID, PIN).is_err(), "waiting");
+    rig.pos().tick().unwrap();
+
+    // A restart does not end the wait.
+    rig.restart_locked();
+    assert!(rig.pos().is_locked().unwrap());
+    assert!(
+        rig.pos().unlock(CASHIER_USER_ID, PIN).is_err(),
+        "still waiting after a restart"
+    );
+
+    // Nor does turning the PC clock back, or forward, and restarting again.
+    rig.clock().set_skew(-86_400);
+    rig.restart_locked();
+    assert!(
+        rig.pos().unlock(CASHIER_USER_ID, PIN).is_err(),
+        "still waiting with the clock turned back"
+    );
+    rig.clock().set_skew(86_400);
+    rig.restart_locked();
+    assert!(
+        rig.pos().unlock(CASHIER_USER_ID, PIN).is_err(),
+        "still waiting with the clock turned forward"
+    );
+    assert!(rig.pos().is_locked().unwrap());
+
+    // The count is kept too: after the wait, a 6th wrong PIN doubles it to 2 minutes.
+    rig.advance(Duration::from_secs(3 * 60));
+    assert!(rig.pos().unlock(CASHIER_USER_ID, "0000").is_err());
+    assert!(
+        rig.pos().unlock(CASHIER_USER_ID, PIN).is_err(),
+        "the 6th wrong PIN starts a wait"
+    );
+    rig.advance(Duration::from_secs(119));
+    assert!(rig.pos().unlock(CASHIER_USER_ID, PIN).is_err());
+    rig.advance(Duration::from_secs(1));
+    rig.pos()
+        .unlock(CASHIER_USER_ID, PIN)
+        .expect("the right PIN after the doubled wait");
+    assert!(!rig.pos().is_locked().unwrap());
 }

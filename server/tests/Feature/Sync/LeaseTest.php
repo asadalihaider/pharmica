@@ -143,6 +143,32 @@ class LeaseTest extends TestCase
         $this->assertSame(2, $this->leaseFromState()['install_epoch']);
     }
 
+    public function test_SYN_4_state_carries_lease_public_key(): void
+    {
+        // The registered device: the same key on full and incremental pulls.
+        $full = $this->state($this->device);
+        $full->assertOk()->assertJsonPath('full', true);
+        $this->assertSame($this->leaseKey, $this->publicKeyIn($full, 'lease_public_key'));
+        $incremental = $this->state($this->device, $full->json('cursor'));
+        $incremental->assertOk()->assertJsonPath('full', false);
+        $this->assertSame($this->leaseKey, $this->publicKeyIn($incremental, 'lease_public_key'));
+
+        // A device registered before slice 7 (no lease key from registration) gets it from state,
+        // and it verifies the lease in the same response (Q-086).
+        $earlier = $this->makeDevice($this->acme, 'W2');
+        $state = $this->state($earlier);
+        $state->assertOk();
+        $key = $this->publicKeyIn($state, 'lease_public_key');
+        $this->assertSame($this->leaseKey, $key);
+        $lease = $this->verifiedLease($state, $key);
+        $this->assertSame([$this->acme['tenant_id'], $earlier['device_id'], 1], [$lease['tenant_id'], $lease['device_id'], $lease['install_epoch']]);
+
+        // The server's key, the same for another tenant.
+        $globex = $this->makeTenant('globex');
+        $theirs = $this->makeDevice($globex, 'W1');
+        $this->assertSame($this->leaseKey, $this->publicKeyIn($this->state($theirs)->assertOk(), 'lease_public_key'));
+    }
+
     public function test_SYN_4_lease_expires_14_days_after_issue(): void
     {
         // Paid well beyond the 14 days: the 14-day cap applies.

@@ -115,16 +115,25 @@
 //!   open, from the later of the saved checkpoint and the last server time); once lapsed,
 //!   `complete_sale` and `record_payout` return `Error::LeaseLapsed` (saving and printing nothing)
 //!   until a sync brings a lease that has not expired. Closing and syncing always work.
-//! - Cashiers and the lock (SYN-7, Q-079): `Pos::cashiers(&self) -> Result<Vec<Cashier>, Error>`
-//!   with `Cashier { user_id: i64, name: String }` (order not specified; tests sort), from
+//! - Cashiers and the lock (SYN-7, Q-079, Q-085, Q-088): `Pos::cashiers(&self) -> Result<Vec<Cashier>, Error>`
+//!   with `Cashier { user_id: i64, name: String, .. }` (the role is stored but not read by the tests) (order not specified; tests sort), from
 //!   `/sync/state` `cashiers` (a full pull replaces them). `Pos::touch(&mut self) -> Result<(), Error>`
 //!   records input; after 5 minutes on the monotonic clock without input the POS is locked
 //!   (`Pos::is_locked(&mut self) -> Result<bool, Error>`), and input does not unlock it; while
 //!   locked `complete_sale` returns `Error::Locked`. `Pos::unlock(&mut self, user_id: i64, pin: &str)
 //!   -> Result<(), Error>` checks the PIN offline against that cashier's Argon2id hash. After 5
 //!   wrong PINs every attempt is refused for 1 minute, and each further wrong PIN doubles the wait;
-//!   a refused attempt is not counted, and an unlock resets the count. Whether the POS starts
-//!   locked when opened is not specified (tests call `Rig::wake`).
+//!   a refused attempt is not counted, and an unlock resets the count. The shell opens locked,
+//!   and the wrong-PIN count and the end of the wait are kept in the device database, measured
+//!   in device time like the lease, so a restart or a clock turned back or forward does not
+//!   shorten the wait (Q-085). `Rig::reopen`, `Rig::restart`, `Rig::ready` and `Rig::ready_at`
+//!   unlock as CASHIER_USER_ID when the shell knows that cashier; `Rig::reopen_locked` does not.
+//! - Journal folder by role (Q-088): `set_journal_folder` works only while the POS was last
+//!   unlocked by an owner or manager (`/sync/state` `cashiers` `role`); otherwise it returns an
+//!   error (a new `Error::Forbidden` is suggested; the tests only require an `Err`) and changes
+//!   nothing. CASHIER_USER_ID is a cashier; MANAGER_USER_ID is a manager (`Rig::unlock_as`).
+//! - `/sync/state` also carries `lease_public_key` (Q-086): a device that has none stored (one
+//!   registered before slice 7) takes it from state and from then on verifies and stores leases.
 //! - Clock check (SYN-8, Q-081): `Pos::check_clock(&self) -> Result<ClockCheck, Error>` with
 //!   `ClockCheck { looks_wrong: bool, device_time: String, device_date: String }` (local, by the
 //!   UTC offset). `open_shift(float)` returns `Error::ClockConfirmationNeeded` and opens nothing
@@ -140,7 +149,8 @@
 //!
 //! The fake server now sends `recovery_public_key` and `lease_public_key` on registration, a
 //! `lease` on every documents and state response (signed with `lease_signing_key()`, issued at
-//! the server's time), `recovery_public_key` on state, `cashiers` in state changes, and answers
+//! the server's time), `recovery_public_key` and `lease_public_key` on state (the latter unless
+//! `state_lease_key` is false), `cashiers` with `role` in state changes, and answers
 //! POST /devices/key-backup.
 
 #![allow(dead_code)]
@@ -180,6 +190,9 @@ pub const OTHER_CASHIER_ID: i64 = 6;
 pub const OTHER_PIN: &str = "0421";
 pub const OTHER_PIN_HASH: &str =
     "$argon2id$v=19$m=1024,t=1,p=1$swAV9iC34mSJ37rgKRavLA$WHXrERpWrpEjyD+3Hnh61mc8PeJRQUU4skh+bRxGwWk";
+/// The manager in the default cashiers, with PIN "1357" (PIN_1357_HASH).
+pub const MANAGER_USER_ID: i64 = 8;
+pub const MANAGER_PIN: &str = "1357";
 /// Another hash, of "1357".
 pub const PIN_1357_HASH: &str =
     "$argon2id$v=19$m=1024,t=1,p=1$U2uySJ6waerpe8jbJCDTLQ$8KI4Mkz8gj4dCBcpF6hHeKgJevsMF3kfIg6xL4nKc14";
@@ -401,6 +414,8 @@ pub struct FakeState {
     pub lease: LeaseReply,
     /// Status POST /devices/key-backup answers with.
     pub key_backup_status: u16,
+    /// Whether /sync/state carries `lease_public_key` (Q-086).
+    pub state_lease_key: bool,
 }
 
 /// What the fake server puts in `lease` (sync-api.yaml Lease).
@@ -465,6 +480,7 @@ impl FakeServer {
                 ttl_secs: 14 * 86_400,
             },
             key_backup_status: 200,
+            state_lease_key: true,
         })))
     }
 
@@ -619,7 +635,7 @@ impl Transport for FakeServer {
         if request.path.ends_with("/sync/state") {
             state.cursor_counter += 1;
             let full = !request.query.iter().any(|(k, _)| k == "cursor");
-            let body = json!({
+            let mut body = json!({
                 "cursor": format!("c{}", state.cursor_counter),
                 "full": full,
                 "changes": state.changes.clone(),
@@ -627,6 +643,10 @@ impl Transport for FakeServer {
                 "recovery_public_key": b64url(&recovery_public_key()),
                 "lease": Self::lease_json(&state),
             });
+            if state.state_lease_key {
+                body["lease_public_key"] =
+                    json!(b64url(&lease_signing_key().verifying_key().to_bytes()));
+            }
             return Ok(Self::reply(200, body, &state));
         }
 
@@ -643,14 +663,28 @@ pub fn catalog_changes(saleable: i64) -> Value {
         "batches": [],
         "stock_snapshot": [{ "product_id": PRODUCT_ID, "stock_state": "saleable", "quantity_base_units": saleable }],
         "credit_limits": [],
-        "cashiers": [cashier_item(CASHIER_USER_ID, "cashier@acme.example", PIN_HASH)],
+        "cashiers": default_cashiers(),
         "deletions": []
     })
 }
 
-/// One sync-api.yaml CashierItem (Q-079).
-pub fn cashier_item(user_id: i64, name: &str, pin_hash: &str) -> Value {
-    json!({ "user_id": user_id, "name": name, "pin_hash": pin_hash })
+/// One sync-api.yaml CashierItem (Q-079, Q-088): role is owner, manager, qp or cashier.
+pub fn cashier_item(user_id: i64, name: &str, role: &str, pin_hash: &str) -> Value {
+    json!({ "user_id": user_id, "name": name, "role": role, "pin_hash": pin_hash })
+}
+
+/// The cashiers the fake server sends by default: CASHIER_USER_ID (a cashier, PIN) and
+/// MANAGER_USER_ID (a manager, MANAGER_PIN).
+pub fn default_cashiers() -> Value {
+    json!([
+        cashier_item(CASHIER_USER_ID, "cashier@acme.example", "cashier", PIN_HASH),
+        cashier_item(
+            MANAGER_USER_ID,
+            "manager@acme.example",
+            "manager",
+            PIN_1357_HASH
+        )
+    ])
 }
 
 /// Sets the cashiers the fake server returns from /sync/state.
@@ -819,6 +853,7 @@ impl Rig {
         let mut rig = Self::fresh_at(clock);
         rig.pos().register("ABCD2345").expect("register");
         rig.pos().sync().expect("first sync");
+        rig.unlock_if_possible();
         rig
     }
 
@@ -836,10 +871,46 @@ impl Rig {
         self.clock().advance(by);
     }
 
-    /// A power cut or reboot: the monotonic clock starts again and the shell is reopened.
+    /// A power cut or reboot: the monotonic clock starts again and the shell is reopened
+    /// (and unlocked as `reopen` does).
     pub fn restart(&mut self) {
         self.clock().reboot();
         self.reopen();
+    }
+
+    /// `restart`, leaving the shell as it opens (locked, Q-085).
+    pub fn restart_locked(&mut self) {
+        self.clock().reboot();
+        self.reopen_locked();
+    }
+
+    /// Unlocks as CASHIER_USER_ID if the shell is locked and knows that cashier; otherwise
+    /// leaves it as it is (a shell that has not synced cashiers yet cannot be unlocked).
+    pub fn unlock_if_possible(&mut self) {
+        let pos = self.pos();
+        if pos.is_locked().expect("lock state")
+            && pos
+                .cashiers()
+                .expect("cashiers")
+                .iter()
+                .any(|c| c.user_id == CASHIER_USER_ID)
+        {
+            pos.unlock(CASHIER_USER_ID, PIN).expect("unlock");
+        }
+    }
+
+    /// Locks the POS (by 6 idle minutes, if it is not locked) and unlocks it as `user_id`, so
+    /// that user is the one using it (Q-088).
+    pub fn unlock_as(&mut self, user_id: i64, pin: &str) {
+        if !self.pos().is_locked().expect("lock state") {
+            self.advance(Duration::from_secs(6 * 60));
+            assert!(
+                self.pos().is_locked().unwrap(),
+                "locked after 6 idle minutes"
+            );
+        }
+        self.pos().unlock(user_id, pin).expect("unlock");
+        self.pos().touch().expect("touch");
     }
 
     /// Unlocks the POS with CASHIER_USER_ID's PIN if it is locked, and records input.
@@ -863,6 +934,7 @@ impl Rig {
         let mut rig = Self::fresh();
         rig.pos().register("ABCD2345").expect("register");
         rig.pos().sync().expect("first sync");
+        rig.unlock_if_possible();
         rig
     }
 
@@ -870,8 +942,15 @@ impl Rig {
         self.pos.as_mut().expect("shell open")
     }
 
-    /// Closes and reopens the shell on the same database and key store.
+    /// Closes and reopens the shell on the same database and key store, then unlocks it as
+    /// CASHIER_USER_ID if it can (the shell opens locked, Q-085).
     pub fn reopen(&mut self) {
+        self.reopen_locked();
+        self.unlock_if_possible();
+    }
+
+    /// Closes and reopens the shell, leaving it as it opens.
+    pub fn reopen_locked(&mut self) {
         self.pos = None;
         let pos = match &self.clock {
             None => Pos::open(

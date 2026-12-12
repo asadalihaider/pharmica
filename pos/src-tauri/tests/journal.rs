@@ -38,10 +38,10 @@ fn is_rfc3339(text: &str) -> bool {
             || b[b.len() - 6] == b'-')
 }
 
-/// A clock rig with its journal on a USB stick.
+/// A clock rig with its journal on a USB stick, set by a manager (Q-088).
 fn rig_with_journal() -> (Rig, std::path::PathBuf) {
     let mut rig = Rig::at_t0();
-    rig.wake();
+    rig.unlock_as(MANAGER_USER_ID, MANAGER_PIN);
     let stick = rig.plug_stick();
     rig.pos()
         .set_journal_folder(&stick)
@@ -150,7 +150,8 @@ fn test_SYN_2_journal_entry_opens_with_recovery_secret() {
 #[test]
 fn test_SYN_2_journal_on_database_volume_refused() {
     let mut rig = Rig::at_t0();
-    rig.wake();
+    // Only an owner or manager sets the journal folder (Q-088).
+    rig.unlock_as(MANAGER_USER_ID, MANAGER_PIN);
     // A folder next to the database, on its volume ("C:").
     let same_volume = rig.dir.0.join("journal-on-c");
     std::fs::create_dir_all(&same_volume).unwrap();
@@ -188,7 +189,8 @@ fn test_SYN_2_journal_on_database_volume_refused() {
 #[test]
 fn test_SYN_2_missing_journal_never_blocks_sale() {
     let mut rig = Rig::at_t0();
-    rig.wake();
+    // Only an owner or manager sets the journal folder (Q-088).
+    rig.unlock_as(MANAGER_USER_ID, MANAGER_PIN);
 
     // No journal folder set: missing.
     let status = rig.pos().journal_status().unwrap();
@@ -261,7 +263,8 @@ fn test_SYN_2_failing_journal_never_blocks_sale() {
 #[test]
 fn test_SYN_2_journal_status_sent_with_batch() {
     let mut rig = Rig::at_t0();
-    rig.wake();
+    // Only an owner or manager sets the journal folder (Q-088).
+    rig.unlock_as(MANAGER_USER_ID, MANAGER_PIN);
 
     rig.sell(1);
     rig.pos().sync().unwrap();
@@ -392,4 +395,60 @@ fn test_SYN_2_key_backup_retried_until_stored() {
             rig.db_key
         );
     }
+}
+
+#[test]
+fn test_SYN_2_only_owner_or_manager_sets_journal_folder() {
+    let mut rig = Rig::at_t0();
+    let stick = rig.plug_stick();
+    // Unlocked by a cashier: refused, and nothing changes.
+    rig.unlock_as(CASHIER_USER_ID, PIN);
+    assert!(
+        rig.pos().set_journal_folder(&stick).is_err(),
+        "a cashier cannot set the journal folder"
+    );
+    assert_eq!(rig.pos().journal_status().unwrap().status, "missing");
+    rig.sell(1);
+    assert!(journal_lines(&stick, DATE).is_empty(), "no journal written");
+
+    // Unlocked by a manager: accepted and used.
+    rig.unlock_as(MANAGER_USER_ID, MANAGER_PIN);
+    rig.pos()
+        .set_journal_folder(&stick)
+        .expect("a manager sets the journal folder");
+    let sale = rig.sell(1);
+    assert_eq!(rig.pos().journal_status().unwrap().status, "ok");
+    let entries: Vec<Value> = journal_lines(&stick, DATE)
+        .iter()
+        .map(|l| open_journal_line(l))
+        .collect();
+    assert!(entries.iter().any(|e| e["doc_id"] == json!(sale.doc_id)));
+
+    // The cashier who unlocks next cannot change it.
+    let other = rig.dir.0.join("other-stick");
+    std::fs::create_dir_all(&other).unwrap();
+    rig.volumes.mount(&other, "F:");
+    rig.unlock_as(CASHIER_USER_ID, PIN);
+    assert!(rig.pos().set_journal_folder(&other).is_err());
+    let next = rig.sell(1);
+    let entries: Vec<Value> = journal_lines(&stick, DATE)
+        .iter()
+        .map(|l| open_journal_line(l))
+        .collect();
+    assert!(
+        entries.iter().any(|e| e["doc_id"] == json!(next.doc_id)),
+        "still journalled to the manager's folder"
+    );
+    assert!(journal_lines(&other, DATE).is_empty());
+
+    // An owner may set it too.
+    serve_cashiers(
+        &rig.server,
+        vec![cashier_item(9, "owner@acme.example", "owner", PIN_HASH)],
+    );
+    rig.pos().sync().unwrap();
+    rig.unlock_as(9, PIN);
+    rig.pos()
+        .set_journal_folder(&other)
+        .expect("an owner sets the journal folder");
 }

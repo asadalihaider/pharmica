@@ -296,4 +296,36 @@ class RecoveryKeyTest extends TestCase
         $this->assertSame($this->publicKeyIn($theirResponse, 'recovery_public_key'), $this->publicKeyIn($theirState, 'recovery_public_key'));
         $this->assertNotSame($recovery, $this->publicKeyIn($theirState, 'recovery_public_key'));
     }
+
+    public function test_SYN_2_state_pull_creates_missing_recovery_key_once(): void
+    {
+        // A tenant enrolled before slice 7: a device, but no recovery key (Q-087).
+        $device = $this->makeDevice($this->acme, 'W1');
+        $this->assertNull($this->tenantKeyRow($this->acme));
+
+        $full = $this->state($device);
+
+        $full->assertOk();
+        $row = $this->tenantKeyRow($this->acme);
+        $this->assertNotNull($row, 'the state pull created the tenant recovery key');
+        $recovery = $this->publicKeyIn($full, 'recovery_public_key');
+        $this->assertSame(bin2hex($recovery), $row->public_hex);
+        $this->assertSame($row->public, sodium_crypto_box_publickey_from_secretkey($this->recoverySecret($this->acme)), 'its secret is sealed with RECOVERY_KEK');
+
+        // Later pulls, full or incremental, and a registration return the same key: one row, unchanged.
+        $again = $this->state($device);
+        $again->assertOk();
+        $this->assertSame($recovery, $this->publicKeyIn($again, 'recovery_public_key'));
+        $incremental = $this->state($device, $full->json('cursor'));
+        $incremental->assertOk();
+        $this->assertSame($recovery, $this->publicKeyIn($incremental, 'recovery_public_key'));
+        [, $registered] = $this->registerDevice($this->acme, $this->manager, ip: '10.12.0.1');
+        $this->assertSame($recovery, $this->publicKeyIn($registered, 'recovery_public_key'));
+        $this->assertSame(1, $this->fixture()->table('tenant_keys')->where('tenant_id', $this->acme['tenant_id'])->count());
+        $after = $this->tenantKeyRow($this->acme);
+        $this->assertSame(
+            [$row->public_hex, $row->sealed_hex, $row->created_at],
+            [$after->public_hex, $after->sealed_hex, $after->created_at],
+        );
+    }
 }

@@ -436,6 +436,9 @@ Server (PHPUnit):
 - `test_SYN_8_shift_close_v1_still_posts`
 - `test_SYN_8_late_shift_close_flagged_and_posts`
 - `test_SYN_8_same_day_shift_close_not_flagged`
+- `test_SYN_4_state_carries_lease_public_key` (Q-086)
+- `test_SYN_2_state_pull_creates_missing_recovery_key_once` (Q-087)
+- `test_SYN_7_cashiers_carry_role` (Q-088)
 
 Shell (cargo test):
 - `test_SYN_2_sale_journalled_before_print`
@@ -466,6 +469,11 @@ Shell (cargo test):
 - `test_SYN_9_rollback_restores_previous_copy`
 - `test_SYN_9_update_refused_while_shift_open`
 - `test_SYN_9_upgrade_keeps_unsynced_documents`
+- `test_SYN_7_shell_opens_locked` (Q-085)
+- `test_SYN_7_pin_back_off_survives_restart` (Q-085)
+- `test_SYN_4_lease_key_from_state_for_device_registered_earlier` (Q-086)
+- `test_SYN_2_only_owner_or_manager_sets_journal_folder` (Q-088)
+- `test_SYN_9_rollback_refused_after_new_documents` (review round 1)
 
 POS (Vitest):
 - "SYN_7 lock screen unlocks with the cashier's PIN"
