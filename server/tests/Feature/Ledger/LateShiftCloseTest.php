@@ -154,7 +154,8 @@ class LateShiftCloseTest extends TestCase
             $close = $this->shiftCloseV2($this->device, ++$sequence, ['closed_at' => $closedAt], ['business_date' => '2026-12-10']);
             $this->sendClose($close);
 
-            $this->assertSame('posted', $this->postingOf($close['doc_id'])->status, $name);
+            // A flagged closing posts as posted_flagged (flags.md section 1, Q-084).
+            $this->assertSame('posted_flagged', $this->postingOf($close['doc_id'])->status, $name);
             $this->assertSame([['LATE_SHIFT_CLOSE', null]], array_values(array_filter(
                 $this->flagRowsOf($close['doc_id']),
                 fn ($f) => $f[0] === 'LATE_SHIFT_CLOSE',

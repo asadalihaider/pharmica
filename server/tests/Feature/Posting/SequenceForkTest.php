@@ -88,7 +88,8 @@ class SequenceForkTest extends TestCase
         $this->sendSale($this->device, $fork)->assertOk()->assertJsonPath('results.0.status', 'acknowledged');
 
         $firstInbox = $this->postingOf($first['doc_id'])->inbox_id;
-        $this->assertSame('posted', $this->postingOf($fork['doc_id'])->status);
+        // A flagged document posts as posted_flagged (flags.md section 1, Q-084).
+        $this->assertSame('posted_flagged', $this->postingOf($fork['doc_id'])->status);
         $this->assertSame(
             [['other_doc_id' => $first['doc_id'], 'other_inbox_id' => $firstInbox]],
             $this->flagDetails($fork['doc_id'], 'SEQUENCE_FORK'),
@@ -103,7 +104,7 @@ class SequenceForkTest extends TestCase
         // A third document for sequence 1, of another type, also names the first.
         $third = $this->payout($this->device, 1, ['amount_paisa' => 700]);
         $this->sendSale($this->device, $third)->assertOk()->assertJsonPath('results.0.status', 'acknowledged');
-        $this->assertSame('posted', $this->postingOf($third['doc_id'])->status);
+        $this->assertSame('posted_flagged', $this->postingOf($third['doc_id'])->status);
         $this->assertSame(
             [['other_doc_id' => $first['doc_id'], 'other_inbox_id' => $firstInbox]],
             $this->flagDetails($third['doc_id'], 'SEQUENCE_FORK'),
@@ -123,7 +124,7 @@ class SequenceForkTest extends TestCase
             ->assertOk()
             ->assertJsonPath('results.0.status', 'acknowledged')
             ->assertJsonPath('results.1.status', 'acknowledged');
-        $this->assertSame(['posted', 'posted'], [$this->postingOf($a['doc_id'])->status, $this->postingOf($b['doc_id'])->status]);
+        $this->assertSame(['posted', 'posted_flagged'], [$this->postingOf($a['doc_id'])->status, $this->postingOf($b['doc_id'])->status]);
         $this->assertSame([], $this->flagDetails($a['doc_id'], 'SEQUENCE_FORK'));
         $this->assertSame(
             [['other_doc_id' => $a['doc_id'], 'other_inbox_id' => $this->postingOf($a['doc_id'])->inbox_id]],
@@ -148,7 +149,7 @@ class SequenceForkTest extends TestCase
             $this->item($this->device, $this->payout($this->device, 1)),
         ])->assertOk();
 
-        $this->assertSame('posted', $this->postingOf($fork['doc_id'])->status);
+        $this->assertSame('posted_flagged', $this->postingOf($fork['doc_id'])->status);
         $this->assertSame($before, $this->rowsOf($first['doc_id']), 'the first document and everything it posted are unchanged');
 
         // Its movement stands; the fork added its own instead of replacing it.
