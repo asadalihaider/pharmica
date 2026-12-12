@@ -1,9 +1,11 @@
 //! The shell: registration, sales with tenders, pay-outs, shifts and cash closing, printing
 //! and sync (SYN-2, SYN-3, SYN-5, SYN-6, ACC-1, ACC-4; envelope.md, sale.schema.json,
-//! payout.schema.json, shift_close.schema.json, sync-api.yaml).
+//! payout.schema.json, shift_close.schema.json, sync-api.yaml), and offline hardening (slice 7):
+//! the journal and the database key backup (SYN-2), the licence lease (SYN-4), the PIN lock
+//! (SYN-7), the clock check and shift_close schema_version 2 (SYN-8) and safe updates (SYN-9).
 
-use std::path::Path;
-use std::time::SystemTime;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -13,11 +15,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::clock;
-use crate::db::{HeldDocument, LocalDb};
+use crate::clock::{self, Clock, SystemClock};
+use crate::db::{HeldDocument, LocalDb, DATABASE_KEY};
+use crate::journal::{self, JournalStatus};
 use crate::keystore::KeyStore;
+use crate::lease::Lease;
+use crate::lock::{self, BackOff, Cashier, LockState};
 use crate::printer::{self, Printer, Receipt, ReceiptLine};
 use crate::transport::{HttpRequest, Transport};
+use crate::volumes::{SystemVolumes, Volumes};
 use crate::Error;
 
 /// Name of the device's Ed25519 private key in secure storage (SYN-7).
@@ -39,6 +45,21 @@ const MAX_TENDERS: usize = 20;
 
 /// Tender methods in schema order (sale.schema.json, shift_close.schema.json; ACC-4).
 const TENDER_METHODS: [&str; 6] = ["cash", "card", "jazzcash", "easypaisa", "raast", "udhaar"];
+
+/// A clock more than this far from the last server time plus the monotonic time since looks
+/// wrong at shift open (SYN-8, Q-081).
+const CLOCK_TOLERANCE_MS: i64 = 10 * 60 * 1000;
+
+/// After a restart, a clock more than this far after the last server time looks wrong (Q-081).
+const CLOCK_AFTER_RESTART_MS: i64 = 14 * 86_400 * 1000;
+
+/// Shift closings are sent at shift_close schema_version 2 (shift_close.v2.schema.json, Q-081).
+const SHIFT_CLOSE_SCHEMA_VERSION: i64 = 2;
+
+/// Journal states (sync-api.yaml DocumentBatch journal_status, Q-077).
+const JOURNAL_OK: &str = "ok";
+const JOURNAL_MISSING: &str = "missing";
+const JOURNAL_FAILING: &str = "failing";
 
 /// Pay-out reasons (payout.schema.json, Q-063).
 const PAYOUT_REASONS: [&str; 4] = ["supplier", "expense", "owner_drawing", "other"];
@@ -236,29 +257,85 @@ struct PricedLine {
     amount_paisa: i64,
 }
 
+/// The result of the clock check at shift open (SYN-8, Q-081): whether the PC clock looks wrong,
+/// and its reading as local time and date (by the UTC offset).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ClockCheck {
+    pub looks_wrong: bool,
+    pub device_time: String,
+    pub device_date: String,
+}
+
 pub struct Pos {
     db: LocalDb,
+    db_path: PathBuf,
     keys: Box<dyn KeyStore>,
     printer: Box<dyn Printer>,
     transport: Box<dyn Transport>,
+    clock: Box<dyn Clock>,
+    volumes: Box<dyn Volumes>,
     utc_offset_minutes: i32,
+    /// The last server time seen since the shell was opened, with the monotonic reading then
+    /// (unix ms, monotonic): the clock check's reference (Q-081).
+    server_seen: Option<(i64, Duration)>,
+    /// Trusted time for the lease (unix ms, monotonic): the last server time seen, or at open the
+    /// later of the saved checkpoint and the last server time (Q-078).
+    trusted: Option<(i64, Duration)>,
+    lock: LockState,
 }
 
 impl Pos {
+    /// `open_with` the system clock and volumes.
     pub fn open(
         db_path: &Path,
         keys: Box<dyn KeyStore>,
         printer: Box<dyn Printer>,
         transport: Box<dyn Transport>,
     ) -> Result<Pos, Error> {
-        let db = LocalDb::open(db_path, keys.as_ref())?;
-        Ok(Pos {
-            db,
+        Self::open_with(
+            db_path,
             keys,
             printer,
             transport,
+            Box::new(SystemClock),
+            Box::new(SystemVolumes),
+        )
+    }
+
+    /// Opens the shell on its database with injectable time and volumes. The POS opens locked
+    /// (Q-085); time for the lease restarts from the later of the saved "time used"
+    /// checkpoint and the last server time (Q-078).
+    pub fn open_with(
+        db_path: &Path,
+        keys: Box<dyn KeyStore>,
+        printer: Box<dyn Printer>,
+        transport: Box<dyn Transport>,
+        clock: Box<dyn Clock>,
+        volumes: Box<dyn Volumes>,
+    ) -> Result<Pos, Error> {
+        let db = LocalDb::open(db_path, keys.as_ref())?;
+        let now = clock.monotonic();
+        let mut pos = Pos {
+            db,
+            db_path: db_path.to_path_buf(),
+            keys,
+            printer,
+            transport,
+            clock,
+            volumes,
             utc_offset_minutes: 0,
-        })
+            server_seen: None,
+            trusted: None,
+            lock: LockState::new(now),
+        };
+        let last_server = pos.meta_i64("last_server_time")?;
+        let checkpoint = pos.meta_i64("time_used")?;
+        pos.trusted = last_server.max(checkpoint).map(|base| (base, now));
+        if pos.db.meta("journal_status")?.is_none() {
+            // No journal folder chosen yet (Q-077).
+            pos.set_journal_status(JOURNAL_MISSING)?;
+        }
+        Ok(pos)
     }
 
     /// The counter's UTC offset, for `occurred_at` and the business date (from the front end).
@@ -282,7 +359,9 @@ impl Pos {
     }
 
     /// Registers with a one-time enrolment code: a new Ed25519 key for this install, the
-    /// identity and epoch from the server (SYN-3, SYN-7). Earlier epochs' documents stay held.
+    /// identity and epoch from the server (SYN-3, SYN-7), and the tenant recovery public key and
+    /// the lease public key (SYN-2, SYN-4). Earlier epochs' documents stay held. The database key
+    /// backup for the new epoch is uploaded by the next `sync` (Q-048).
     pub fn register(&mut self, code: &str) -> Result<Identity, Error> {
         let signing = SigningKey::generate(&mut rand::rngs::OsRng);
         let body = json!({
@@ -310,6 +389,11 @@ impl Pos {
             .map_err(Error::KeyStore)?;
         self.db
             .set_meta("identity", &serde_json::to_string(&identity)?)?;
+        for key in ["recovery_public_key", "lease_public_key"] {
+            if let Some(public_key) = reply.get(key).and_then(Value::as_str) {
+                self.db.set_meta(key, &b64_key(public_key, key)?)?;
+            }
+        }
         // A new install pulls full state on its next sync.
         self.db.delete_meta("cursor")?;
         self.observe_server_epoch(&reply)?;
@@ -398,9 +482,13 @@ impl Pos {
     /// Udhaar needs a customer and is refused beyond the cached credit limit, counting the
     /// device's own unposted udhaar; a customer created offline has a limit of 0 (SYN-1, Q-008,
     /// Q-021). Refusals save nothing.
+    ///
+    /// Refused while the POS is locked (SYN-7) or after the lease lapsed (SYN-4). The saved bill
+    /// is appended to the journal before it prints; a journal failure never blocks it (SYN-2).
     pub fn complete_sale(&mut self, sale: &SaleInput) -> Result<CompletedSale, Error> {
         let identity = self.require_identity()?;
         let signing = self.signing_key()?;
+        self.admit_new_document()?;
 
         if sale.cashier_user_id < 1 {
             return Err(Error::Invalid("cashier_user_id must be a server ID".into()));
@@ -481,7 +569,7 @@ impl Pos {
         let saved = self.save_document(
             &identity,
             &signing,
-            "sale",
+            ("sale", 1),
             true,
             |_, _| Ok(body),
             |tx, doc_id, shift| {
@@ -512,9 +600,24 @@ impl Pos {
             },
         )?;
 
+        // Written after the commit and before printing (SYN-2, Q-077).
+        self.journal(&journal::Entry {
+            doc_id: &saved.doc_id,
+            receipt_number: &saved.receipt_number,
+            business_date: &saved.shift.business_date,
+            bytes: &saved.bytes,
+            signature: &saved.signature,
+        })?;
+
+        // The receipt carries the shift's business date (the confirmed date, SYN-8).
         let receipt = Receipt {
             receipt_number: saved.receipt_number.clone(),
-            occurred_at: saved.occurred_at,
+            business_date: saved.shift.business_date.clone(),
+            time: saved
+                .occurred_at
+                .get(11..16)
+                .unwrap_or_default()
+                .to_string(),
             lines: lines
                 .iter()
                 .map(|l| ReceiptLine {
@@ -542,6 +645,7 @@ impl Pos {
     pub fn record_payout(&mut self, payout: &PayoutInput) -> Result<CompletedPayout, Error> {
         let identity = self.require_identity()?;
         let signing = self.signing_key()?;
+        self.admit_new_document()?;
 
         if payout.cashier_user_id < 1 {
             return Err(Error::Invalid("cashier_user_id must be a server ID".into()));
@@ -574,7 +678,7 @@ impl Pos {
         let saved = self.save_document(
             &identity,
             &signing,
-            "payout",
+            ("payout", 1),
             true,
             |_, _| Ok(body),
             |tx, _, shift| {
@@ -594,11 +698,44 @@ impl Pos {
         })
     }
 
-    /// Opens a shift with its opening float. At most one shift is open (SYN-6, Q-064).
+    /// Opens a shift with its opening float. At most one shift is open (SYN-6, Q-064). When the
+    /// PC clock looks wrong nothing opens: `ClockConfirmationNeeded`, and the cashier confirms
+    /// today's date with `open_shift_confirmed` (SYN-8, Q-081).
     pub fn open_shift(&mut self, opening_float_paisa: i64) -> Result<Shift, Error> {
+        let check = self.check_clock()?;
+        if check.looks_wrong {
+            return Err(Error::ClockConfirmationNeeded {
+                device_time: check.device_time,
+            });
+        }
+        self.start_shift(opening_float_paisa, None)
+    }
+
+    /// Opens a shift whose business date is the date the cashier confirmed (`YYYY-MM-DD`). The
+    /// date is on its documents and receipts, and the closing records the confirmation
+    /// (SYN-8, Q-081).
+    pub fn open_shift_confirmed(
+        &mut self,
+        opening_float_paisa: i64,
+        confirmed_date: &str,
+    ) -> Result<Shift, Error> {
+        if clock::parse_date(confirmed_date).is_none() {
+            return Err(Error::Invalid(
+                "the confirmed date must be a date as YYYY-MM-DD".into(),
+            ));
+        }
+        self.start_shift(opening_float_paisa, Some(confirmed_date))
+    }
+
+    fn start_shift(
+        &mut self,
+        opening_float_paisa: i64,
+        confirmed_date: Option<&str>,
+    ) -> Result<Shift, Error> {
         if !(0..=MAX_MONEY).contains(&opening_float_paisa) {
             return Err(Error::Invalid("opening float out of range".into()));
         }
+        let now = self.clock.wall();
         let tx = self
             .db
             .conn
@@ -609,11 +746,38 @@ impl Pos {
         let shift = new_shift_in(
             &tx,
             opening_float_paisa,
-            SystemTime::now(),
+            now,
             self.utc_offset_minutes,
+            confirmed_date,
         )?;
         tx.commit()?;
         Ok(shift.public())
+    }
+
+    /// Whether the PC clock looks wrong (SYN-8, Q-081): earlier than the last server time; or,
+    /// when a server time was seen since the shell opened, more than 10 minutes from that time
+    /// plus the monotonic time since; or, after a restart, more than 14 days after the last
+    /// server time. Never calls the transport; a wrong clock never blocks a sale.
+    pub fn check_clock(&self) -> Result<ClockCheck, Error> {
+        let wall = self.clock.wall();
+        let wall_ms = clock::unix_millis(wall);
+        let (device_time, device_date) = clock::local(wall, self.utc_offset_minutes);
+        let looks_wrong = match self.meta_i64("last_server_time")? {
+            None => false,
+            Some(last) if wall_ms < last => true,
+            Some(last) => match self.server_seen {
+                Some((server_ms, at)) => {
+                    let expected = server_ms + self.elapsed_ms(at);
+                    (wall_ms - expected).abs() > CLOCK_TOLERANCE_MS
+                }
+                None => wall_ms - last > CLOCK_AFTER_RESTART_MS,
+            },
+        };
+        Ok(ClockCheck {
+            looks_wrong,
+            device_time,
+            device_date,
+        })
     }
 
     /// The open shift, if any.
@@ -629,6 +793,10 @@ impl Pos {
     /// until returns, Q-067), signed and saved like a sale, and is final before they sync
     /// (SYN-6). Expected cash = float + cash tenders - pay-outs; variance = counted - expected.
     /// The next document opens a new shift. Never calls the transport.
+    ///
+    /// Saved as shift_close schema_version 2 with `closed_at` and the shift's
+    /// `clock_confirmation` (SYN-8, Q-081). Closing always works; it is where the lease is
+    /// checked, and a lease found expired lapses here (SYN-4, Q-078).
     pub fn close_shift(
         &mut self,
         cashier_user_id: i64,
@@ -644,11 +812,12 @@ impl Pos {
             return Err(Error::Invalid("counted cash out of range".into()));
         }
 
+        let (closed_at, _) = clock::local(self.clock.wall(), self.utc_offset_minutes);
         let mut closing: Option<ShiftClosing> = None;
         let saved = self.save_document(
             &identity,
             &signing,
-            "shift_close",
+            ("shift_close", SHIFT_CLOSE_SCHEMA_VERSION),
             false,
             |tx, shift| {
                 let tender_totals = shift_tender_totals(tx, &shift.shift_id)?;
@@ -680,6 +849,13 @@ impl Pos {
                     "sale_count": shift.sale_count,
                     "payout_total_paisa": shift.payout_total_paisa,
                     "refund_total_paisa": refund_total_paisa,
+                    "closed_at": closed_at,
+                    "clock_confirmation": match &shift.confirmation {
+                        Some((device_time, confirmed_date)) => {
+                            json!({ "device_time": device_time, "confirmed_date": confirmed_date })
+                        }
+                        None => Value::Null,
+                    },
                 });
                 closing = Some(ShiftClosing {
                     doc_id: String::new(),
@@ -709,6 +885,7 @@ impl Pos {
             closing.ok_or_else(|| Error::Invalid("the closing was not built".into()))?;
         closing.doc_id = saved.doc_id;
         closing.device_sequence = saved.device_sequence;
+        self.check_lease_at_close()?;
         Ok(closing)
     }
 
@@ -881,7 +1058,7 @@ impl Pos {
         &mut self,
         identity: &Identity,
         signing: &SigningKey,
-        doc_type: &str,
+        (doc_type, schema_version): (&str, i64),
         open_if_none: bool,
         body: B,
         after: A,
@@ -890,7 +1067,7 @@ impl Pos {
         B: FnOnce(&rusqlite::Transaction<'_>, &ShiftRow) -> Result<Value, Error>,
         A: FnOnce(&rusqlite::Transaction<'_>, &str, &ShiftRow) -> Result<(), Error>,
     {
-        let now = SystemTime::now();
+        let now = self.clock.wall();
         let (occurred_at, _) = clock::local(now, self.utc_offset_minutes);
         let captured_offline = self.db.meta("online")?.as_deref() != Some("1");
         let doc_id = uuid::Uuid::now_v7().to_string();
@@ -903,7 +1080,8 @@ impl Pos {
 
         let shift = match open_shift_in(&tx)? {
             Some(shift) => shift,
-            None if open_if_none => new_shift_in(&tx, 0, now, self.utc_offset_minutes)?,
+            // Selling never waits for a clock confirmation (SYN-8).
+            None if open_if_none => new_shift_in(&tx, 0, now, self.utc_offset_minutes, None)?,
             None => return Err(Error::Invalid("no shift is open".into())),
         };
 
@@ -924,7 +1102,7 @@ impl Pos {
         let document = json!({
             "doc_id": doc_id,
             "doc_type": doc_type,
-            "schema_version": 1,
+            "schema_version": schema_version,
             "install_epoch": epoch,
             "device_sequence": sequence,
             "receipt_number": receipt_number,
@@ -938,9 +1116,9 @@ impl Pos {
         let signature = signing.sign(&bytes).to_bytes().to_vec();
 
         tx.execute(
-            "INSERT INTO documents (doc_id, install_epoch, device_sequence, receipt_number, doc_type, bytes, signature, saved_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![doc_id, epoch, sequence, receipt_number, doc_type, bytes, signature, clock::unix_seconds(now)],
+            "INSERT INTO documents (doc_id, install_epoch, device_sequence, receipt_number, doc_type, schema_version, bytes, signature, saved_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![doc_id, epoch, sequence, receipt_number, doc_type, schema_version, bytes, signature, clock::unix_seconds(now)],
         )?;
         after(&tx, &doc_id, &shift)?;
         tx.execute(
@@ -948,6 +1126,8 @@ impl Pos {
              ON CONFLICT (install_epoch) DO UPDATE SET last_sequence = excluded.last_sequence",
             params![epoch, sequence],
         )?;
+        // The copy from before the last update no longer holds every document (SYN-9).
+        crate::db::mark_saved_after_update(&self.db_path)?;
         // synchronous = FULL: the commit is on disk when this returns.
         tx.commit()?;
 
@@ -958,6 +1138,8 @@ impl Pos {
             device_sequence: sequence,
             occurred_at,
             shift,
+            bytes,
+            signature,
         })
     }
 
@@ -1047,13 +1229,22 @@ impl Pos {
     /// Sends every unacknowledged document (batches of at most 100, the exact bytes first
     /// saved), then pulls state from the stored cursor. If the server epoch changed, every held
     /// document is sent again and full state is pulled (SYN-5).
+    ///
+    /// First, until the server has stored it for this install epoch, the database key sealed to
+    /// the tenant recovery key is uploaded (SYN-2, Q-048); a failed upload does not stop the
+    /// rest of the sync and is tried again next time. Every batch carries the journal status
+    /// (Q-077), and every documents and state response brings a lease (SYN-4, Q-078).
     pub fn sync(&mut self) -> Result<(), Error> {
         let identity = self.require_identity()?;
         let mut epoch_changed = false;
 
-        let result = self
-            .send_held(&identity, &mut epoch_changed)
-            .and_then(|_| self.pull_state(&identity, &mut epoch_changed));
+        let backup = self.back_up_database_key(&identity);
+        let result = match &backup {
+            Err(Error::Offline(e)) => Err(Error::Offline(e.clone())),
+            _ => self
+                .send_held(&identity, &mut epoch_changed)
+                .and_then(|_| self.pull_state(&identity, &mut epoch_changed)),
+        };
         let result = if epoch_changed {
             result
                 .and_then(|_| self.send_held(&identity, &mut epoch_changed))
@@ -1065,7 +1256,36 @@ impl Pos {
         let reached = !matches!(result, Err(Error::Offline(_)));
         self.db
             .set_meta("online", if reached { "1" } else { "0" })?;
-        result
+        result.and(backup)
+    }
+
+    /// Uploads the database key sealed to the tenant recovery public key, once per install
+    /// epoch, until the server answers 200 (SYN-2, Q-048). Skipped until the recovery key is
+    /// known (it comes with registration and every state pull).
+    fn back_up_database_key(&mut self, identity: &Identity) -> Result<(), Error> {
+        let epoch = identity.install_epoch.to_string();
+        if self.db.meta("key_backup_epoch")?.as_deref() == Some(epoch.as_str()) {
+            return Ok(());
+        }
+        let Some(recovery) = self.meta_key("recovery_public_key")? else {
+            return Ok(());
+        };
+        let database_key = self
+            .keys
+            .get(DATABASE_KEY)
+            .map_err(Error::KeyStore)?
+            .ok_or_else(|| Error::KeyStore("the database key is missing".into()))?;
+        let sealed = journal::seal(&recovery, &database_key).map_err(Error::KeyStore)?;
+        let body = serde_json::to_vec(&json!({ "sealed_key": URL_SAFE_NO_PAD.encode(sealed) }))?;
+        let (status, raw) = self.call(
+            "POST",
+            "/devices/key-backup",
+            vec![],
+            Some(identity.device_token.clone()),
+            Some(body),
+        )?;
+        Self::ok_json(status, &raw)?;
+        self.db.set_meta("key_backup_epoch", &epoch)
     }
 
     fn send_held(&mut self, identity: &Identity, epoch_changed: &mut bool) -> Result<(), Error> {
@@ -1083,7 +1303,7 @@ impl Pos {
                     json!({
                         "doc_id": d.doc_id,
                         "doc_type": d.doc_type,
-                        "schema_version": 1,
+                        "schema_version": d.schema_version,
                         "install_epoch": d.install_epoch,
                         "device_sequence": d.device_sequence,
                         "bytes": URL_SAFE_NO_PAD.encode(&d.bytes),
@@ -1091,7 +1311,12 @@ impl Pos {
                     })
                 })
                 .collect();
-            let body = serde_json::to_vec(&json!({ "documents": items }))?;
+            let journal = self.journal_status()?;
+            let body = serde_json::to_vec(&json!({
+                "documents": items,
+                "journal_status": journal.status,
+                "journal_status_since": journal.since,
+            }))?;
             let (status, raw) = self.call(
                 "POST",
                 "/sync/documents",
@@ -1103,12 +1328,13 @@ impl Pos {
             if self.observe_server_epoch(&reply)? {
                 *epoch_changed = true;
             }
+            self.renew_lease(identity, &reply)?;
 
             let results = reply
                 .get("results")
                 .and_then(Value::as_array)
                 .ok_or_else(|| Error::Protocol("results missing".into()))?;
-            let now = clock::unix_seconds(SystemTime::now());
+            let now = clock::unix_seconds(self.clock.wall());
             // Results are in request order (sync-api.yaml DocumentResult).
             for (document, result) in batch.iter().zip(results) {
                 let status = result.get("status").and_then(Value::as_str).unwrap_or("");
@@ -1143,6 +1369,18 @@ impl Pos {
             None,
         )?;
         let reply = Self::ok_json(status, &raw)?;
+        // The lease key also comes with state, for a device registered before slice 7 (Q-086).
+        if let Some(lease_key) = reply.get("lease_public_key").and_then(Value::as_str) {
+            self.db
+                .set_meta("lease_public_key", &b64_key(lease_key, "lease_public_key")?)?;
+        }
+        self.renew_lease(identity, &reply)?;
+        if let Some(recovery) = reply.get("recovery_public_key").and_then(Value::as_str) {
+            self.db.set_meta(
+                "recovery_public_key",
+                &b64_key(recovery, "recovery_public_key")?,
+            )?;
+        }
         if self.observe_server_epoch(&reply)? {
             // Changes since a cursor from before a restore cannot be trusted; pull full state.
             *epoch_changed = true;
@@ -1164,7 +1402,8 @@ impl Pos {
         if full {
             tx.execute_batch(
                 "DELETE FROM products; DELETE FROM packs; DELETE FROM pack_prices;
-                 DELETE FROM batches; DELETE FROM stock; DELETE FROM credit_limits;",
+                 DELETE FROM batches; DELETE FROM stock; DELETE FROM credit_limits;
+                 DELETE FROM cashiers;",
             )?;
         }
         for p in list(changes, "products") {
@@ -1238,6 +1477,18 @@ impl Pos {
                 )?;
             }
         }
+        // Cashiers who can unlock the POS offline; a full pull replaces them (SYN-7, Q-079).
+        for c in list(changes, "cashiers") {
+            tx.execute(
+                "INSERT OR REPLACE INTO cashiers (user_id, name, role, pin_hash) VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    int(c, "user_id")?,
+                    string(c, "name")?,
+                    string(c, "role")?,
+                    string(c, "pin_hash")?
+                ],
+            )?;
+        }
         for d in list(changes, "deletions") {
             let sql = match d.get("entity").and_then(Value::as_str) {
                 Some("product") => "DELETE FROM products WHERE id = ?1",
@@ -1281,7 +1532,7 @@ impl Pos {
     }
 
     fn call(
-        &self,
+        &mut self,
         method: &str,
         path: &str,
         query: Vec<(String, String)>,
@@ -1298,6 +1549,17 @@ impl Pos {
                 body,
             })
             .map_err(Error::Offline)?;
+        // Every response, errors included, carries the server time (sync-api.yaml ServerMeta).
+        let server_time = serde_json::from_slice::<Value>(&response.body)
+            .ok()
+            .and_then(|v| {
+                v.get("server_time")?
+                    .as_str()
+                    .and_then(clock::parse_rfc3339)
+            });
+        if let Some(server_ms) = server_time {
+            self.observe_server_time(server_ms)?;
+        }
         Ok((response.status, response.body))
     }
 
@@ -1318,6 +1580,325 @@ impl Pos {
     }
 }
 
+/// Offline hardening (slice 7): the journal (SYN-2), the lease (SYN-4), the lock (SYN-7) and
+/// safe updates (SYN-9).
+impl Pos {
+    /// The app calls this at least once a minute: it saves the "device time used" checkpoint
+    /// the lease and the PIN wait count from after a restart (Q-078, Q-085).
+    pub fn tick(&mut self) -> Result<(), Error> {
+        self.lock.is_locked(self.clock.monotonic());
+        if let Some(now) = self.trusted_now_ms() {
+            self.db.set_meta("time_used", &now.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Records input (a key or a click). A locked POS stays locked until a PIN unlocks it.
+    pub fn touch(&mut self) -> Result<(), Error> {
+        self.lock.input(self.clock.monotonic());
+        Ok(())
+    }
+
+    /// Whether the POS is locked: after 5 minutes without input (SYN-7, Q-079).
+    pub fn is_locked(&mut self) -> Result<bool, Error> {
+        Ok(self.lock.is_locked(self.clock.monotonic()))
+    }
+
+    /// Unlocks with a cashier's PIN, checked offline against their Argon2id hash. After 5 wrong
+    /// PINs every attempt is refused for 1 minute, doubling with each further wrong PIN; a
+    /// refused attempt is not counted (SYN-7, Q-079). The count and the end of the wait are kept
+    /// in the database in device time, so a restart or a clock change does not shorten the wait
+    /// (Q-085).
+    pub fn unlock(&mut self, user_id: i64, pin: &str) -> Result<(), Error> {
+        let now_ms = self.device_now_ms();
+        let back_off = self.back_off()?;
+        if let Some(left_ms) = back_off.waiting(now_ms) {
+            return Err(Error::Invalid(format!(
+                "too many wrong PINs: try again in {} seconds",
+                (left_ms + 999) / 1000
+            )));
+        }
+        let pin_hash: Option<String> = self
+            .db
+            .conn
+            .query_row(
+                "SELECT pin_hash FROM cashiers WHERE user_id = ?1",
+                params![user_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if pin_hash.is_some_and(|hash| lock::pin_matches(pin, &hash)) {
+            if back_off != BackOff::default() {
+                self.db.conn.execute(
+                    "DELETE FROM meta WHERE key IN ('pin_wrong_count', 'pin_wait_until')",
+                    [],
+                )?;
+            }
+            self.lock.unlocked(self.clock.monotonic(), user_id);
+            Ok(())
+        } else {
+            let next = back_off.after_wrong_pin(now_ms);
+            let checkpoint = self.trusted_now_ms();
+            let tx = self.db.conn.transaction()?;
+            set_meta_in(&tx, "pin_wrong_count", &next.wrong_pins.to_string())?;
+            if let Some(until) = next.wait_until_ms {
+                set_meta_in(&tx, "pin_wait_until", &until.to_string())?;
+            }
+            if let Some(trusted) = checkpoint {
+                // The checkpoint the wait is measured from after a restart.
+                set_meta_in(&tx, "time_used", &trusted.to_string())?;
+            }
+            tx.commit()?;
+            Err(Error::Invalid("wrong cashier or PIN".into()))
+        }
+    }
+
+    /// The wrong-PIN count and the end of the wait, from the database (Q-085).
+    fn back_off(&self) -> Result<BackOff, Error> {
+        Ok(BackOff {
+            wrong_pins: self
+                .meta_i64("pin_wrong_count")?
+                .and_then(|n| u32::try_from(n).ok())
+                .unwrap_or(0),
+            wait_until_ms: self.meta_i64("pin_wait_until")?,
+        })
+    }
+
+    /// Device time for the PIN wait (unix ms): trusted time like the lease, or the PC clock
+    /// before the device has ever seen a server time (Q-085).
+    fn device_now_ms(&self) -> i64 {
+        self.trusted_now_ms()
+            .unwrap_or_else(|| clock::unix_millis(self.clock.wall()))
+    }
+
+    /// The cashiers who can unlock the POS, with their roles, from `/sync/state` (SYN-7, Q-079,
+    /// Q-088).
+    pub fn cashiers(&self) -> Result<Vec<Cashier>, Error> {
+        let mut stmt = self
+            .db
+            .conn
+            .prepare("SELECT user_id, name, role FROM cashiers ORDER BY name, user_id")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Cashier {
+                user_id: r.get(0)?,
+                name: r.get(1)?,
+                role: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Whether the POS is unlocked by an owner or manager, who may change its settings (Q-088).
+    pub fn may_change_settings(&mut self) -> Result<bool, Error> {
+        let Some(user_id) = self.lock.user(self.clock.monotonic()) else {
+            return Ok(false);
+        };
+        let role: Option<String> = self
+            .db
+            .conn
+            .query_row(
+                "SELECT role FROM cashiers WHERE user_id = ?1",
+                params![user_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(role.is_some_and(|r| lock::may_change_settings(&r)))
+    }
+
+    /// Refuses an update while a shift is open: trading hours (SYN-9, Q-082). Changes nothing.
+    pub fn ready_for_update(&self) -> Result<(), Error> {
+        if self.current_shift()?.is_some() {
+            return Err(Error::Invalid(
+                "a shift is open: close it before updating".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The journal's state and since when (SYN-2, Q-077).
+    pub fn journal_status(&self) -> Result<JournalStatus, Error> {
+        Ok(JournalStatus {
+            status: self
+                .db
+                .meta("journal_status")?
+                .unwrap_or_else(|| JOURNAL_MISSING.to_string()),
+            since: self.db.meta("journal_status_since")?.unwrap_or_default(),
+        })
+    }
+
+    /// Sets the journal folder: a second drive or USB stick. Only while an owner or manager has
+    /// the POS unlocked (Q-088); a folder on the database's own volume is refused. When refused,
+    /// nothing changes (SYN-2, Q-077).
+    pub fn set_journal_folder(&mut self, folder: &Path) -> Result<(), Error> {
+        if !self.may_change_settings()? {
+            return Err(Error::Forbidden(
+                "only an owner or manager can set the journal folder".into(),
+            ));
+        }
+        if !folder.is_dir() {
+            return Err(Error::Invalid(format!(
+                "{} is not a folder",
+                folder.display()
+            )));
+        }
+        let text = folder
+            .to_str()
+            .ok_or_else(|| Error::Invalid("the folder name is not valid text".into()))?;
+        let journal_volume = self.volumes.volume_of(folder).map_err(Error::Invalid)?;
+        let database_volume = self
+            .volumes
+            .volume_of(&self.db_path)
+            .map_err(Error::Invalid)?;
+        if journal_volume == database_volume {
+            return Err(Error::Invalid(
+                "the journal must be on another drive than the database".into(),
+            ));
+        }
+        self.db.set_meta("journal_folder", text)?;
+        self.set_journal_status(JOURNAL_OK)
+    }
+
+    /// Appends a saved document to the journal. A missing or failing journal only changes the
+    /// journal status; it never fails the sale (SYN-2, Q-077).
+    fn journal(&mut self, entry: &journal::Entry<'_>) -> Result<(), Error> {
+        let Some(folder) = self.db.meta("journal_folder")? else {
+            return self.set_journal_status(JOURNAL_MISSING);
+        };
+        let outcome = match self.meta_key("recovery_public_key")? {
+            Some(recovery) => journal::append(Path::new(&folder), &recovery, entry),
+            None => journal::Outcome::Failed,
+        };
+        self.set_journal_status(match outcome {
+            journal::Outcome::Written => JOURNAL_OK,
+            journal::Outcome::Missing => JOURNAL_MISSING,
+            journal::Outcome::Failed => JOURNAL_FAILING,
+        })
+    }
+
+    /// Records the journal status; `since` changes only when the status does.
+    fn set_journal_status(&mut self, status: &str) -> Result<(), Error> {
+        if self.db.meta("journal_status")?.as_deref() == Some(status) {
+            return Ok(());
+        }
+        let (since, _) = clock::local(self.clock.wall(), self.utc_offset_minutes);
+        let tx = self.db.conn.transaction()?;
+        set_meta_in(&tx, "journal_status", status)?;
+        set_meta_in(&tx, "journal_status_since", &since)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The stored lease, as read from its verified bytes (SYN-4, Q-078).
+    pub fn lease(&self) -> Result<Option<Lease>, Error> {
+        Ok(self
+            .meta_key_any("lease_bytes")?
+            .and_then(|bytes| Lease::read(&bytes)))
+    }
+
+    /// Whether the lease lapsed at a shift close and no sync has renewed it since (SYN-4).
+    pub fn lease_lapsed(&self) -> Result<bool, Error> {
+        Ok(self.db.meta("lease_lapsed")?.as_deref() == Some("1"))
+    }
+
+    /// Keeps the response's lease if its signature verifies with the lease public key and it
+    /// names this device and install epoch; otherwise it is ignored and the sync carries on. A
+    /// lease that has not expired by the server's time ends a lapse (SYN-4, Q-078).
+    fn renew_lease(&mut self, identity: &Identity, reply: &Value) -> Result<(), Error> {
+        let Some(public_key) = self.meta_key("lease_public_key")? else {
+            return Ok(());
+        };
+        let field = |name: &str| {
+            reply
+                .pointer(&format!("/lease/{name}"))
+                .and_then(Value::as_str)
+                .and_then(|t| URL_SAFE_NO_PAD.decode(t).ok())
+        };
+        let (Some(bytes), Some(signature)) = (field("bytes"), field("signature")) else {
+            return Ok(());
+        };
+        let Some(lease) = Lease::verified(&public_key, &bytes, &signature) else {
+            return Ok(());
+        };
+        if lease.device_id != identity.device_id || lease.install_epoch != identity.install_epoch {
+            return Ok(());
+        }
+        let current = lease
+            .expires_at_millis()
+            .zip(self.trusted_now_ms())
+            .is_some_and(|(expires, now)| now < expires);
+        let tx = self.db.conn.transaction()?;
+        set_meta_in(&tx, "lease_bytes", &URL_SAFE_NO_PAD.encode(&bytes))?;
+        set_meta_in(&tx, "lease_signature", &URL_SAFE_NO_PAD.encode(&signature))?;
+        if current {
+            tx.execute("DELETE FROM meta WHERE key = 'lease_lapsed'", [])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// At shift close: a lease that has expired by trusted time lapses (SYN-4, Q-078). Without a
+    /// lease or a trusted time there is nothing to measure, and nothing lapses.
+    fn check_lease_at_close(&mut self) -> Result<(), Error> {
+        let expires = self.lease()?.and_then(|l| l.expires_at_millis());
+        if let (Some(expires), Some(now)) = (expires, self.trusted_now_ms()) {
+            self.db.set_meta("time_used", &now.to_string())?;
+            if now >= expires {
+                self.db.set_meta("lease_lapsed", "1")?;
+            }
+        }
+        Ok(())
+    }
+
+    /// A new sale or pay-out: refused once the POS is locked, by idle time whether or not a tick
+    /// ran (SYN-7, Q-090), or after the lease
+    /// lapsed (SYN-4), and otherwise it counts as input.
+    fn admit_new_document(&mut self) -> Result<(), Error> {
+        let now = self.clock.monotonic();
+        if self.lock.is_locked(now) {
+            return Err(Error::Locked);
+        }
+        if self.lease_lapsed()? {
+            return Err(Error::LeaseLapsed);
+        }
+        self.lock.input(now);
+        Ok(())
+    }
+
+    /// A server time from a response: the clock check's reference and the lease's trusted time.
+    fn observe_server_time(&mut self, server_ms: i64) -> Result<(), Error> {
+        let now = self.clock.monotonic();
+        self.server_seen = Some((server_ms, now));
+        self.trusted = Some((server_ms, now));
+        self.db.set_meta("last_server_time", &server_ms.to_string())
+    }
+
+    /// Trusted time now: the last server time or checkpoint plus the monotonic time since, so a
+    /// wrong PC clock neither ends nor extends the lease (Q-078).
+    fn trusted_now_ms(&self) -> Option<i64> {
+        self.trusted.map(|(base, at)| base + self.elapsed_ms(at))
+    }
+
+    fn elapsed_ms(&self, since: Duration) -> i64 {
+        i64::try_from(self.clock.monotonic().saturating_sub(since).as_millis()).unwrap_or(i64::MAX)
+    }
+
+    fn meta_i64(&self, key: &str) -> Result<Option<i64>, Error> {
+        Ok(self.db.meta(key)?.and_then(|v| v.parse().ok()))
+    }
+
+    /// A 32-byte key kept in meta as base64url.
+    fn meta_key(&self, key: &str) -> Result<Option<Vec<u8>>, Error> {
+        Ok(self.meta_key_any(key)?.filter(|k| k.len() == 32))
+    }
+
+    fn meta_key_any(&self, key: &str) -> Result<Option<Vec<u8>>, Error> {
+        Ok(self
+            .db
+            .meta(key)?
+            .and_then(|v| URL_SAFE_NO_PAD.decode(v).ok()))
+    }
+}
+
 /// A shift row in the device database with its running totals (SYN-6).
 struct ShiftRow {
     shift_id: String,
@@ -1326,6 +1907,8 @@ struct ShiftRow {
     opening_float_paisa: i64,
     sale_count: i64,
     payout_total_paisa: i64,
+    /// (device time shown, confirmed date) when the cashier confirmed the date (Q-081).
+    confirmation: Option<(String, String)>,
 }
 
 impl ShiftRow {
@@ -1346,15 +1929,20 @@ struct Saved {
     device_sequence: i64,
     occurred_at: String,
     shift: ShiftRow,
+    bytes: Vec<u8>,
+    signature: Vec<u8>,
 }
 
 fn open_shift_in(tx: &rusqlite::Transaction<'_>) -> Result<Option<ShiftRow>, Error> {
     Ok(tx
         .query_row(
-            "SELECT shift_id, opened_at, business_date, opening_float_paisa, sale_count, payout_total_paisa
+            "SELECT shift_id, opened_at, business_date, opening_float_paisa, sale_count, payout_total_paisa,
+                    confirmed_device_time, confirmed_date
              FROM shifts WHERE closing_doc_id IS NULL",
             [],
             |r| {
+                let device_time: Option<String> = r.get(6)?;
+                let date: Option<String> = r.get(7)?;
                 Ok(ShiftRow {
                     shift_id: r.get(0)?,
                     opened_at: r.get(1)?,
@@ -1362,6 +1950,7 @@ fn open_shift_in(tx: &rusqlite::Transaction<'_>) -> Result<Option<ShiftRow>, Err
                     opening_float_paisa: r.get(3)?,
                     sale_count: r.get(4)?,
                     payout_total_paisa: r.get(5)?,
+                    confirmation: device_time.zip(date),
                 })
             },
         )
@@ -1369,24 +1958,31 @@ fn open_shift_in(tx: &rusqlite::Transaction<'_>) -> Result<Option<ShiftRow>, Err
 }
 
 /// Opens a shift: its ID, the device's local time and business date, and the opening float.
+/// With a confirmed date (SYN-8, Q-081) that date is the business date, and the device time the
+/// cashier was shown is kept for the closing's `clock_confirmation`.
 fn new_shift_in(
     tx: &rusqlite::Transaction<'_>,
     opening_float_paisa: i64,
     now: SystemTime,
     utc_offset_minutes: i32,
+    confirmed_date: Option<&str>,
 ) -> Result<ShiftRow, Error> {
-    let (opened_at, business_date) = clock::local(now, utc_offset_minutes);
+    let (opened_at, device_date) = clock::local(now, utc_offset_minutes);
+    let confirmation = confirmed_date.map(|d| (opened_at.clone(), d.to_string()));
     let shift = ShiftRow {
         shift_id: uuid::Uuid::now_v7().to_string(),
         opened_at,
-        business_date,
+        business_date: confirmed_date.map_or(device_date, str::to_string),
         opening_float_paisa,
         sale_count: 0,
         payout_total_paisa: 0,
+        confirmation,
     };
+    let (confirmed_device_time, confirmed_date) = shift.confirmation.clone().unzip();
     tx.execute(
-        "INSERT INTO shifts (shift_id, opened_at, business_date, opening_float_paisa) VALUES (?1, ?2, ?3, ?4)",
-        params![shift.shift_id, shift.opened_at, shift.business_date, shift.opening_float_paisa],
+        "INSERT INTO shifts (shift_id, opened_at, business_date, opening_float_paisa, confirmed_device_time, confirmed_date)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![shift.shift_id, shift.opened_at, shift.business_date, shift.opening_float_paisa, confirmed_device_time, confirmed_date],
     )?;
     Ok(shift)
 }
@@ -1583,4 +2179,12 @@ fn boolean(value: &Value, key: &str) -> bool {
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A 32-byte public key sent as base64url (sync-api.yaml Base64Url), checked and kept as such.
+fn b64_key(text: &str, name: &str) -> Result<String, Error> {
+    match URL_SAFE_NO_PAD.decode(text) {
+        Ok(key) if key.len() == 32 => Ok(URL_SAFE_NO_PAD.encode(key)),
+        _ => Err(Error::Protocol(format!("{name} is not a 32-byte key"))),
+    }
 }

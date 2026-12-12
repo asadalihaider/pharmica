@@ -1,21 +1,32 @@
-//! PharmicaPro POS shell (slices 4, 6 and 6b): encrypted local database, one sale screen with
-//! tenders and customer selection and a shift panel, receipt printing, device registration and sync with the server
-//! (SYN-2, SYN-3, SYN-5, SYN-6, ACC-1, ACC-4).
+//! PharmicaPro POS shell (slices 4, 6, 6b and 7): encrypted local database, one sale screen with
+//! tenders and customer selection and a shift panel, receipt printing, device registration and
+//! sync with the server (SYN-2, SYN-3, SYN-5, SYN-6, ACC-1, ACC-4), and offline hardening: the
+//! journal and database key backup, the licence lease, the PIN lock, the clock check and safe
+//! local updates (SYN-2, SYN-4, SYN-7, SYN-8, SYN-9).
 
 mod app;
 mod clock;
 pub mod db;
+mod journal;
 pub mod keystore;
+mod lease;
+mod lock;
 mod pos;
 pub mod printer;
 pub mod transport;
+mod volumes;
 
 pub use app::run;
+pub use clock::{Clock, SystemClock};
+pub use journal::JournalStatus;
+pub use lease::Lease;
+pub use lock::Cashier;
 pub use pos::{
-    CatalogPack, CompletedPayout, CompletedSale, CustomerInput, CustomerSummary, Identity,
-    PayoutInput, Pos, SaleInput, SaleLineInput, Shift, ShiftClosing, TenderInput, TenderTotal,
-    SIGNING_KEY,
+    CatalogPack, ClockCheck, CompletedPayout, CompletedSale, CustomerInput, CustomerSummary,
+    Identity, PayoutInput, Pos, SaleInput, SaleLineInput, Shift, ShiftClosing, TenderInput,
+    TenderTotal, SIGNING_KEY,
 };
+pub use volumes::{SystemVolumes, Volumes};
 
 use std::fmt;
 
@@ -42,6 +53,20 @@ pub enum Error {
     /// The sale input is not valid.
     Invalid(String),
     Json(serde_json::Error),
+    /// A file could not be read or written (database copy and rollback).
+    Io(std::io::Error),
+    /// The licence lease lapsed at a shift close: no new sales or pay-outs until a sync renews it
+    /// (SYN-4).
+    LeaseLapsed,
+    /// The POS is locked until a cashier enters their PIN (SYN-7).
+    Locked,
+    /// The user who unlocked the POS may not do this, such as a cashier setting the journal
+    /// folder (Q-088).
+    Forbidden(String),
+    /// The PC clock looks wrong: the cashier must confirm today's date to open the shift (SYN-8).
+    ClockConfirmationNeeded {
+        device_time: String,
+    },
 }
 
 impl fmt::Display for Error {
@@ -56,6 +81,17 @@ impl fmt::Display for Error {
             Error::UnknownPack(id) => write!(f, "pack {id} is not in the catalog"),
             Error::Invalid(e) => write!(f, "{e}"),
             Error::Json(e) => write!(f, "JSON: {e}"),
+            Error::Io(e) => write!(f, "file: {e}"),
+            Error::LeaseLapsed => write!(
+                f,
+                "the licence lease has lapsed: sync with the server to sell again"
+            ),
+            Error::Locked => write!(f, "the POS is locked: enter a cashier PIN"),
+            Error::Forbidden(e) => write!(f, "not allowed: {e}"),
+            Error::ClockConfirmationNeeded { device_time } => write!(
+                f,
+                "the PC clock looks wrong ({device_time}): confirm today's date to open the shift"
+            ),
         }
     }
 }
@@ -71,5 +107,11 @@ impl From<rusqlite::Error> for Error {
 impl From<serde_json::Error> for Error {
     fn from(e: serde_json::Error) -> Self {
         Error::Json(e)
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        Error::Io(e)
     }
 }
