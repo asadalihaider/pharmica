@@ -602,3 +602,8 @@ Question: Q-111 says a disabled user cannot log in, but not whether a session al
 Options seen: (1) every back-office request from a disabled user is refused and the session ended; (2) only new logins are refused.
 Status: answered 2026-12-12 by the owner: option 1.
 
+## Q-120 Q-113, Q-118: A later import with a new pack of a product already in the catalog
+Question: Q-118 groups lines within one CSV. Should a new GTIN in a later import whose brand, manufacturer and registration match a product already in the catalog join that product?
+Options seen: (1) yes: it joins the existing product as a new pack, so stock stays in one product across imports; (2) no: a later import always creates a new product.
+Status: open. Arbiter ESCALATE 2026-12-12. Recommended: option 1.
+
