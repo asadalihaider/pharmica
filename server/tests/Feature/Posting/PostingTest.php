@@ -28,6 +28,7 @@ class PostingTest extends TestCase
         $this->acme = $this->makeTenant('acme');
         $this->device = $this->makeDevice($this->acme);
         $this->product = $this->makeProduct();
+        $this->activateProduct($this->acme, $this->product);
     }
 
     private function aSale(int $sequence, int $quantity = 1, array $device = []): array
@@ -163,6 +164,7 @@ class PostingTest extends TestCase
         }
         // One tender at the 10^12 maximum, on a bill of that total (Q-068).
         $other = $this->makeProduct('Edge tender');
+        $this->activateProduct($this->acme, $other);
         $maxTender = $this->sale($this->device, 2, [$this->saleLine($other['product_id'], $other['pack_id'], 1, ['line_amount_paisa' => 1_000_000_000_000])], body: [
             'tenders' => [['method' => 'cash', 'amount_paisa' => 1_000_000_000_000]],
         ]);
@@ -305,10 +307,15 @@ class PostingTest extends TestCase
         $this->sendSale($this->device, $sale)->assertOk();
 
         $this->assertSame('posted_flagged', $this->postingOf($sale['doc_id'])->status);
-        $flags = $this->fixture()->select('select line_id, code, details from document_flags order by id');
+        $flags = $this->fixture()->select("select line_id, code, details from document_flags where code <> 'NO_COST' order by id");
         $this->assertCount(1, $flags);
         $this->assertSame([$unknown['line_id'], 'UNKNOWN_PRODUCT'], [$flags[0]->line_id, $flags[0]->code]);
         $this->assertSame(['product_id' => 999_999], json_decode($flags[0]->details, true));
+        // The suspense product has no cost: both of its lines post with NO_COST, the known product's does not (Q-101, Q-103).
+        $noCost = array_map(fn ($r) => $r->line_id, $this->fixture()->select("select line_id from document_flags where code = 'NO_COST' order by line_id"));
+        $expectedNoCost = [$unknown['line_id'], $provisional['line_id']];
+        sort($expectedNoCost);
+        $this->assertSame($expectedNoCost, $noCost);
 
         $suspense = $this->suspenseProductId();
         $movements = $this->fixture()->select('select product_id, quantity_base_units, source_line_id from stock_movements order by id');

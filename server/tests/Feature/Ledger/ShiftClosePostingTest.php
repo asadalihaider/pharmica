@@ -29,6 +29,7 @@ class ShiftClosePostingTest extends TestCase
         $this->acme = $this->makeTenant('acme');
         $this->device = $this->makeDevice($this->acme);
         $this->product = $this->makeProduct();
+        $this->activateProduct($this->acme, $this->product);
     }
 
     /** Document IDs in the order stage 2 created them, as device sequences. */

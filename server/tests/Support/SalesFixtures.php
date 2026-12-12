@@ -28,6 +28,19 @@ trait SalesFixtures
         return ['product_id' => $productId, 'pack_id' => $packId];
     }
 
+    /**
+     * Activates a product in the tenant's branch with a trade price for one pack (STK-7), so its sale
+     * lines have a cost and are not flagged NO_COST (Q-101, Q-103).
+     */
+    protected function activateProduct(array $tenant, array $product, int $tradePricePaisa = 800): void
+    {
+        $this->fixture()->insert(
+            'insert into tenant_products (tenant_id, legal_entity_id, branch_id, product_id, activated_at, trade_price_paisa, trade_price_units)
+             select ?, ?, ?, product_id, now(), ?, pack_units from packs where id = ?',
+            [$tenant['tenant_id'], $tenant['legal_entity_id'], $tenant['branch_id'], $tradePricePaisa, $product['pack_id']],
+        );
+    }
+
     protected function makeBatch(array $tenant, int $productId, string $number = 'B-001'): int
     {
         return $this->fixture()->selectOne(

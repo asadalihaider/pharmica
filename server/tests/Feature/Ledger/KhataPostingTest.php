@@ -36,6 +36,7 @@ class KhataPostingTest extends TestCase
         $this->acme = $this->makeTenant('acme');
         $this->device = $this->makeDevice($this->acme);
         $this->product = $this->makeProduct();
+        $this->activateProduct($this->acme, $this->product);
     }
 
     /** A sale of $quantity units at 100 paisa each with the given tenders and customer. */
@@ -219,6 +220,7 @@ class KhataPostingTest extends TestCase
         )->id;
         $b2 = array_replace($this->acme, ['legal_entity_id' => $legalEntity2, 'branch_id' => $branch2]);
         $device = $this->makeDevice($b2, 'W1');
+        $this->activateProduct($b2, $this->product);
         $uuid = (string) Str::uuid7();
 
         $sale = $this->creditSale(1, 2, [$this->cash(200)], $this->newCustomer($uuid, 'Ayesha Bibi', '03001234567'), $device);
@@ -267,6 +269,7 @@ class KhataPostingTest extends TestCase
         // The same client UUID in another tenant is another customer.
         $globex = $this->makeTenant('globex');
         $globexDevice = $this->makeDevice($globex, 'W1');
+        $this->activateProduct($globex, $this->product);
         $theirs = $this->creditSale(1, 1, [$this->cash(100)], $this->newCustomer($uuid, 'Someone else', '03110000000'), $globexDevice);
         $this->sendSale($globexDevice, $theirs)->assertOk();
         $this->assertSame('posted', $this->postingOf($theirs['doc_id'])->status);
