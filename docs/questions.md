@@ -376,7 +376,7 @@ Status: answered by owner 2026-12-11 (option accepted). `CreditLimitItem` gains 
 
 ## Q-076 SYN-1, ENG-1, Q-031: SYN-1 in the registry after slice 6b
 Question: slice 6b adds tests named `test_SYN_1_*` (customer search, offline creation, credit remaining), but the approved plan kept SYN-1 `not_yet` in `docs/rules/registry.yml` because most of SYN-1 (offline prescriptions, controlled medicines, provisional items, returns) belongs to other slices. Q-031 says a rule in scope becomes `required`. Should SYN-1 become `required` now (with a note on what is covered), or stay `not_yet` until its last part is built?
-Status: open (reviewer minor finding, slice 6b round 1); not blocking slice 6b.
+Status: answered 2026-12-12 by the owner: SYN-1 becomes `required` now, with a note in the registry on what is covered so far (sales offline with cash, non-cash and udhaar within the cached credit limit, customer search and offline creation, pay-outs, cash closing); the rest of SYN-1 comes with its own slices.
 
 ## Q-077 SYN-2, Q-047, Q-048: Journal location, entry format and the owner alert
 Question: Q-047 and Q-048 settle the keys and the sealed-box scheme. Not settled: how the journal location (second drive or USB stick) is chosen, the file and entry format, and how "alerts the owner" works when the journal is missing or failing (no alert channel exists).
@@ -427,7 +427,7 @@ Status: answered 2026-12-11 by the owner: the options above are accepted (arbite
 ## Q-083 SYN-4, PRM-6, Q-078: A tenant with no paid-through date
 Question: Q-078 puts `paid_through_date` on `tenants`, but no billing exists yet, so every current tenant has none. What lease does such a tenant get?
 Options seen: only the 14-day cap applies until billing records a payment (chosen in the slice 7 contract so existing stores keep selling); or no lease at all (the counter goes read-only at its next shift close).
-Status: open, pending owner review. The slice 7 contract (core-tables.md `tenants`) uses the first option; changing it later is a one-line rule change and a test fix.
+Status: answered 2026-12-12 by the owner: the first option. While `paid_through_date` is null, only the 14-day cap applies, so existing stores keep selling until billing records a payment. Already built in slice 7.
 
 ## Q-084 TXN-1, SYN-7, SYN-8, TEN-1: Three slice 7 tests reported wrong by the implementer
 Question: (1) `SequenceForkTest` expects `posted` for later fork documents flagged `SEQUENCE_FORK`; (2) `LateShiftCloseTest` expects `posted` for a closing flagged `LATE_SHIFT_CLOSE`; (3) `RowLevelSecurityTest::test_TEN_1_raw_sql_as_app_role_sees_only_current_tenant` has no fixture rows in the new tenant-owned tables `tenant_keys` and `device_key_backups`.

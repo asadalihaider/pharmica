@@ -494,6 +494,6 @@ POS (Vitest):
 - Implementation in 18 small commits: migration; key config; recovery key and key backup endpoint; lease issuer; cashier PINs and `users:set-pin`; registration, documents and state; shift_close v2; fork and late-closing flags; shell dependencies; clock and volumes; local schema v4 and safe rollback; journal; lease; PIN lock; Pos wiring; Tauri commands; lock screen and banners; screen wiring.
 - Review round 1: two blocking (rollback could lose bills; a restart cleared the lock), both fixed. Review round 2: no blocking findings. Minor, left as is: before the first server time the PIN wait uses the PC clock (cannot happen in practice, since cashiers only arrive with a state pull); a branch with no PINs set cannot unlock a counter, so `users:set-pin` is a setup step.
 - Result: server 173/173, Rust 81/81, Vitest 11/11; pint, rules:check (22 required rules), migration checksums, tsc, cargo fmt, clippy clean.
-- Open for the owner: Q-076, Q-083; arbiter answers pending review: Q-084, Q-089, Q-090.
+- Open for the owner: Q-076, Q-083 (answered 2026-12-12: SYN-1 `required` with a coverage note; 14-day cap only while no paid-through date); arbiter answers pending review: Q-084, Q-089, Q-090.
 - Manual acceptance pending (Windows 10 or 11): journal on a real USB stick (insert, remove, full); the database key in Windows secure storage; lock and unlock on the installed shell, including after a restart; clock set wrong at shift open; migration copy and rollback on an installed update; set PINs with `users:set-pin` before a pilot counter is used.
 
