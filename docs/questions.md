@@ -524,3 +524,23 @@ Status: answered 2026-12-12 by the owner: option (1): rate = the whole invoice l
 Question: after Q-101, 32 earlier tests fail: they sell products never activated in the branch (no trade price), or the suspense product, and expect `posted` or a flag list without `NO_COST`.
 Status: answered by arbiter 2026-12-12, pending owner review. The tests are wrong (flags.md §1 and the `NO_COST` row; Q-101). Where a test is not about an unpriced product, its fixture activates the product with a trade price (STK-7; core-tables.md); where it is (suspense, unknown or provisional product), it expects `NO_COST` and `posted_flagged`. Fixed as "Slice 5a tests (fix 3)".
 
+## Q-104 STK-7, STK-10, Q-098: Late bills after a first count, and opening stock for counted products
+Question: (a) a bill that happened before a product's first count but posts after it: Q-098 posts the adjustment to `COUNT_VARIANCE`, but the units were really part of opening stock (STK-7 "recorded against opening balance"); worked example E17 posts it to `OPENING_BALANCE`. (b) an `opening_stock` document line for a product that is already counted.
+Options seen: (a1) `OPENING_BALANCE` when the adjusted count was the product's first, `COUNT_VARIANCE` otherwise (E17; amends Q-098 and the flags.md `COUNT_VARIANCE` row); (a2) always `COUNT_VARIANCE`. (b1) refuse it (counted products change only through counts); (b2) post it as `OPENING_BALANCE`; (b3) post it as `COUNT_VARIANCE`.
+Status: open. Arbiter ESCALATE 2026-12-12. Recommended: (a1) and (b1).
+
+## Q-105 Q-093, Q-098: Count tables beyond those named
+Question: core-tables.md §18 adds `stock_count_adjustments` (one row per late bill line that adjusted a count, with the rule that a line adjusts only the latest count of its product it happened before, so two counts are never both adjusted), and columns `stock_counts.started_at`, `stock_count_lines.ledger_units` and `stock_count_lines.first_count`; `opening_stock` documents share `stock_counts`.
+Options seen: (1) accept §18 as written; (2) drop the adjustments table and keep the adjustment only as a movement and posting fact on the late sale.
+Status: open. Arbiter ESCALATE 2026-12-12. Recommended: option 1.
+
+## Q-106 STK-10: What "last sync" means for the count warning
+Question: the count screen warns when a device has not synced since before the count started, but no table records a device's last sync.
+Options seen: (1) new column `devices.last_synced_at`, set on every push and every `/sync/state` call; (2) the device's latest inbox `received_at` (misses a device that synced with no new bills); (3) the latest posting time under its posted-through mark.
+Status: open. Arbiter ESCALATE 2026-12-12. Recommended: option 1.
+
+## Q-107 STK-7: Uncounted-products report and controlled products before go-live
+Question: slices.md gives slice 5b all of STK-7, but "reports showing how many products are uncounted" and "Controlled products are counted before go-live" have no home.
+Options seen: (1) build both in 5b; (2) defer both (registry note, as Q-076); (3) split: 5b shows the number of uncounted products on the count and opening stock screens; "controlled products are counted before go-live" comes with the controlled register (SAF-4), with a registry note.
+Status: open. Arbiter ESCALATE 2026-12-12. Recommended: option 3.
+
