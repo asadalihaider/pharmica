@@ -22,10 +22,10 @@ SYN-9: required # local part only (Q-082): copy before migration, rollback, no u
 
 STK-1: required
 STK-2: required # pricing only so far (Q-060); batch tracking in its own slice
-STK-3: not_yet
+STK-3: required
 STK-4: not_yet
 STK-5: not_yet
-STK-6: not_yet
+STK-6: required # licence restriction warning waits for catalog restriction data (Q-096)
 STK-7: not_yet
 STK-8: not_yet
 STK-9: not_yet

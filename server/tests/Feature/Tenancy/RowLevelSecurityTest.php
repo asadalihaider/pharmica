@@ -101,11 +101,13 @@ class RowLevelSecurityTest extends TestCase
             $this->makeRecoveryKeyRows($tenant, $device);
             $this->makeBatch($tenant, $product['product_id']);
             $customer = $this->makeCustomer($tenant);
+            $this->makePurchaseRows($tenant, $userId, $product);
 
             // A posted, flagged sale (cash and udhaar, and cash rounding for a CASH_ROUNDING
             // posting fact, slice 6), a shift closing and a hash conflict fill the inbox and
             // ledger tables, khata, tender and posting-fact tables included. The line is 100
             // paisa, rounded by -4 to a total of 96, paid 46 cash + 50 udhaar (no TENDER_MISMATCH).
+            // makePurchaseRows fills the slice 5a purchase, quick-receive and cost tables.
             $sale = $this->sale($device, 1, [$this->saleLine(999_999, 1, 1)], body: [
                 'customer' => ['kind' => 'existing', 'customer_id' => $customer],
                 'tenders' => [['method' => 'cash', 'amount_paisa' => 46], ['method' => 'udhaar', 'amount_paisa' => 50]],
@@ -169,6 +171,61 @@ class RowLevelSecurityTest extends TestCase
                 $tenant['tenant_id'], $tenant['legal_entity_id'], $tenant['branch_id'], $device['device_id'], $device['install_epoch'],
                 bin2hex(sodium_crypto_box_seal(random_bytes(32), sodium_crypto_box_publickey($recovery))),
             ],
+        );
+    }
+
+    /**
+     * Slice 5a rows (STK-3, STK-6, Q-092 to Q-095), with columns as in core-tables.md sections 3, 16
+     * and 17: the product activated with a trade price, its cost state, a supplier, a posted purchase
+     * with one line and a posted quick-receive with one line, each with its back-office document.
+     */
+    private function makePurchaseRows(array $tenant, int $userId, array $product): void
+    {
+        $db = $this->fixture();
+        $tenancy = [$tenant['tenant_id'], $tenant['legal_entity_id'], $tenant['branch_id']];
+
+        $db->insert(
+            'insert into tenant_products (tenant_id, legal_entity_id, branch_id, product_id, activated_at, trade_price_paisa, trade_price_units)
+             values (?, ?, ?, ?, now(), 9000, 10)',
+            [...$tenancy, $product['product_id']],
+        );
+        $db->insert(
+            'insert into product_costs (tenant_id, legal_entity_id, branch_id, product_id, counted, value_paisa, rate_amount_paisa, rate_units, change_xid)
+             values (?, ?, ?, ?, false, 0, 9000, 10, pg_current_xact_id())',
+            [...$tenancy, $product['product_id']],
+        );
+        $supplierId = $db->selectOne(
+            "insert into suppliers (tenant_id, legal_entity_id, branch_id, name) values (?, ?, ?, 'Muller & Phipps') returning id",
+            $tenancy,
+        )->id;
+
+        $document = fn (string $docType) => $db->selectOne(
+            "insert into documents (tenant_id, legal_entity_id, branch_id, doc_type, source, created_by_user_id, occurred_at, business_date, posted_at)
+             values (?, ?, ?, ?, 'back_office', ?, now(), current_date, now()) returning id",
+            [...$tenancy, $docType, $userId],
+        )->id;
+
+        $invoiceId = $db->selectOne(
+            "insert into supplier_invoices (tenant_id, legal_entity_id, branch_id, document_id, supplier_id, invoice_number, invoice_date, tax_profile)
+             values (?, ?, ?, ?, ?, 'INV-1', current_date, 'unregistered') returning id",
+            [...$tenancy, $document('purchase'), $supplierId],
+        )->id;
+        $db->insert(
+            'insert into supplier_invoice_lines (tenant_id, legal_entity_id, branch_id, supplier_invoice_id, line_no, product_id, pack_id,
+                 billed_packs, bonus_packs, rate_paisa, discount_paisa, tax_paisa)
+             values (?, ?, ?, ?, 1, ?, ?, 1, 0, 9000, 0, 0)',
+            [...$tenancy, $invoiceId, $product['product_id'], $product['pack_id']],
+        );
+
+        $receiveId = $db->selectOne(
+            'insert into quick_receives (tenant_id, legal_entity_id, branch_id, document_id, supplier_id, received_at)
+             values (?, ?, ?, ?, ?, now()) returning id',
+            [...$tenancy, $document('quick_receive'), $supplierId],
+        )->id;
+        $db->insert(
+            'insert into quick_receive_lines (tenant_id, legal_entity_id, branch_id, quick_receive_id, product_id, pack_id, packs, rate_paisa)
+             values (?, ?, ?, ?, ?, ?, 1, 9000)',
+            [...$tenancy, $receiveId, $product['product_id'], $product['pack_id']],
         );
     }
 
