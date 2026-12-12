@@ -98,8 +98,9 @@ class CountsTest extends TestCase
         $this->assertCostState($this->acme, $this->tablet['product_id'], 200, 90000);
         $this->assertTrue($this->costRow($this->acme, $this->tablet['product_id'])->counted, 'the product is counted');
 
-        // Counted now: a sale costs at the average, round(90,000 x 10 / 200) = 4,500.
-        $sale = $this->sell($this->device, 1, $this->tablet, 10);
+        // Counted now: a sale made after the opening stock (not a late bill, Q-108) costs at the
+        // average, round(90,000 x 10 / 200) = 4,500.
+        $sale = $this->sell($this->device, 1, $this->tablet, 10, envelope: $this->anHourFromNow());
         $this->assertSame([4500], $this->cogsOf($sale));
         $this->assertCostState($this->acme, $this->tablet['product_id'], 190, 85500);
     }
