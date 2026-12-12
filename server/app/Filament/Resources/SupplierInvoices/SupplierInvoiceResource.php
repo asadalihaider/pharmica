@@ -1,0 +1,94 @@
+<?php
+
+namespace App\Filament\Resources\SupplierInvoices;
+
+use App\Filament\Concerns\OwnerOrManagerOnly;
+use App\Filament\Resources\SupplierInvoices\Pages\CreateSupplierInvoice;
+use App\Filament\Resources\SupplierInvoices\Pages\ListSupplierInvoices;
+use App\Modules\Stock\Models\SupplierInvoice;
+use App\Modules\Stock\ReceivingOptions;
+use Filament\Facades\Filament;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Resources\Resource;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use UnitEnum;
+
+/**
+ * Purchase invoice entry (STK-6, Q-093 to Q-096): owner and manager only. Posted at once by
+ * App\Modules\Stock\PurchasePoster; posted invoices are never edited (TXN-3). Amounts in paisa, as stored.
+ */
+class SupplierInvoiceResource extends Resource
+{
+    use OwnerOrManagerOnly;
+
+    protected const ACTIONS = ['viewAny', 'create'];
+
+    protected static ?string $model = SupplierInvoice::class;
+
+    protected static ?string $navigationLabel = 'Purchase invoices';
+
+    protected static string|UnitEnum|null $navigationGroup = 'Receiving';
+
+    public static function form(Schema $schema): Schema
+    {
+        $options = app(ReceivingOptions::class);
+
+        return $schema->components([
+            Select::make('supplier_id')->label('Supplier')->required()->searchable()
+                ->options(fn () => $options->suppliers()),
+            TextInput::make('invoice_number')->required()->maxLength(100),
+            DatePicker::make('invoice_date')->required()->native(false)->format('Y-m-d'),
+            Toggle::make('reissue_confirmed')
+                ->label('Confirm re-issue of an invoice already entered')
+                ->helperText('Only when the supplier has re-issued the same invoice number and date (STK-6).')
+                ->default(false),
+            Repeater::make('lines')->required()->minItems(1)->columns(4)->columnSpanFull()->schema([
+                Select::make('product_id')->label('Product')->required()->searchable()->live()
+                    ->getSearchResultsUsing(fn (string $search) => $options->searchProducts($search))
+                    ->getOptionLabelUsing(fn ($value) => $options->productName((int) $value)),
+                Select::make('pack_id')->label('Pack')->required()
+                    ->options(fn (Get $get) => $options->packs(self::id($get('product_id')))),
+                TextInput::make('billed_packs')->required()->integer()->minValue(1),
+                TextInput::make('bonus_packs')->required()->integer()->minValue(0)->default(0),
+                TextInput::make('rate_paisa')->label('Rate per pack (paisa)')->required()->integer()->minValue(0),
+                TextInput::make('discount_paisa')->label('Discount (paisa)')->required()->integer()->minValue(0)->default(0),
+                TextInput::make('tax_paisa')->label('Tax (paisa)')->required()->integer()->minValue(0)->default(0),
+                Select::make('quick_receive_line_id')->label('Settles quick-receive line')->nullable()
+                    ->options(fn (Get $get) => $options->openQuickReceiveLines(self::id($get('product_id')), (int) Filament::auth()->user()?->branch_id)),
+            ]),
+        ]);
+    }
+
+    public static function table(Table $table): Table
+    {
+        return $table
+            ->columns([
+                TextColumn::make('invoice_date')->date()->sortable(),
+                TextColumn::make('invoice_number')->searchable(),
+                TextColumn::make('supplier.name')->label('Supplier'),
+                TextColumn::make('tax_profile'),
+                TextColumn::make('reissue_confirmed_by_user_id')->label('Re-issue confirmed by'),
+            ])
+            ->defaultSort('id', 'desc');
+    }
+
+    public static function getPages(): array
+    {
+        return [
+            'index' => ListSupplierInvoices::route('/'),
+            'create' => CreateSupplierInvoice::route('/create'),
+        ];
+    }
+
+    public static function id(mixed $value): ?int
+    {
+        return filled($value) ? (int) $value : null;
+    }
+}
