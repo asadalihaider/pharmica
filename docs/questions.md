@@ -621,3 +621,13 @@ Status: answered 2026-12-12 by the owner: option 1.
 Question: `test_STK_7_catalog_import_is_idempotent_and_reports_bad_rows` compares `keyBy('gtin')` keys with `assertSame`; PHP turns numeric-string keys into integers, so it can never pass.
 Status: answered by arbiter 2026-12-12, pending owner review. The test is wrong (a PHP mechanic, no rule; `packs.gtin` is text). Compare the GTIN values as strings. Fixed as "Slice 8 tests (fix 2)".
 
+## Q-124 Q-114, Q-093: Activating a product that is already active
+Question: the products screen and the store CSV offer "Activate" on an active product; as built, it replaces the trade price for the chosen pack (a manual trade price edit). Invoices already update the trade price (Q-093).
+Options seen: (1) keep it: re-activating sets a new trade price and keeps the first `activated_at`; (2) refuse it for an active product.
+Status: open, not blocking (review round 1, slice 8). Built as option 1. Recommended: option 1.
+
+## Q-125 Q-115: A cashier or QP promoted to manager or owner keeps their PIN
+Question: a PIN set on the screen for a cashier or QP stays after the user becomes a manager or owner, though manager and owner PINs should come only from `users:set-pin` (Q-115), and the screen can no longer clear it.
+Options seen: (1) changing a user's role to manager or owner clears the PIN; (2) keep it (as built).
+Status: open, not blocking (review round 1, slice 8). Recommended: option 1.
+
