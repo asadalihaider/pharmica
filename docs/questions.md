@@ -468,40 +468,40 @@ Status: answered 2026-12-12 by the owner: Claude acts as the accountant and prep
 ## Q-092 STK-3: Where the cost state lives and how it is computed
 Question: core-tables.md leaves average cost to slice 5. The method needs a stored value and an average that can be fractional paisa, while money stays integer.
 Options seen: (1) a `product_costs` table per (tenant, branch, product): `value_paisa`, `rate_amount_paisa`, `rate_units`, `counted` (boolean), `change_xid`; quantity stays in `stock_balances`. The value is the authority and every division rounds once, halves away from zero, as in `docs/worked-examples/costing.md`; (2) store an average per unit in a finer unit (for example 1/1000 paisa).
-Status: open. Arbiter ESCALATE 2026-12-12 (adds tables, columns, doc types, categories or scope).
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
 
 ## Q-093 STK-6, STK-7, STK-10: Back-office documents and how they are entered
 Question: purchases, quick-receives, opening stock and counts are online, back-office documents (`documents.source = 'back_office'`), but no doc types, tables or entry screens exist.
 Options seen: (1) new doc types `purchase`, `quick_receive`, `opening_stock` and `stock_count`, created by an owner or manager in Filament screens and posted at once in one transaction through plain services in `Modules/Stock` (no inbox, no signature). Tables: `suppliers`; `supplier_invoices` with `supplier_invoice_lines`; `quick_receives` with lines; `stock_counts` with lines and the devices' posted-through marks. A product's trade price becomes a pair `trade_price_paisa` for `trade_price_units` base units (one pack), updated by each invoice line's billed rate; (2) the same documents entered through a JSON API for a later back-office app.
-Status: open. Arbiter ESCALATE 2026-12-12 (adds tables, columns, doc types, categories or scope).
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
 
 ## Q-094 D10, ENG-2: The two tax profiles in slice 5
 Question: D10 defines an unregistered default (purchase tax into cost) and a registered profile (input and output tax). Nothing stores the profile or input tax.
 Options seen: (1) `tenants.tax_profile` (`unregistered` default, `registered`); each invoice line carries `tax_paisa`; under `registered` it is left out of cost and written as a new posting-fact category `INPUT_TAX`. Output tax on sales comes with a later tax slice; (2) build only the unregistered profile now.
-Status: open. Arbiter ESCALATE 2026-12-12 (adds tables, columns, doc types, categories or scope).
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
 
 ## Q-095 STK-6: Matching an invoice to a quick-receive, and the 48-hour flag
 Question: STK-6 does not say how an invoice is matched to a quick-receive, what happens when quantities differ, or what raises `QUICK_RECEIVE_UNMATCHED`.
 Options seen: (1) each invoice line may name the quick-receive line it settles; units beyond the quick-received quantity are received as a normal receipt; fewer units than quick-received are refused (correct the shelf with a count). An hourly scheduled job flags quick-receives still unmatched 48 hours after receipt (once each).
-Status: open. Arbiter ESCALATE 2026-12-12 (adds tables, columns, doc types, categories or scope).
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
 
 ## Q-096 STK-6: Duplicate supplier invoices and the licence-restriction warning
 Question: a duplicate is rejected "unless a manager confirms a re-issue", and licence restrictions warn the owner; no field records a re-issue and the catalog holds no licence restriction.
 Options seen: (1) unique (tenant, supplier, invoice number, invoice date) except where `reissue_confirmed_by_user_id` is set by a manager or owner; `LICENCE_RESTRICTION` is not raised until the catalog slice adds restriction data.
-Status: open. Arbiter ESCALATE 2026-12-12 (adds tables, columns, doc types, categories or scope).
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
 
 ## Q-097 STK-3, STK-5, STK-7: COGS on sales from slice 5
 Question: sales posted so far have no COGS. From slice 5 the sale poster must write COGS, and STK-7 says an uncounted product's quantity is unknown, not negative.
 Options seen: (1) from slice 5, every sale line posts a `COGS` fact at the average when it posts (no backfill of earlier sales); an uncounted product uses the last receipt cost (or the activation trade price) and raises no `NEGATIVE_STOCK` flag; existing activated products start uncounted.
-Note: flags.md `NEGATIVE_STOCK` needs an exception for uncounted products if option (1) is accepted. Status: open. Arbiter ESCALATE 2026-12-12 (adds tables, columns, doc types, categories or scope).
+Note: flags.md `NEGATIVE_STOCK` needs an exception for uncounted products if option (1) is accepted. Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
 
 ## Q-098 STK-10: Which later bills adjust a count
 Question: STK-10 says a bill that happened before the count but posts after it adjusts the count variance. The server knows each device's posted-through mark but not when a bill happened except by the device clock.
 Options seen: (1) the count records every device's posted-through mark and its own `counted_at` (server time). A bill that posts later adjusts the count when its device sequence is above that device's mark and its `occurred_at` is before `counted_at`; the adjustment is a stock movement back against the count and a `COUNT_VARIANCE` fact of the same cost. The count screen warns when a device's last sync is before the count started.
-Status: open. Arbiter ESCALATE 2026-12-12 (adds tables, columns, doc types, categories or scope).
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
 
 ## Q-099 Slice 5 split and what follows it
 Question: slice 5 is large, and the online MVP also needs a way to set up a store without SQL.
 Options seen: (1) split slice 5 into **5a** (costing and purchases: STK-3, STK-6, the tax profiles, COGS on sales) and **5b** (opening stock, progressive onboarding and counts: STK-7, STK-10). Then a new **slice 8, store setup** for the MVP: Filament screens for the store, users and roles, PINs, device enrolment codes, product activation with trade prices, and a CSV catalog import, plus a runbook for running it on a Mac with Laravel Herd; (2) one slice 5, and store setup later.
-Status: open. Arbiter ESCALATE 2026-12-12 (adds tables, columns, doc types, categories or scope).
+Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escalated).
 

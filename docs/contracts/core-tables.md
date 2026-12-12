@@ -1,6 +1,6 @@
 # Core tables (contract)
 
-Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051, Q-054, Q-055, Q-056, Q-063, Q-064, Q-065, Q-066 and Q-069. Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
+Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051, Q-054, Q-055, Q-056, Q-063, Q-064, Q-065, Q-066 and Q-069; 2026-12-12 by Q-092 to Q-097 (slice 5a). Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
 
 Conventions:
 
@@ -35,6 +35,7 @@ Not tenant-owned; the application role reads only the row matching `app.tenant_i
 | Column | Type | Null | Rule |
 |---|---|---|---|
 | `id` | bigint | no | TEN-1, TEN-3 |
+| `tax_profile` | text, `CHECK IN ('unregistered','registered')`, default `unregistered` | no | D10 (Q-094) |
 | `paid_through_date` | date | yes | SYN-4, PRM-6 (Q-078; null until billing records a payment, Q-083) |
 
 `expires_at` of a lease is the earlier of `issued_at` + 14 days and the end of `paid_through_date` + `LICENCE_GRACE_DAYS` (config, default 7), in Asia/Karachi. While `paid_through_date` is null, only the 14-day cap applies (Q-083).
@@ -224,7 +225,8 @@ Primary key `id`. Classification is not stored on the concept; it lives per rule
 | tenancy columns | | no | TEN-3, STK-8 |
 | `product_id` | bigint | no | STK-7 |
 | `activated_at` | timestamptz | yes | STK-7 |
-| `trade_price_paisa` | bigint | yes | STK-6, STK-7 (last trade price) |
+| `trade_price_paisa` | bigint | yes | STK-6, STK-7 (last trade price, for `trade_price_units` base units: one pack; updated by each invoice line's billed rate, Q-093) |
+| `trade_price_units` | integer, `CHECK (> 0)` | yes | STK-6, STK-7 (Q-093; set whenever `trade_price_paisa` is set) |
 
 - Primary key `(tenant_id, branch_id, product_id)`; FK `product_id` → `products`.
 - `CHECK (activated_at IS NULL OR trade_price_paisa IS NOT NULL)`: a product needs a trade price when it is activated (STK-7).
@@ -350,7 +352,7 @@ Insert-only. One row per posted document of any type, from a device or the back 
 |---|---|---|---|
 | tenancy columns | | no | TEN-3, ACC-1 |
 | `id` | bigint | no | TXN-5 |
-| `doc_type` | text, `CHECK IN ('sale','payout','shift_close')` | no | TXN-1 (later slices add their types; Q-063, Q-064) |
+| `doc_type` | text, `CHECK IN ('sale','payout','shift_close','purchase','quick_receive')` | no | TXN-1 (later slices add their types; Q-063, Q-064; `purchase` and `quick_receive` are back-office documents, Q-093) |
 | `source` | text, `CHECK IN ('device','back_office')` | no | TXN-1 |
 | `inbox_id` | bigint | yes | TXN-1 (set for device documents) |
 | `created_by_user_id` | bigint | yes | AUD-1 (set for back-office documents) |
@@ -511,8 +513,78 @@ Insert-only. The device's shift closing as sent; the server does not recompute i
 - Primary key `(tenant_id, id)`; unique `(tenant_id, document_id)`; FK `(tenant_id, document_id)` → `documents`.
 - Index `(tenant_id, device_id, shift_id)`.
 
-## 16. Not in this contract
+## 16. `product_costs` (slice 5a)
 
-- Average cost and counted/uncounted state: slice 5 (STK-3, STK-7).
+The cost state per product and branch (STK-3, STK-7, Q-092). Method and rounding: `docs/worked-examples/costing.md`. Updated in the same transaction as the movements it reflects; the quantity is the saleable `stock_balances` row.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3, STK-8 |
+| `product_id` | bigint | no | STK-3 |
+| `counted` | boolean, default false | no | STK-7 (Q-097: activated products start uncounted) |
+| `value_paisa` | bigint | no | STK-3 (stock value; kept 0 and ignored while uncounted) |
+| `rate_amount_paisa` | bigint | yes | STK-3, STK-7 (the rate used when quantity ≤ 0, and always for an uncounted product) |
+| `rate_units` | bigint, `CHECK (> 0)` | yes | STK-3 (set whenever `rate_amount_paisa` is set) |
+| `change_xid` | xid8 | no | SYN-5 (change tracking) |
+
+Primary key `(tenant_id, branch_id, product_id)`. Rows are locked with the `stock_balances` rows, in sorted product order (STK-9). Without a row, a product is uncounted with the activation trade price as its rate.
+
+## 17. Purchases and quick-receives (slice 5a)
+
+Back-office documents created by an owner or manager and posted at once, in one transaction with their movements and posting facts (STK-6, Q-093). Receiving is online only.
+
+### `suppliers`
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | STK-6 |
+| `name` | text | no | STK-6 |
+
+Primary key `(tenant_id, id)`; unique `(tenant_id, name)`.
+
+### `supplier_invoices`
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | STK-6 |
+| `document_id` | bigint | no | TXN-5 (`doc_type` `purchase`) |
+| `supplier_id` | bigint | no | STK-6 |
+| `invoice_number` | text | no | STK-6 |
+| `invoice_date` | date | no | STK-6 |
+| `reissue_confirmed_by_user_id` | bigint | yes | STK-6 (Q-096: a manager or owner confirmed a re-issue) |
+| `tax_profile` | text | no | D10 (the tenant's profile when posted) |
+
+Primary key `(tenant_id, id)`; unique `(tenant_id, document_id)`. Partial unique `(tenant_id, supplier_id, invoice_number, invoice_date) WHERE reissue_confirmed_by_user_id IS NULL`: a duplicate is refused unless confirmed as a re-issue (Q-096). Insert-only.
+
+### `supplier_invoice_lines`
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `supplier_invoice_id` | bigint | no | STK-6 |
+| `line_no` | integer | no | STK-6 |
+| `product_id` | bigint | no | STK-3 |
+| `pack_id` | bigint | no | STK-1 (the pack billed; its `pack_units` converts to base units) |
+| `billed_packs` | integer, `CHECK (> 0)` | no | STK-3 |
+| `bonus_packs` | integer, `CHECK (>= 0)` | no | STK-3 |
+| `rate_paisa` | bigint, `CHECK (>= 0)` | no | STK-3 (billed rate per pack, the new trade price) |
+| `discount_paisa` | bigint, `CHECK (>= 0)` | no | STK-3 |
+| `tax_paisa` | bigint, `CHECK (>= 0)` | no | STK-3, D10 |
+| `quick_receive_line_id` | bigint | yes | STK-6 (Q-095: the quick-receive line it settles) |
+| `batch_id` | bigint | yes | STK-2 |
+
+Primary key `(tenant_id, supplier_invoice_id, line_no)`. Insert-only. A line that settles a quick-receive line covers at least its quantity; extra units are received as normal, fewer are refused (Q-095). A quick-receive line is settled at most once.
+
+### `quick_receives` and `quick_receive_lines`
+
+`quick_receives`: tenancy columns, `id`, `document_id` (`doc_type` `quick_receive`), `supplier_id`, `received_at` (timestamptz), `unmatched_flagged_at` (timestamptz, null until flagged, Q-095). Primary key `(tenant_id, id)`.
+
+`quick_receive_lines`: tenancy columns, `id`, `quick_receive_id`, `product_id`, `pack_id`, `packs` (integer `> 0`), `rate_paisa` (the trade price used: the last trade price, or the catalog TP for a new product, per pack), `batch_id` (null allowed). Primary key `(tenant_id, id)`. Insert-only except `quick_receives.unmatched_flagged_at`.
+
+## 18. Not in this contract
+
+- Opening stock and counts (`opening_stock`, `stock_count`; STK-7, STK-10): slice 5b (Q-098, Q-099).
 - Users, sessions and device tokens: slice 2 (TEN). `created_by_user_id` references the users table defined there.
 - Branch pack selling prices (`pack_prices` in `/sync/state`), khata payments, distributor ledgers, prescribers, patients and recall records: their own slices.
