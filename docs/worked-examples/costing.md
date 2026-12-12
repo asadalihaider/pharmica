@@ -22,6 +22,8 @@ Rules:
 6. **Registered tax profile**: purchase tax is input tax, recoverable; it is left out of cost and recorded as an `INPUT_TAX` posting fact (a new category, Q-094). **Unregistered** (the default, D10): purchase tax is part of cost.
 7. **Uncounted products** (STK-7): the quantity is unknown, not negative. `V` is not kept (the product is left out of stock value), `rate` is always the last receipt's `(cost, units)`, or the activation trade price `(trade_price_paisa, trade_price_units)` before any receipt (Q-097). COGS = `round(rate.amount × q / rate.units)`, receipts post no variance, and no `NEGATIVE_STOCK` flag is raised (Q-097).
 8. A posting fact with amount 0 is not written.
+9. A sale line whose product has no rate at all (no receipt, no trade price) posts no COGS and is flagged `NO_COST` (Q-101).
+10. An uncounted product's invoice that settles a quick-receive: the rate becomes the whole invoice line's `(cost, units)`, and the difference between the settled units' invoice cost (`round(line cost × quick-received units / line units)`) and their quick-receive cost goes entirely to `COST_VARIANCE`, since on-hand is unknown (Q-102).
 
 ## Examples
 
@@ -142,6 +144,18 @@ Bill 121 posts later. It happened before the count, so the 3 tablets were alread
 - The sale posts as usual: movement −3, COGS = round(38,000 × 3 / 95) = **1,200**.
 - The count is adjusted: movement +3 against the count, `COUNT_VARIANCE` −1,200.
 - Net: `Q = 95`, `V = 38,000`; the count's loss is now 2 tablets, 800.
+
+### E13 Uncounted product: an invoice settles a quick-receive (Q-102)
+
+Uncounted product, rate `(9,000, 20)` from activation. Quick-receive of 5 boxes (100 tablets) at the trade price Rs 90.00 a box: cost 45,000; rate becomes `(45,000, 100)`.
+
+- A sale of 30 posts: COGS = round(45,000 × 30 / 100) = **13,500**.
+
+The invoice arrives: 6 boxes (120 tablets) billed at Rs 95.00 = 57,000, settling the 100 quick-received tablets; the extra 20 are received normally.
+
+- Settled part's invoice cost = round(57,000 × 100 / 120) = 47,500. Difference `D = 47,500 − 45,000 = 2,500`.
+- `COST_VARIANCE = 2,500` (on-hand is unknown, so none adjusts a value).
+- rate = `(57,000, 120)`. A later sale of 10: COGS = round(57,000 × 10 / 120) = **4,750**.
 
 ## Not covered here
 

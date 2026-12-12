@@ -513,10 +513,10 @@ Status: answered 2026-12-12 by the owner: option (1). The test is wrong and star
 ## Q-101 STK-3, Q-097, D6: A sale line for a product with no cost
 Question: a sale line whose product has no cost rate and no trade price (the suspense product, a provisional item, or a catalog product sold before it is activated in the branch) posts no COGS and nothing flags it, so margin is silently overstated. No source gives such a line a cost.
 Options seen: (1) COGS 0 (no fact written) and a new line-level flag `NO_COST` on the sale, listed for the owner, so the line is visible and the product can be priced; (2) COGS 0 with no flag (as built); (3) cost at another source such as the catalog trade price where one exists, else option 1.
-Status: open. Arbiter ESCALATE 2026-12-12 (adds a flag or behaviour). Recommended: option 1.
+Status: answered 2026-12-12 by the owner: option (1): COGS 0 (no fact) and a line-level `NO_COST` flag on the sale, listed for the owner.
 
 ## Q-102 STK-6, STK-7: An uncounted product whose invoice settles a quick-receive
 Question: STK-6 splits a quick-receive's cost difference by on-hand stock, but an uncounted product's on-hand is unknown and STK-7 says its receipts post no variance. The code records the difference nowhere and sets the rate from the extra units only.
 Options seen: (1) rate = the whole invoice line's (cost, units) (method rule 7), and the whole difference D goes to `COST_VARIANCE`, since on-hand is unknown and the units already sold were costed at the quick-receive price; (2) rate = the whole line, difference recorded nowhere; (3) keep the code.
-Status: open. Arbiter ESCALATE 2026-12-12. Recommended: option 1; a worked example (E13) is added to `docs/worked-examples/costing.md`.
+Status: answered 2026-12-12 by the owner: option (1): rate = the whole invoice line's (cost, units); the whole difference goes to `COST_VARIANCE`; worked example E13.
 

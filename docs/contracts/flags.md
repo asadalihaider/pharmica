@@ -1,6 +1,6 @@
 # Flag codes, review reasons and posting-fact categories (contract)
 
-Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-042, Q-055, Q-068, Q-080 and Q-081, and 2026-12-12 by Q-094, Q-095 and Q-097. Changes need a questions.md entry. These lists are fixed: code that raises or stores a value not listed here is a contract violation. Adding a value needs a change to this file.
+Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-042, Q-055, Q-068, Q-080 and Q-081, and 2026-12-12 by Q-094, Q-095, Q-097 and Q-101. Changes need a questions.md entry. These lists are fixed: code that raises or stores a value not listed here is a contract violation. Adding a value needs a change to this file.
 
 Flags are stored in `document_flags` and posting facts in `posting_facts`, both referencing `documents`. Review reasons are stored in `document_postings.review_reason` (core-tables.md).
 
@@ -27,6 +27,7 @@ A flag never blocks posting. A flagged document posts and its `document_postings
 | `CAPTURE_INCOMPLETE` | A line's `capture_level` is lower than the product's classification requires at posting, under the rule version in force (for example, the device catalog was stale). `details` records that rule version's `code`. A product with no concept, or whose concept has no classification under the rule version in force, requires `acknowledgement` (Q-055) | sale | line | RX-1, RX-2, TXN-1 (Q-027, Q-055) |
 | `TENDER_MISMATCH` | The tenders do not add up to `total_paisa` (raised at posting from slice 6, Q-068) | sale | document | ACC-4, TXN-1 |
 | `CREDIT_LIMIT_EXCEEDED` | An udhaar tender takes the customer's khata balance over the credit limit; it still posts (raised at posting from slice 6, Q-068) | sale | document | SYN-1, ACC-1 (Q-021) |
+| `NO_COST` | A sale line's product has no cost rate and no trade price in the branch (for example the suspense product, a provisional item, or a product not yet activated); it posts with no COGS and is listed for the owner (Q-101) | sale | line | STK-3 (Q-101) |
 | `UNLINKED_PRODUCT` | A line sells a product not yet linked to a verified medicine concept; it sells as medicinal | sale | line | CAT-3 |
 | `PROVISIONAL_ITEM` | A line sells a provisional item (product not in the catalog) | sale | line | CAT-3 |
 | `PROVISIONAL_NAME_ONLY` | A provisional item was entered by name only, without a scan; listed for the owner daily | sale | line | CAT-3 |
