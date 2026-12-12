@@ -20,7 +20,7 @@ final class DocumentDecoder
     private const BODY_SCHEMAS = [
         'sale' => [1 => 'sale.v1.schema.json'],
         'payout' => [1 => 'payout.v1.schema.json'],
-        'shift_close' => [1 => 'shift_close.v1.schema.json'],
+        'shift_close' => [1 => 'shift_close.v1.schema.json', 2 => 'shift_close.v2.schema.json'],
     ];
 
     private const ENVELOPE = <<<'JSON'

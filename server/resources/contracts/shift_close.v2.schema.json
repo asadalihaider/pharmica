@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pharmicapro.invalid/contracts/shift_close.v2.schema.json",
+  "title": "Shift closing document body, schema_version 2",
+  "description": "The `body` of an envelope with doc_type = shift_close and schema_version = 2 (envelope.md). The device computes it from its own documents in the shift (the envelope's shift_id), so the closing is final before they sync (SYN-6). The server stores it as sent and does not recompute it until reconciliation (ACC-2). Opening a shift is device-local; there is no shift-open document (Q-064). Money is integer paisa. Version 2 adds `closed_at` and `clock_confirmation` (SYN-8, Q-081); version 1 (shift_close.schema.json) still decodes. Status: frozen 2026-12-11 by Q-064, Q-067 and Q-081 (slice 7). Changes need a questions.md entry.",
+  "x-doc-type": "shift_close",
+  "x-schema-version": 2,
+  "x-rule": [
+    "SYN-6",
+    "ACC-4",
+    "TXN-4",
+    "SYN-8"
+  ],
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "cashier_user_id",
+    "opened_at",
+    "opening_float_paisa",
+    "expected_cash_paisa",
+    "counted_cash_paisa",
+    "variance_paisa",
+    "tender_totals",
+    "sale_count",
+    "payout_total_paisa",
+    "refund_total_paisa",
+    "closed_at",
+    "clock_confirmation"
+  ],
+  "properties": {
+    "cashier_user_id": {
+      "description": "User who closed the shift.",
+      "x-rule": [
+        "PRM-2",
+        "AUD-1"
+      ],
+      "$ref": "#/$defs/server_id"
+    },
+    "opened_at": {
+      "description": "When the shift was opened on the device, by the device clock.",
+      "x-rule": [
+        "SYN-6",
+        "ACC-5"
+      ],
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(20[0-9]{2}|2100)-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "opening_float_paisa": {
+      "description": "Cash in the till when the shift opened.",
+      "x-rule": [
+        "SYN-6"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000000
+    },
+    "expected_cash_paisa": {
+      "description": "opening_float_paisa + cash tenders of the shift's sales - payout_total_paisa - refund_total_paisa.",
+      "x-rule": [
+        "SYN-6",
+        "ACC-4"
+      ],
+      "type": "integer",
+      "minimum": -1000000000000,
+      "maximum": 1000000000000
+    },
+    "counted_cash_paisa": {
+      "description": "Cash counted in the till at closing.",
+      "x-rule": [
+        "SYN-6"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000000
+    },
+    "variance_paisa": {
+      "description": "counted_cash_paisa - expected_cash_paisa.",
+      "x-rule": [
+        "SYN-6"
+      ],
+      "type": "integer",
+      "minimum": -2000000000000,
+      "maximum": 2000000000000
+    },
+    "tender_totals": {
+      "description": "Total of the shift's sale tenders per method, one entry per method used.",
+      "x-rule": [
+        "SYN-6",
+        "ACC-4"
+      ],
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "method",
+          "amount_paisa"
+        ],
+        "properties": {
+          "method": {
+            "x-rule": [
+              "ACC-4"
+            ],
+            "enum": [
+              "cash",
+              "card",
+              "jazzcash",
+              "easypaisa",
+              "raast",
+              "udhaar"
+            ]
+          },
+          "amount_paisa": {
+            "x-rule": [
+              "ACC-4"
+            ],
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          }
+        }
+      }
+    },
+    "sale_count": {
+      "description": "Number of sales in the shift.",
+      "x-rule": [
+        "SYN-6"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "payout_total_paisa": {
+      "description": "Total of the shift's pay-outs.",
+      "x-rule": [
+        "SYN-6",
+        "ACC-4"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000000
+    },
+    "refund_total_paisa": {
+      "description": "Always 0 in schema_version 1: returns (RET) are a later slice, which adds refunds in a new schema_version (Q-067).",
+      "x-rule": [
+        "SYN-6"
+      ],
+      "type": "integer",
+      "const": 0
+    },
+    "closed_at": {
+      "description": "When the shift was closed on the device, by the device clock. Its local date (Asia/Karachi) later than the shift's business date raises LATE_SHIFT_CLOSE (Q-081).",
+      "x-rule": [
+        "SYN-8"
+      ],
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(20[0-9]{2}|2100)-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "clock_confirmation": {
+      "description": "Set when the PC clock looked wrong at shift open and the cashier confirmed today's date; null otherwise (SYN-8, Q-081). The confirmed date is the shift's business date.",
+      "x-rule": [
+        "SYN-8"
+      ],
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "device_time",
+            "confirmed_date"
+          ],
+          "properties": {
+            "device_time": {
+              "description": "The device clock reading the cashier was shown.",
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(20[0-9]{2}|2100)-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})$"
+            },
+            "confirmed_date": {
+              "description": "The date the cashier confirmed.",
+              "type": "string",
+              "format": "date",
+              "pattern": "^(20[0-9]{2}|2100)-[0-9]{2}-[0-9]{2}$"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "server_id": {
+      "description": "An ID assigned by the server.",
+      "x-rule": [
+        "TXN-1"
+      ],
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}
