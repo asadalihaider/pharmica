@@ -15,13 +15,13 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 6 | Khata, tenders and cash closing | merged 2026-12-11 (asadalihaider/pharmica#4); manual acceptance pending on Windows | cfe5189 |
 | 6b | Customer selection | merged 2026-12-11 (asadalihaider/pharmica#5); manual acceptance pending on Windows | 6586884 |
 | 7 | Offline hardening | merged 2026-12-12 (asadalihaider/pharmica#6); manual acceptance pending on Windows | a18d917 |
-| 5a | Costing and purchases | in progress on branch `slice-5a-costing-purchases` | |
+| 5a | Costing and purchases | PR open, branch `slice-5a-costing-purchases` | |
 | 5b | Opening stock and counts | not started | |
 | 8 | Store setup (online MVP) | not started | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 5a (in progress). Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
+Current slice: 5a (PR open; 5b starts after the merge). Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
 
 ## Arbiter answers pending owner review
 
@@ -547,4 +547,12 @@ Filament (PHPUnit with Livewire):
 - `test_STK_6_purchase_invoice_screen_posts_invoice`
 - `test_STK_6_quick_receive_screen_posts_quick_receive`
 - `test_STK_6_cashier_cannot_open_receiving_screens`
+
+#### Result
+
+- Tests: "Slice 5a tests" (7c7d177); fix 1 (1d915ff, Q-100), fix 2 (666fc44, Q-101 and Q-102), fix 3 (061c9e7, Q-103).
+- Implementation in 8 small commits: migration; cost ledger; COGS and NO_COST on sales; receiving inputs and checks; purchase poster; quick-receive poster; hourly unmatched flag; back-office screens.
+- Review round 1: two blocking (STK-7 registry status, fixed as Q-076; a sale line with no cost, answered by the owner as Q-101). Round 2: no blocking findings. Minor, left as is: the uncounted no-NEGATIVE_STOCK test only bites once STK-5 raises the flag; the discount and tax step is outside the overflow guard and a discount above billed value is accepted; a re-issue may be confirmed with no original invoice.
+- Result: server 206/206, Rust 81/81, Vitest 11/11; pint, rules:check (26 required rules), migration checksums clean.
+- Owner answers this slice: Q-091 to Q-102. Arbiter answer pending owner review: Q-103.
 
