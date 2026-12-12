@@ -508,5 +508,5 @@ Status: answered 2026-12-12 by the owner: option (1) accepted (arbiter had escal
 ## Q-100 Q-093, TEN-4: A receiving-screen test that switches users in one session
 Question: `ReceivingScreensTest::test_STK_6_cashier_cannot_open_receiving_screens` checks owner and manager get 200 and cashier and QP get 403, switching users inside one test session. The panel's `AuthenticateSession` middleware (since slice 2) logs out a session whose user changes, so the manager's request is sent to the login page. The code gives the right answer for each role with a fresh session.
 Options seen: (1) the test is wrong: it must start a fresh session for each user; the middleware stays (a session that changes user is logged out); (2) remove or change the middleware.
-Status: open. Arbiter ESCALATE 2026-12-12 (no source covers session handling).
+Status: answered 2026-12-12 by the owner: option (1). The test is wrong and starts a fresh session per user; the middleware stays. Fixed as "Slice 5a tests (fix 1)".
 
