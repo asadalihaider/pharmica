@@ -617,3 +617,7 @@ Question: nothing stops the owner disabling themselves or changing their own rol
 Options seen: (1) a user cannot disable themselves or change their own role, and the last enabled owner of a tenant cannot be disabled or given another role; (2) no protection.
 Status: open. Implementer report 2026-12-12. Recommended: option 1.
 
+## Q-123 Slice 8: A catalog test compares GTINs as array keys
+Question: `test_STK_7_catalog_import_is_idempotent_and_reports_bad_rows` compares `keyBy('gtin')` keys with `assertSame`; PHP turns numeric-string keys into integers, so it can never pass.
+Status: answered by arbiter 2026-12-12, pending owner review. The test is wrong (a PHP mechanic, no rule; `packs.gtin` is text). Compare the GTIN values as strings. Fixed as "Slice 8 tests (fix 2)".
+
