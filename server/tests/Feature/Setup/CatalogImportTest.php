@@ -181,4 +181,41 @@ class CatalogImportTest extends TestCase
         $this->assertSame(0, $exit);
         $this->assertEquals($before, $this->catalog());
     }
+
+    public function test_STK_7_later_import_joins_existing_product(): void
+    {
+        $g = fn (int $n) => self::gtin13(sprintf('8960005%05d', $n));
+        // Already in the catalog: a product from an earlier import, and one with no registration.
+        [$exit, $output] = $this->catalogImportCommand($this->csvFile(self::HEADER."\n{$g(1)},Augmentin 625mg,GSK,R-100,10,3000,2500\n"));
+        $this->assertSame(0, $exit, "catalog:import failed: {$output}");
+        $augmentin = (int) $this->fixture()->selectOne('select product_id from packs where gtin = ?', [$g(1)])->product_id;
+        $panadol = $this->makeProduct('Panadol 500mg', 10, 1000); // manufacturer GSK, no registration
+
+        $file = $this->csvFile(implode("\n", [
+            self::HEADER,
+            "{$g(2)},Augmentin 625mg,GSK,R-100,100,30000,25000", // a new pack of Augmentin (Q-120)
+            "{$g(3)},Panadol 500mg,GSK,,100,9000,",              // a new pack of Panadol: empty matches empty
+            "{$g(4)},Augmentin 625mg,GSK,R-200,10,3000,",        // another registration: a new product
+        ])."\n");
+        [$exit, $output] = $this->catalogImportCommand($file);
+
+        $this->assertSame(0, $exit, "catalog:import failed: {$output}");
+        $productOf = fn (string $gtin) => (int) $this->fixture()->selectOne('select product_id from packs where gtin = ?', [$gtin])->product_id;
+        $this->assertSame($augmentin, $productOf($g(2)), 'joins the existing product as a new pack');
+        $this->assertSame($panadol['product_id'], $productOf($g(3)));
+        $this->assertNotContains($productOf($g(4)), [$augmentin, $panadol['product_id']]);
+        $this->assertSame(3, $this->productCount());
+        $this->assertSame(
+            [[10, 3000], [100, 30000]],
+            array_map(fn ($r) => [(int) $r->pack_units, (int) $r->reference_mrp_paisa], $this->fixture()->select(
+                'select pack_units, reference_mrp_paisa from packs where product_id = ? order by pack_units',
+                [$augmentin],
+            )),
+        );
+        $this->assertSame(
+            ['Augmentin 625mg', 'GSK', 'R-100'],
+            array_values((array) $this->fixture()->selectOne('select brand_name, manufacturer, registration_number from products where id = ?', [$augmentin])),
+            'the existing product is unchanged',
+        );
+    }
 }

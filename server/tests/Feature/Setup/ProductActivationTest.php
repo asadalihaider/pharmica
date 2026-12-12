@@ -151,4 +151,36 @@ class ProductActivationTest extends TestCase
         );
         $this->assertSame(2, $this->fixture()->table('tenant_products')->count());
     }
+
+    public function test_STK_7_product_received_on_invoice_can_be_activated(): void
+    {
+        // Brufen is received on an invoice before it is activated: its tenant_products row is created
+        // with activated_at null (Q-093, Q-121).
+        $supplier = $this->makeSupplier($this->acme);
+        $this->postPurchase($this->acme, $this->manager, $this->invoice($supplier, [$this->invoiceLine($this->brufen, 2, 6000)]));
+        $before = $this->activationsOf($this->brufen['product_id']);
+        $this->assertCount(1, $before, 'the invoice created the row');
+        $this->assertNull($before[0]->activated_at, 'not yet activated');
+
+        // Activating it with a trade price for a chosen pack: a box of 300 added to the catalog.
+        $box = $this->addPack($this->brufen['product_id'], 300, 90000, self::gtin13('896000300300'));
+        $this->activateAs($this->acme, $this->manager, $this->brufen['product_id'], $box, 64000);
+
+        $this->assertSame(
+            [[$this->acme['tenant_id'], $this->acme['legal_entity_id'], $this->acme['branch_id'], 64000, 300, true]],
+            $this->activationRows($this->brufen['product_id']),
+            'the same row, now activated with the price for the chosen pack',
+        );
+
+        // Refusals still apply to such a row and leave it inactive.
+        $this->augmentinInvoiced($supplier);
+        $this->assertSame('trade_price_required', $this->refusal($this->manager, $this->augmentin['product_id'], $this->augmentinBox, null));
+        $this->assertNull($this->activationsOf($this->augmentin['product_id'])[0]->activated_at);
+    }
+
+    private function augmentinInvoiced(int $supplier): void
+    {
+        $this->postPurchase($this->acme, $this->manager, $this->invoice($supplier, [$this->invoiceLine($this->augmentin, 1, 2800)], number: 'INV-2'));
+        $this->assertNull($this->activationsOf($this->augmentin['product_id'])[0]->activated_at);
+    }
 }

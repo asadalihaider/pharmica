@@ -185,6 +185,66 @@ class UserAdminTest extends TestCase
         $this->get($this->tenantUrl('acme', '/admin/users'))->assertRedirect($this->tenantUrl('acme', '/admin/login'));
     }
 
+    /** Runs a UserAdmin call as the user; returns the refusal ('unauthorized' or the UserRefused reason), or null if accepted. */
+    private function refusalOf(int $userId, \Closure $call): ?string
+    {
+        try {
+            $this->asUser($this->acme, $userId, fn (User $by) => $call(app(UserAdmin::class), $by));
+        } catch (UserRefused $e) {
+            return $e->reason;
+        } catch (AuthorizationException) {
+            return 'unauthorized';
+        }
+
+        return null;
+    }
+
+    /** @return array{0: string, 1: bool} role and whether disabled */
+    private function stateOf(int $userId): array
+    {
+        $row = $this->userRow($userId);
+
+        return [$row->role, $row->disabled_at !== null];
+    }
+
+    public function test_TEN_2_owner_account_protected(): void
+    {
+        $manager = $this->makeUser($this->acme, 'manager', 'manager@acme.example');
+
+        // The only owner cannot disable themselves or change their own role (Q-122).
+        $this->assertContains($this->refusalOf($this->owner, fn (UserAdmin $a, User $by) => $a->disable($this->owner, $by)), ['own_account', 'last_owner']);
+        $this->assertContains($this->refusalOf($this->owner, fn (UserAdmin $a, User $by) => $a->changeRole($this->owner, 'manager', $by)), ['own_account', 'last_owner']);
+        $this->assertSame(['owner', false], $this->stateOf($this->owner));
+
+        // A second owner: one owner can change the other.
+        $second = $this->makeUser($this->acme, 'owner', 'owner2@acme.example');
+        $this->assertSame('own_account', $this->refusalOf($this->owner, fn (UserAdmin $a, User $by) => $a->disable($this->owner, $by)), 'still not themselves');
+        $this->assertSame('own_account', $this->refusalOf($second, fn (UserAdmin $a, User $by) => $a->changeRole($second, 'manager', $by)));
+        $this->assertNull($this->refusalOf($this->owner, fn (UserAdmin $a, User $by) => $a->changeRole($second, 'manager', $by)));
+        $this->assertSame(['manager', false], $this->stateOf($second));
+        $this->assertNull($this->refusalOf($this->owner, fn (UserAdmin $a, User $by) => $a->changeRole($second, 'owner', $by)));
+        $this->assertNull($this->refusalOf($second, fn (UserAdmin $a, User $by) => $a->disable($this->owner, $by)));
+        $this->assertSame(['owner', true], $this->stateOf($this->owner));
+
+        // Now the second owner is the last enabled owner. Nobody can disable or demote them: not
+        // themselves, and not the disabled owner (whatever the refusal).
+        $this->assertContains($this->refusalOf($second, fn (UserAdmin $a, User $by) => $a->disable($second, $by)), ['own_account', 'last_owner']);
+        $this->assertContains($this->refusalOf($second, fn (UserAdmin $a, User $by) => $a->changeRole($second, 'cashier', $by)), ['own_account', 'last_owner']);
+        $this->assertNotNull($this->refusalOf($this->owner, fn (UserAdmin $a, User $by) => $a->disable($second, $by)));
+        $this->assertNotNull($this->refusalOf($this->owner, fn (UserAdmin $a, User $by) => $a->changeRole($second, 'manager', $by)));
+        $this->assertSame(['owner', false], $this->stateOf($second));
+
+        // A disabled owner does not count: with a third owner, the second may demote the third.
+        $third = $this->makeUser($this->acme, 'owner', 'owner3@acme.example');
+        $this->assertNull($this->refusalOf($second, fn (UserAdmin $a, User $by) => $a->changeRole($third, 'manager', $by)));
+        $this->assertSame(['manager', false], $this->stateOf($third));
+        $this->assertSame(['owner', false], $this->stateOf($second));
+
+        // The protection is on the account, not the role: a manager is changed as before.
+        $this->assertNull($this->refusalOf($second, fn (UserAdmin $a, User $by) => $a->changeRole($manager, 'cashier', $by)));
+        $this->assertSame(['cashier', false], $this->stateOf($manager));
+    }
+
     public function test_TEN_1_user_and_tenant_updates_isolated_per_tenant(): void
     {
         $acmeCashier = $this->makeUser($this->acme, 'cashier', 'cashier@acme.example');

@@ -631,6 +631,9 @@ Server (PHPUnit):
 - `test_SYN_7_disabled_user_or_cleared_pin_sent_as_cashier_deletion` (Q-116, fix 1)
 - `test_STK_7_catalog_import_groups_packs_of_one_product` (Q-118, fix 1)
 - `test_TEN_2_disabled_user_session_ends` (Q-119, fix 1)
+- `test_STK_7_later_import_joins_existing_product` (Q-120, fix 3)
+- `test_STK_7_product_received_on_invoice_can_be_activated` (Q-121, fix 3)
+- `test_TEN_2_owner_account_protected` (Q-122, fix 3)
 
 Filament:
 - `test_STK_3_owner_changes_tax_profile_on_store_screen`

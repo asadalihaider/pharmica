@@ -71,7 +71,9 @@ use Illuminate\Testing\TestResponse;
  *   An actor whose role may not do it, or a PIN for an owner or manager set or cleared by a manager,
  *   gets `Illuminate\Auth\Access\AuthorizationException`. Other refusals throw
  *   `App\Modules\Users\Exceptions\UserRefused` (a RuntimeException) with a public readonly string
- *   `$reason`: `unknown_user` (no such user in the tenant), `email_taken`, `bad_role`, `bad_pin`.
+ *   `$reason`: `unknown_user` (no such user in the tenant), `email_taken`, `bad_role`, `bad_pin`,
+ *   `own_account` (a user disabling themselves or changing their own role) or `last_owner` (the
+ *   last enabled owner of the tenant disabled or given another role) (Q-122).
  *   Nothing is written.
  * - `App\Modules\Stock\ProductActivation` (STK-7, Q-114), owner or manager, in $by's branch
  *   (AuthorizationException for any other role, nothing written):
