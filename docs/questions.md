@@ -585,20 +585,20 @@ Status: answered by arbiter 2026-12-12, pending owner review. On the screen, own
 ## Q-116 SYN-7, Q-111: Telling devices that a cashier was disabled or lost their PIN
 Question: `/sync/state` `cashiers` is incremental and has no way to remove a cashier, so a device keeps a disabled user's PIN hash, and accepts it, until a full reload.
 Options seen: (1) a `cashier` `DeletionItem` (sync-api.yaml): `/sync/state` sends it for each user of the branch whose row changed since the cursor and who is now disabled or has no PIN, worked out from `users.change_xid` with no new table; the POS removes that cashier; (2) send the cashier with a null `pin_hash`; (3) devices learn only on a full reload.
-Status: open. Arbiter ESCALATE 2026-12-12. Recommended: option 1 (a contract amendment to sync-api.yaml and a small POS change).
+Status: answered 2026-12-12 by the owner: option 1.
 
 ## Q-117 Q-052, Q-112: Does the own-branch enrolment limit apply to the command
 Question: Q-112 limits managers to their own branch on the screen; the `devices:enrolment-code` operator command (Q-052) checks only the tenant.
 Options seen: (1) the limit is on the screen only; the command stays an operator tool; (2) the limit is in the shared service (amends Q-052; two RegistrationTest tests change).
-Status: open. Arbiter ESCALATE 2026-12-12. Recommended: option 1.
+Status: answered 2026-12-12 by the owner: option 1.
 
 ## Q-118 Q-113, CAT-1: Catalog CSV lines for the same product
 Question: several CSV lines can be packs of one product (a box of 30 and a strip of 10). Stock is kept per product in base units, so splitting them into separate products would split their stock.
 Options seen: (1) lines with the same brand name, manufacturer and registration number (an empty registration matches only an empty one) become one product with several packs; (2) one product per line.
-Status: open. Arbiter ESCALATE 2026-12-12. Recommended: option 1.
+Status: answered 2026-12-12 by the owner: option 1.
 
 ## Q-119 Q-111: A disabled user's open back-office session
 Question: Q-111 says a disabled user cannot log in, but not whether a session already open keeps working.
 Options seen: (1) every back-office request from a disabled user is refused and the session ended; (2) only new logins are refused.
-Status: open. Arbiter ESCALATE 2026-12-12. Recommended: option 1.
+Status: answered 2026-12-12 by the owner: option 1.
 

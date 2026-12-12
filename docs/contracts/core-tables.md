@@ -272,7 +272,7 @@ Slice 2 defines `users`. Slice 7 adds:
 | `pin_hash` | text | yes | SYN-7 (Argon2id PHC string from PHP `password_hash(PASSWORD_ARGON2ID)`; PINs are 4 to 6 digits; set by `users:set-pin {tenant} {email}`, Q-079) |
 | `change_xid` | xid8 | no | SYN-5, SYN-7 (change tracking, below) |
 
-Slice 8 adds `disabled_at` (timestamptz, null; Q-111): a disabled user cannot log in and has `pin_hash` cleared. The owner creates users and changes roles; owners and managers set or clear PINs for cashiers and QPs (Q-111). The application role gets `INSERT` and column `UPDATE (role, password_hash, pin_hash, disabled_at)` on `users`, and column `UPDATE (tax_profile)` on `tenants` for the owner's store screen (Q-110). Tenants are created and `paid_through_date` is set only by operator commands run as the owner role (`tenants:create`, `tenants:paid-through`; Q-109, Q-110); global catalog rows only by `catalog:import` (Q-113).
+Slice 8 adds `disabled_at` (timestamptz, null; Q-111): a disabled user cannot log in and has `pin_hash` cleared; an open back-office session of a disabled user ends at its next request (Q-119). The owner creates users and changes roles; owners and managers set or clear PINs for cashiers and QPs (Q-111). The application role gets `INSERT` and column `UPDATE (role, password_hash, pin_hash, disabled_at)` on `users`, and column `UPDATE (tax_profile)` on `tenants` for the owner's store screen (Q-110). Tenants are created and `paid_through_date` is set only by operator commands run as the owner role (`tenants:create`, `tenants:paid-through`; Q-109, Q-110); global catalog rows only by `catalog:import` (Q-113).
 
 `/sync/state` `cashiers` lists the users of the device's branch with a non-null `pin_hash` and null `disabled_at`, with their `role`; `name` is `email` until users have a display name (Q-079, Q-088).
 
@@ -287,7 +287,7 @@ Every table that `/sync/state` serves (`products`, `packs`, `batches`, `stock_ba
 - An index on `change_xid` (for tenant tables, `(tenant_id, change_xid)`).
 - Not the system `xmin` column and not a sequence.
 - The cursor is `pg_snapshot_xmin(pg_current_snapshot())`, taken in the same read transaction as the pull. A pull returns rows with `change_xid >= cursor`; duplicates are expected.
-- `deletions` stays an empty list until a slice deletes synced rows; `state_deletions` is built then.
+- `deletions` stays an empty list until a slice deletes synced rows; `state_deletions` is built then. Exception (Q-116): `cashier` deletions are worked out from `users.change_xid` (a user of the branch changed since the cursor who is now disabled or has no PIN), with no table.
 - A product is re-sent when its own `change_xid` or its concept's classification `change_xid` (under the rule version in force) is at or above the cursor; a change to which rule version is in force re-sends every product (Q-055).
 - A product with no concept, or whose concept has no classification under the rule version in force, is sent and posted as `capture_level` `acknowledgement`, `controlled` false (Q-055).
 - A customer is re-sent in `credit_limits` when its own `change_xid` or its `khata_balances` row's `change_xid` is at or above the cursor. The suspense customer is never sent (Q-066).
