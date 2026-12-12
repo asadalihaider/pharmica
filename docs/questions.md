@@ -607,3 +607,13 @@ Question: Q-118 groups lines within one CSV. Should a new GTIN in a later import
 Options seen: (1) yes: it joins the existing product as a new pack, so stock stays in one product across imports; (2) no: a later import always creates a new product.
 Status: open. Arbiter ESCALATE 2026-12-12. Recommended: option 1.
 
+## Q-121 STK-7, Q-093, Q-114: Activating a product first received on an invoice
+Question: an invoice line for a product not yet activated creates its `tenant_products` row with `activated_at` null (Q-093). The application role has no `UPDATE` on `activated_at`, so the products screen cannot activate it.
+Options seen: (1) grant column `UPDATE (activated_at)` on `tenant_products`; activating it sets `activated_at` and the trade price for the chosen pack like any activation; (2) refuse it (it stays inactive).
+Status: open. Implementer report 2026-12-12. Recommended: option 1.
+
+## Q-122 Q-111: Protecting the owner account
+Question: nothing stops the owner disabling themselves or changing their own role, which could leave a store with no owner who can log in.
+Options seen: (1) a user cannot disable themselves or change their own role, and the last enabled owner of a tenant cannot be disabled or given another role; (2) no protection.
+Status: open. Implementer report 2026-12-12. Recommended: option 1.
+
