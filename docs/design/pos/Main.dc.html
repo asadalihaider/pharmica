@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POS sale screen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F7FB}
+a{color:#6D4AFF}a:hover{color:#5536E0}
+button,input{font-family:inherit;color:inherit}
+button{cursor:pointer}
+input:focus{outline:none}
+button:focus-visible,a:focus-visible{outline:3px solid #C4B5FF;outline-offset:2px}
+</style>
+</helmet>
+<div style="position: relative; width: 100%; min-width: 1280px; height: 100vh; min-height: 720px; box-sizing: border-box; display: flex; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; color: #1E2235; background: #F6F7FB; font-variant-numeric: tabular-nums">
+
+<sc-if value="{{railOpen}}" hint-placeholder-val="{{ true }}">
+<nav aria-label="Main" style="width: 84px; flex: none; background: #FFFFFF; border-right: 1px solid #ECEEF4; display: flex; flex-direction: column; align-items: center; padding: 12px 0; gap: 4px">
+<span style="width: 42px; height: 42px; border-radius: 13px; background: linear-gradient(135deg, #8B6CFF, #5B3FE0); display: flex; align-items: center; justify-content: center; margin-bottom: 12px; box-shadow: 0 6px 14px rgba(109,74,255,.35)"><svg width="19" height="19" viewBox="0 0 18 18" aria-hidden="true"><path d="M6 0h6v6h6v6h-6v6H6v-6H0V6h6z" fill="#FFFFFF"></path></svg></span>
+<a href="Main.dc.html" aria-current="page" title="Sale" style="width: 64px; height: 54px; border-radius: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 500; text-decoration: none; background: #F1EDFF; color: #6D4AFF"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="20" r="1.4"></circle><circle cx="18" cy="20" r="1.4"></circle><path d="M2 3h3l2.6 12.2a1.6 1.6 0 0 0 1.6 1.3h8.7a1.6 1.6 0 0 0 1.6-1.2L22 7H6"></path></svg>Sale</a>
+<a href="Bills.dc.html" title="Bills" style="width: 64px; height: 54px; border-radius: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 500; text-decoration: none; color: #6B7187"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"></path><path d="M9 7h6M9 11h6M9 15h4"></path></svg>Bills</a>
+<a href="Customers.dc.html" title="Customers" style="width: 64px; height: 54px; border-radius: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 500; text-decoration: none; color: #6B7187"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"></circle><path d="M2 21c1-4 4-6 7-6s6 2 7 6"></path><path d="M16 3.5a4 4 0 0 1 0 8M18 15c2 .6 3.4 2.6 4 6"></path></svg>Customers</a>
+<a href="Returns.dc.html" title="Returns" style="width: 64px; height: 54px; border-radius: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 500; text-decoration: none; color: #6B7187"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"></path><path d="M4 9h10a6 6 0 0 1 0 12h-3"></path></svg>Returns</a>
+<a href="Prescriptions.dc.html" title="Prescriptions" style="width: 64px; height: 54px; border-radius: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 500; text-decoration: none; color: #6B7187"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="18" rx="2"></rect><path d="M9 2h6v4H9z"></path><path d="M9 11h6M9 15h4"></path></svg>Rx</a>
+<a href="Shift.dc.html" title="Shift" style="width: 64px; height: 54px; border-radius: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 500; text-decoration: none; color: #6B7187"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg>Shift</a>
+<span style="margin: 8px 0 2px; font-size: 9px; font-weight: 600; letter-spacing: .8px; color: #A3A8BA">MANAGER</span>
+<a href="Stock.dc.html" title="Stock" style="width: 64px; height: 54px; border-radius: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 500; text-decoration: none; color: #6B7187"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"></path><path d="M3 8l9 5 9-5M12 13v8"></path></svg>Stock</a>
+<a href="Recalls.dc.html" title="Recalls" style="width: 64px; height: 54px; border-radius: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 500; text-decoration: none; color: #6B7187"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l10 18H2z"></path><path d="M12 10v5M12 18h.01"></path></svg>Recalls</a>
+<div style="flex: 1"></div>
+<a href="Lock.dc.html" title="Lock" style="width: 64px; height: 54px; border-radius: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 500; text-decoration: none; color: #6B7187"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>Lock</a>
+</nav>
+</sc-if>
+
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+<header style="height: 64px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 20px; background: #FFFFFF; border-bottom: 1px solid #ECEEF4">
+<button type="button" onClick="{{toggleRail}}" aria-label="Show or hide the menu" aria-expanded="{{railAria}}" style="width: 40px; height: 40px; flex: none; display: flex; align-items: center; justify-content: center; border: 1px solid #ECEEF4; border-radius: 11px; background: #FFFFFF; color: #4A5068"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
+<span style="font-size: 17px; font-weight: 600">Register</span>
+<span style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: #0E8A5F; background: #E6F8F0; padding: 5px 10px; border-radius: 8px"><span style="width: 6px; height: 6px; border-radius: 50%; background: #10B981"></span>SHIFT OPEN</span>
+<div style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px 0 6px; border-radius: 12px; background: #F1EDFF"><span style="width: 32px; height: 32px; border-radius: 9px; background: #6D4AFF; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V9l9-6 9 6v12"></path><path d="M9 21v-7h6v7"></path></svg></span><span style="display: flex; flex-direction: column; line-height: 1.2"><span style="font-size: 10px; font-weight: 500; letter-spacing: .6px; color: #6D4AFF">BRANCH</span><span style="font-size: 14px; font-weight: 500">Demo Pharmacy · W1</span></span></div>
+<button type="button" onClick="{{openCustomer}}" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px 0 6px; border: 0; border-radius: 12px; background: {{custBg}}; text-align: left"><span style="width: 32px; height: 32px; border-radius: 50%; background: {{custDot}}; color: #FFFFFF; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center">{{custInitial}}</span><span style="display: flex; flex-direction: column; line-height: 1.2"><span style="font-size: 10px; font-weight: 500; letter-spacing: .6px; color: {{custLabel}}">{{custTag}}</span><span style="font-size: 14px; font-weight: 500">{{customerName}}</span></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
+<div style="flex: 1"></div>
+<button type="button" onClick="{{openSync}}" aria-label="Sync status" style="height: 40px; display: flex; align-items: center; gap: 7px; padding: 0 12px; border: 1px solid {{chipBorder}}; border-radius: 11px; background: {{chipBg}}; color: {{chipFg}}; font-size: 13px; font-weight: 500"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19a4.5 4.5 0 0 0 .5-9 6 6 0 0 0-11.7 1.5A4 4 0 0 0 7 19z"></path><path d="M9.5 14l2 2 3.5-3.5"></path></svg>{{syncShort}}</button>
+<div style="display: flex; align-items: center; gap: 6px">
+<button type="button" onClick="{{openCustomer}}" aria-label="Add customer" title="Add customer" style="height: 40px; min-width: 40px; padding: 0 9px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid #ECEEF4; border-radius: 11px; background: #FFFFFF; color: #4A5068; font-size: 13px; font-weight: 500"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"></circle><path d="M2 21c1-4 4-6 7-6s6 2 7 6M19 8v6M16 11h6"></path></svg></button>
+<button type="button" onClick="{{openToday}}" aria-label="Today's sales" title="Today's sales" style="height: 40px; min-width: 40px; padding: 0 9px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid #ECEEF4; border-radius: 11px; background: #FFFFFF; color: #4A5068; font-size: 13px; font-weight: 500"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg>{{todayShort}}</button>
+<button type="button" onClick="{{openLang}}" aria-label="Language" title="Language" style="height: 40px; min-width: 40px; padding: 0 9px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid #ECEEF4; border-radius: 11px; background: #FFFFFF; color: #4A5068; font-size: 13px; font-weight: 500"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path></svg>{{langShort}}</button>
+<button type="button" onClick="{{openSettings}}" aria-label="POS settings" title="POS settings" style="height: 40px; min-width: 40px; padding: 0 9px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid #ECEEF4; border-radius: 11px; background: #FFFFFF; color: #4A5068; font-size: 13px; font-weight: 500"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg><span style="width: 7px; height: 7px; border-radius: 50%; background: #F59E0B" title="Journal drive not set"></span></button>
+</div>
+<button type="button" onClick="{{toggleUmenu}}" aria-label="Your account" aria-expanded="{{umenuAria}}" style="display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: transparent"><span style="width: 38px; height: 38px; flex: none; border-radius: 50%; background: {{avBg}}; color: #FFFFFF; font-weight: 600; font-size: 13px; display: flex; align-items: center; justify-content: center; overflow: hidden"><sc-if value="{{noPhoto}}" hint-placeholder-val="{{ true }}">{{myInitials}}</sc-if><sc-if value="{{photo}}" hint-placeholder-val="{{ false }}"><svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true"><circle cx="19" cy="15" r="7" fill="#FFFFFF" fill-opacity=".9"></circle><path d="M5 38c2-9 8-13 14-13s12 4 14 13z" fill="#FFFFFF" fill-opacity=".9"></path></svg></sc-if></span></button>
+</header>
+
+<div style="flex: 1; min-height: 0; display: flex">
+<section style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 16px 18px">
+<div style="display: flex; gap: 10px">
+<label for="find" style="position: absolute; left: -9999px">Scan a barcode or search medicines</label>
+<div style="flex: 1; height: 50px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: #FFFFFF; border-radius: 12px; border: 1px solid #E3E6EF; box-sizing: border-box">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8A90A6" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M16 8v8"></path></svg>
+<input id="find" value="{{query}}" onChange="{{typeQuery}}" placeholder="Scan barcode or search medicine by name" style="flex: 1; border: 0; background: transparent; font-size: 16px">
+<span style="font-size: 12px; font-weight: 500; color: #6B7187; background: #F3F4F8; border-radius: 6px; padding: 4px 8px">F2</span>
+</div>
+</div>
+<div style="flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); grid-auto-rows: 132px; gap: 12px; align-content: start">
+<sc-for list="{{products}}" as="p" hint-placeholder-count="8">
+<button type="button" onClick="{{p.add}}" style="display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: 14px; border: 1.5px solid {{p.border}}; background: {{p.cardBg}}; text-align: left; box-shadow: 0 1px 2px rgba(30,34,53,.04)">
+<span style="display: flex; align-items: center; gap: 6px; padding: 2px 0; color: {{p.tileFg}}; font-size: 12px; font-weight: 500"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{p.icon}}"></path></svg>{{p.form}}</span>
+<span style="flex: none; min-height: 36px; font-size: 14px; font-weight: 600; line-height: 1.3; color: #1E2235; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical">{{p.name}}</span>
+<div style="flex: 1"></div>
+<div style="display: flex; align-items: baseline; justify-content: space-between"><span style="font-size: 16px; font-weight: 600; color: #6D4AFF">{{p.mrpText}}</span><span style="font-size: 12px; color: #8A90A6">{{p.packLabel}}</span></div>
+</button>
+</sc-for>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; font-size: 13px; color: #6B7187">
+<span>{{productCount}}</span>
+<div style="flex: 1"></div>
+<span style="font-size: 12px; font-weight: 500; background: #FFFFFF; border: 1px solid #E3E6EF; border-radius: 6px; padding: 3px 7px">F4</span>customer
+<span style="font-size: 12px; font-weight: 500; background: #FFFFFF; border: 1px solid #E3E6EF; border-radius: 6px; padding: 3px 7px">F9</span>lock
+<span style="font-size: 12px; font-weight: 500; background: #FFFFFF; border: 1px solid #E3E6EF; border-radius: 6px; padding: 3px 7px">F12</span>pay
+</div>
+</section>
+
+<aside style="width: 430px; flex: none; background: #FFFFFF; border-left: 1px solid #ECEEF4; display: flex; flex-direction: column">
+<div style="display: flex; align-items: baseline; gap: 8px; padding: 18px 18px 10px">
+<span style="font-size: 16px; font-weight: 600">Current bill</span><span style="font-size: 13px; color: #8A90A6">{{lineCount}}</span>
+<div style="flex: 1"></div>
+<button type="button" onClick="{{clear}}" style="border: 0; background: transparent; padding: 4px 0; font-size: 13px; font-weight: 500; color: #D6334F">Clear</button>
+</div>
+<div style="flex: 1; min-height: 0; overflow: auto; padding: 4px 18px">
+<sc-for list="{{lines}}" as="l" hint-placeholder-count="3">
+<div style="border-bottom: 1px solid #F0F1F6">
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 0">
+<span style="width: 22px; height: 22px; flex: none; align-self: flex-start; margin-top: 1px; color: {{l.tileFg}}; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{l.icon}}"></path></svg></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px">
+<div style="display: flex; align-items: baseline; gap: 8px"><span style="flex: 1; min-width: 0; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{l.name}}</span><span style="font-size: 14px; font-weight: 600">{{l.amountText}}</span></div>
+<div style="display: flex; align-items: center; gap: 8px">
+<sc-if value="{{l.multi}}" hint-placeholder-val="{{ true }}">
+<div role="group" aria-label="Sell by" style="display: flex; padding: 2px; border-radius: 7px; background: #F1F2F7">
+<sc-for list="{{l.units}}" as="u" hint-placeholder-count="3"><button type="button" onClick="{{u.pick}}" aria-pressed="{{u.selected}}" style="{{u.style}}">{{u.label}}</button></sc-for>
+</div>
+</sc-if>
+<span style="flex: 1; min-width: 0; font-size: 11px; color: #8A90A6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{l.detail}}</span>
+<div style="display: flex; align-items: center; gap: 2px; border-radius: 8px; padding: 2px; box-shadow: 0 0 0 1px #ECEEF4">
+<button type="button" onClick="{{l.dec}}" aria-label="One less" style="width: 24px; height: 24px; border: 0; border-radius: 6px; background: #F3F4F8; font-size: 14px">−</button>
+<input aria-label="Quantity" inputmode="numeric" value="{{l.qty}}" onChange="{{l.typeQty}}" style="width: 34px; height: 24px; border: 0; padding: 0; text-align: center; font-size: 14px; font-weight: 600; color: #1E2235; background: transparent">
+<button type="button" onClick="{{l.inc}}" aria-label="One more" style="width: 24px; height: 24px; border: 0; border-radius: 6px; background: #6D4AFF; color: #FFFFFF; font-size: 14px">+</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</sc-for>
+<sc-if value="{{empty}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 50px 10px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px"><span style="font-size: 15px; font-weight: 500">No medicines yet</span><span style="font-size: 13px; color: #8A90A6">Scan a barcode or tap a medicine on the left.</span></div>
+</sc-if>
+</div>
+<div style="padding: 12px 18px; border-top: 1px solid #ECEEF4; display: flex; flex-direction: column; gap: 8px">
+<div role="group" aria-label="Payment method" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: 12px; background: #F1F2F7">
+<sc-for list="{{methods}}" as="m" hint-placeholder-count="6">
+<button type="button" onClick="{{m.pick}}" aria-pressed="{{m.selected}}" style="{{m.style}}">{{m.label}}</button>
+</sc-for>
+</div>
+<sc-if value="{{isTransfer}}" hint-placeholder-val="{{ false }}">
+<div role="group" aria-label="Transfer by" style="display: flex; gap: 6px">
+<sc-for list="{{wallets}}" as="w" hint-placeholder-count="3">
+<button type="button" onClick="{{w.pick}}" aria-pressed="{{w.selected}}" style="{{w.style}}">{{w.label}}</button>
+</sc-for>
+</div>
+</sc-if>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px">
+<sc-if value="{{isCash}}" hint-placeholder-val="{{ true }}">
+<div style="min-width: 0; height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; border: 1px solid #E3E6EF; border-radius: 10px; background: #FFFFFF; font-size: 13px; color: #6B7187"><label for="received" style="white-space: nowrap">Received Rs</label><input size="4" id="received" inputmode="numeric" value="{{received}}" onChange="{{typeReceived}}" style="width: 100%; min-width: 0; border: 0; padding: 0; background: transparent; font-size: 14px; font-weight: 500; color: #1E2235; text-align: right; padding-right: 6px"></div>
+</sc-if>
+<sc-if value="{{needsRef}}" hint-placeholder-val="{{ false }}">
+<div style="min-width: 0; height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; border: 1px solid #E3E6EF; border-radius: 10px; background: #FFFFFF; font-size: 13px; color: #6B7187"><input size="4" aria-label="Payment reference" placeholder="Transaction ID" style="width: 100%; min-width: 0; border: 0; padding: 0; background: transparent; font-size: 14px; font-weight: 500; color: #1E2235"></div>
+</sc-if>
+<sc-if value="{{isUdhaarSel}}" hint-placeholder-val="{{ false }}">
+<div style="min-width: 0; height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; border: 1px solid #E3E6EF; border-radius: 10px; background: #FFFFFF; font-size: 13px; color: #6B7187; background: #F8F8FC">On khata</div>
+</sc-if>
+<div style="min-width: 0; height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; border: 1px solid #E3E6EF; border-radius: 10px; background: #FFFFFF; font-size: 13px; color: #6B7187"><label for="disc">Discount</label><input size="4" id="disc" inputmode="numeric" value="{{discInput}}" onChange="{{typeDisc}}" placeholder="0" style="width: 100%; min-width: 0; border: 0; padding: 0; background: transparent; font-size: 14px; font-weight: 500; color: #1E2235; text-align: right"><div style="display: flex; background: #F1F2F7; border-radius: 7px; padding: 2px"><button type="button" onClick="{{discRs}}" aria-pressed="{{discIsRs}}" style="{{discRsStyle}}">Rs</button><button type="button" onClick="{{discPct}}" aria-pressed="{{discIsPct}}" style="{{discPctStyle}}">%</button></div></div>
+</div>
+<div style="min-width: 0; height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; border: 1px solid #E3E6EF; border-radius: 10px; background: #FFFFFF; font-size: 13px; color: #6B7187; border-color: {{promoBorder}}"><input size="4" aria-label="Promo code" value="{{promo}}" onChange="{{typePromo}}" placeholder="Promo code" style="width: 100%; min-width: 0; border: 0; padding: 0; background: transparent; font-size: 14px; font-weight: 500; color: #1E2235; text-transform: uppercase"><button type="button" onClick="{{applyPromo}}" style="height: 30px; padding: 0 12px; border: 0; border-radius: 7px; background: #F1EDFF; color: #5536E0; font-size: 12px; font-weight: 600">Apply</button></div>
+<sc-if value="{{promoError}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; color: #D6334F">That code is not valid. Try PILOT10.</span></sc-if>
+<sc-if value="{{isUdhaar}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; color: #9A4A0A">Pick a customer at the top to put this bill on their khata.</span></sc-if>
+</div>
+<div style="margin: 0 18px; padding: 10px 14px; border-radius: 12px; background: #F8F8FC; display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: #6B7187">
+<div style="display: flex; justify-content: space-between"><span>Subtotal</span><span style="color: #1E2235">{{subtotalText}}</span></div>
+<sc-if value="{{hasDiscount}}" hint-placeholder-val="{{ true }}"><div style="display: flex; justify-content: space-between"><span>{{discountLabel}}</span><span style="color: #0E8A5F">{{discountText}}</span></div></sc-if>
+<sc-if value="{{hasPromo}}" hint-placeholder-val="{{ false }}"><div style="display: flex; justify-content: space-between"><span>Promo PILOT10</span><span style="color: #0E8A5F">{{promoText}}</span></div></sc-if>
+<div style="display: flex; justify-content: space-between"><span>{{changeLabel}}</span><span style="font-weight: 600; color: {{changeColor}}">{{changeText}}</span></div>
+</div>
+<div style="padding: 12px 18px 16px">
+<button type="button" onClick="{{complete}}" style="width: 100%; height: 54px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; border-radius: 14px; border: 0; background: {{completeBg}}; color: #FFFFFF; font-size: 17px; font-weight: 600; box-shadow: {{completeShadow}}"><span>Pay</span><span>{{payAmount}}</span></button>
+</div>
+</aside>
+</div>
+</div>
+
+
+<sc-if value="{{mCustomer}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; background: rgba(30,34,53,.40); display: flex; align-items: center; justify-content: center">
+<div style="width: 460px; background: #FFFFFF; border-radius: 18px; padding: 22px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 30px 70px rgba(0,0,0,.22)">
+<div style="display: flex; align-items: flex-start; gap: 12px"><div style="flex: 1; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 18px; font-weight: 600">Customer</span><span style="font-size: 13px; color: #6B7187">Search by phone number. One phone is one khata account.</span></div><button type="button" onClick="{{closeModal}}" aria-label="Close" style="width: 34px; height: 34px; border: 0; border-radius: 9px; background: #F3F4F8; color: #6B7187; font-size: 18px">×</button></div>
+<input aria-label="Phone number or name" inputmode="tel" value="{{cq}}" onChange="{{typeCq}}" placeholder="Phone number, e.g. 0300 1234567" style="height: 44px; box-sizing: border-box; border: 1px solid #E3E6EF; border-radius: 10px; padding: 0 12px; font-size: 15px; background: #FFFFFF">
+<sc-if value="{{showMatches}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{matches}}" as="k" hint-placeholder-count="1">
+<button type="button" onClick="{{k.pick}}" style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid {{k.border}}; background: {{k.bg}}; text-align: left"><span style="width: 36px; height: 36px; border-radius: 50%; background: #6D4AFF; color: #FFFFFF; font-weight: 600; display: flex; align-items: center; justify-content: center">{{k.initial}}</span><span style="flex: 1; display: flex; flex-direction: column"><span style="font-size: 14px; font-weight: 600">{{k.name}}</span><span style="font-size: 12px; color: #6B7187">{{k.phone}} · khata {{k.khata}}</span></span></button>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{picked}}" hint-placeholder-val="{{ true }}">
+<label for="billname" style="font-size: 13px; font-weight: 500; color: #4A5068">Name on this bill</label>
+<input id="billname" value="{{billNameInput}}" onChange="{{typeBillName}}" style="height: 44px; box-sizing: border-box; border: 1px solid #E3E6EF; border-radius: 10px; padding: 0 12px; font-size: 15px; background: #FFFFFF; margin-top: -8px">
+<span style="font-size: 12px; color: #8A90A6; margin-top: -6px">Change it when a family member buys on this account. The bill still goes on {{pickedName}}'s khata.</span>
+</sc-if>
+<sc-if value="{{showNew}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 10px 12px; border-radius: 10px; background: #F8F8FC; font-size: 13px; color: #4A5068">No customer with this phone. Add them as new:</div>
+<input aria-label="New customer's name" value="{{newName}}" onChange="{{typeNewName}}" placeholder="Customer's full name" style="height: 44px; box-sizing: border-box; border: 1px solid #E3E6EF; border-radius: 10px; padding: 0 12px; font-size: 15px; background: #FFFFFF">
+<span style="font-size: 12px; color: #8A90A6; margin-top: -6px">A new customer starts with no udhaar limit until a manager sets one.</span>
+</sc-if>
+<div style="display: flex; align-items: center; gap: 8px"><button type="button" onClick="{{useWalkIn}}" style="border: 0; background: transparent; padding: 0; font-size: 14px; color: #6D4AFF">Walk-in customer</button><div style="flex: 1"></div><button type="button" onClick="{{closeModal}}" style="height: 46px; padding: 0 18px; border: 1px solid #E3E6EF; border-radius: 12px; background: #FFFFFF; font-size: 15px; font-weight: 500">Cancel</button><button type="button" onClick="{{useCustomer}}" style="height: 46px; padding: 0 22px; border: 0; border-radius: 12px; background: #6D4AFF; color: #FFFFFF; font-size: 15px; font-weight: 600">{{useLabel}}</button></div>
+</div></div>
+</sc-if>
+
+<sc-if value="{{mToday}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; background: rgba(30,34,53,.40); display: flex; align-items: center; justify-content: center">
+<div style="width: 460px; background: #FFFFFF; border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 16px; box-shadow: 0 30px 70px rgba(0,0,0,.22)">
+<div style="display: flex; align-items: flex-start; gap: 12px"><div style="flex: 1; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 18px; font-weight: 600">Today's sales</span><span style="font-size: 13px; color: #6B7187">Counter W1 · 13 Dec 2026 · bills made on this counter</span></div><button type="button" onClick="{{closeModal}}" aria-label="Close" style="width: 34px; height: 34px; border: 0; border-radius: 9px; background: #F3F4F8; color: #6B7187; font-size: 18px">×</button></div>
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px">
+<div style="padding: 14px; border-radius: 14px; background: #F1EDFF; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12px; color: #4B3A99">Sales</span><span style="font-size: 22px; font-weight: 600; color: #3B2A8C">{{todayTotal}}</span></div>
+<div style="padding: 14px; border-radius: 14px; background: #E3F8FC; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12px; color: #0B6F82">Bills</span><span style="font-size: 22px; font-weight: 600; color: #075E6E">{{todayBills}}</span></div>
+</div>
+<div style="display: flex; flex-direction: column">
+<sc-for list="{{todayRows}}" as="t" hint-placeholder-count="6">
+<div style="display: flex; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid #F0F1F6; font-size: 14px"><span style="color: #4A5068">{{t.label}}</span><span style="font-weight: 500">{{t.amount}}</span></div>
+</sc-for>
+</div>
+<span style="font-size: 12px; color: #8A90A6">Cash in the drawer is counted when the shift closes, on the Shift screen.</span>
+</div></div>
+</sc-if>
+
+<sc-if value="{{mReturn}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; background: rgba(30,34,53,.40); display: flex; align-items: center; justify-content: center">
+<div style="width: 520px; background: #FFFFFF; border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 16px; box-shadow: 0 30px 70px rgba(0,0,0,.22)">
+<div style="display: flex; align-items: flex-start; gap: 12px"><div style="flex: 1; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 18px; font-weight: 600">Return or exchange</span><span style="font-size: 13px; color: #6B7187">Scan the receipt or type its bill number.</span></div><button type="button" onClick="{{closeModal}}" aria-label="Close" style="width: 34px; height: 34px; border: 0; border-radius: 9px; background: #F3F4F8; color: #6B7187; font-size: 18px">×</button></div>
+<div style="display: flex; gap: 8px"><input aria-label="Bill number" value="{{retNo}}" onChange="{{typeRetNo}}" placeholder="B1-W1-000118" style="height: 44px; box-sizing: border-box; border: 1px solid #E3E6EF; border-radius: 10px; padding: 0 12px; font-size: 15px; background: #FFFFFF; flex: 1"><button type="button" onClick="{{findBill}}" style="height: 48px; padding: 0 22px; border: 0; border-radius: 12px; background: #6D4AFF; color: #FFFFFF; font-size: 15px; font-weight: 600; height: 44px">Find bill</button></div>
+<sc-if value="{{retFound}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; border: 1px solid #ECEEF4; border-radius: 12px; overflow: hidden">
+<div style="padding: 10px 14px; background: #F8F8FC; font-size: 12px; color: #6B7187">Bill B1-W1-000118 · 12 Dec 2026, 6:14 pm · Cash</div>
+<sc-for list="{{retLines}}" as="r" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid #F0F1F6"><div style="flex: 1; display: flex; flex-direction: column"><span style="font-size: 14px; font-weight: 500">{{r.name}}</span><span style="font-size: 12px; color: #8A90A6">Sold {{r.sold}} · {{r.price}}</span></div>
+<div style="display: flex; align-items: center; border: 1px solid #E3E6EF; border-radius: 8px"><button type="button" onClick="{{r.dec}}" aria-label="Return one less" style="width: 30px; height: 30px; border: 0; background: transparent">−</button><span style="width: 30px; text-align: center; font-weight: 500">{{r.qty}}</span><button type="button" onClick="{{r.inc}}" aria-label="Return one more" style="width: 30px; height: 30px; border: 0; background: transparent; color: #6D4AFF">+</button></div>
+<span style="width: 80px; text-align: right; font-size: 14px; font-weight: 500">{{r.refund}}</span></div>
+</sc-for>
+</div>
+<div style="padding: 10px 12px; border-radius: 10px; background: #FFF3E6; color: #9A4A0A; font-size: 13px; line-height: 1.45">Returned medicines go to quarantine until a manager checks them. No receipt? A manager must approve the return.</div>
+<div style="display: flex; align-items: center; gap: 8px"><span style="flex: 1; font-size: 14px; color: #6B7187">Refund in cash <b style="font-size: 18px; color: #1E2235; font-weight: 600">{{retTotal}}</b></span><button type="button" onClick="{{closeModal}}" style="height: 48px; padding: 0 18px; border: 1px solid #E3E6EF; border-radius: 12px; background: #FFFFFF; font-size: 15px; font-weight: 500">Exchange</button><button type="button" onClick="{{closeModal}}" style="height: 48px; padding: 0 22px; border: 0; border-radius: 12px; background: #6D4AFF; color: #FFFFFF; font-size: 15px; font-weight: 600">Refund</button></div>
+</sc-if>
+</div></div>
+</sc-if>
+
+<sc-if value="{{mSettings}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; background: rgba(30,34,53,.40); display: flex; align-items: center; justify-content: center">
+<div style="width: 720px; height: 700px; background: #FFFFFF; border-radius: 20px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 30px 70px rgba(0,0,0,.25)">
+<div style="padding: 20px 24px; background: linear-gradient(120deg, #6D4AFF 0%, #A68BFF 100%); color: #FFFFFF; display: flex; align-items: flex-start; gap: 12px">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 22px; font-weight: 600">POS settings</span><span style="font-size: 13px; opacity: .9">Counter W1 · Branch B1 · these apply to this counter only</span></div>
+<button type="button" onClick="{{closeModal}}" aria-label="Close" style="width: 36px; height: 36px; border: 0; border-radius: 10px; background: rgba(255,255,255,.2); color: #FFFFFF; font-size: 20px">×</button>
+</div>
+<div style="flex: 1; min-height: 0; overflow: auto; padding: 18px 24px; display: flex; flex-direction: column; gap: 12px">
+<div style="padding: 10px 12px; border-radius: 10px; background: #F1EDFF; color: #4B3A99; font-size: 13px">Only an owner or manager can change these. Sana is signed in as a cashier, so they are read-only now.</div>
+<div style="display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; font-weight: 600; letter-spacing: .8px; color: #4B3A99"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6D4AFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L3 14h9l-1 8 10-12h-9z"></path></svg>SELLING</div>
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px">
+<button type="button" onClick="{{t_sound}}" aria-pressed="{{on_sound}}" style="display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid #ECEEF4; border-radius: 14px; background: #FFFFFF; text-align: left"><span style="flex: 1; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 14px; font-weight: 600">Scan sound</span><span style="font-size: 12px; color: #8A90A6; line-height: 1.4">Beep when a barcode is scanned.</span></span><span style="width: 42px; height: 24px; flex: none; border-radius: 999px; background: {{bg_sound}}; position: relative"><span style="position: absolute; top: 3px; left: {{x_sound}}; width: 18px; height: 18px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,.2)"></span></span></button>
+<button type="button" onClick="{{t_focus}}" aria-pressed="{{on_focus}}" style="display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid #ECEEF4; border-radius: 14px; background: #FFFFFF; text-align: left"><span style="flex: 1; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 14px; font-weight: 600">Keep the scan box ready</span><span style="font-size: 12px; color: #8A90A6; line-height: 1.4">The cursor always returns to search, so the scanner types into it.</span></span><span style="width: 42px; height: 24px; flex: none; border-radius: 999px; background: {{bg_focus}}; position: relative"><span style="position: absolute; top: 3px; left: {{x_focus}}; width: 18px; height: 18px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,.2)"></span></span></button>
+<button type="button" onClick="{{t_autoprint}}" aria-pressed="{{on_autoprint}}" style="display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid #ECEEF4; border-radius: 14px; background: #FFFFFF; text-align: left"><span style="flex: 1; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 14px; font-weight: 600">Print receipt automatically</span><span style="font-size: 12px; color: #8A90A6; line-height: 1.4">Print as soon as a sale is completed.</span></span><span style="width: 42px; height: 24px; flex: none; border-radius: 999px; background: {{bg_autoprint}}; position: relative"><span style="position: absolute; top: 3px; left: {{x_autoprint}}; width: 18px; height: 18px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,.2)"></span></span></button>
+<button type="button" onClick="{{t_keys}}" aria-pressed="{{on_keys}}" style="display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid #ECEEF4; border-radius: 14px; background: #FFFFFF; text-align: left"><span style="flex: 1; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 14px; font-weight: 600">Keyboard shortcuts</span><span style="font-size: 12px; color: #8A90A6; line-height: 1.4">F2 search, F4 customer, F9 lock, F12 pay. Shift + ? shows all.</span></span><span style="width: 42px; height: 24px; flex: none; border-radius: 999px; background: {{bg_keys}}; position: relative"><span style="position: absolute; top: 3px; left: {{x_keys}}; width: 18px; height: 18px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,.2)"></span></span></button>
+</div>
+<div style="display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; font-weight: 600; letter-spacing: .8px; color: #4B3A99"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6D4AFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="3" width="12" height="7" rx="1"></rect><path d="M6 14h12v7H6zM3 10h18v6"></path></svg>PRINTER AND CASH DRAWER</div>
+<div style="display: flex; gap: 8px"><div style="height: 42px; box-sizing: border-box; border: 1px solid #E3E6EF; border-radius: 10px; padding: 0 12px; font-size: 14px; background: #FFFFFF; display: flex; align-items: center; flex: 1">EPSON TM-T82 (USB) · 80 mm</div><button type="button" style="height: 42px; padding: 0 16px; border: 1px solid #E3E6EF; border-radius: 10px; background: #FFFFFF; font-size: 14px; font-weight: 500">Change</button><button type="button" style="height: 42px; padding: 0 16px; border: 1px solid #E3E6EF; border-radius: 10px; background: #FFFFFF; font-size: 14px; font-weight: 500">Test print</button></div>
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px">
+<button type="button" onClick="{{t_drawer}}" aria-pressed="{{on_drawer}}" style="display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid #ECEEF4; border-radius: 14px; background: #FFFFFF; text-align: left"><span style="flex: 1; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 14px; font-weight: 600">Open cash drawer on cash sales</span><span style="font-size: 12px; color: #8A90A6; line-height: 1.4">The drawer is plugged into the receipt printer.</span></span><span style="width: 42px; height: 24px; flex: none; border-radius: 999px; background: {{bg_drawer}}; position: relative"><span style="position: absolute; top: 3px; left: {{x_drawer}}; width: 18px; height: 18px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,.2)"></span></span></button>
+<div></div>
+</div>
+<div style="display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; font-weight: 600; letter-spacing: .8px; color: #4B3A99"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6D4AFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v6H4zM4 14h16v6H4zM8 7h0M8 17h0"></path></svg>BACKUP</div>
+<span style="font-size: 13px; color: #6B7187; margin-top: -4px">Every bill is also written to a second drive or USB stick, so sales survive if this PC's disk fails.</span>
+<div style="display: flex; gap: 8px"><div style="height: 42px; box-sizing: border-box; border: 1px solid #E3E6EF; border-radius: 10px; padding: 0 12px; font-size: 14px; background: #FFFFFF; display: flex; align-items: center; flex: 1; color: #B4580C; background: #FFF8F0; border-color: #FFD9B0">Journal folder not set</div><button type="button" style="height: 42px; padding: 0 16px; border: 1px solid #E3E6EF; border-radius: 10px; background: #FFFFFF; font-size: 14px; font-weight: 500">Choose folder</button></div>
+<div style="display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; font-weight: 600; letter-spacing: .8px; color: #4B3A99"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6D4AFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>SECURITY</div>
+<span style="font-size: 13px; color: #6B7187; margin-top: -4px">The counter locks after 5 minutes without use. Staff unlock with their own PIN.</span>
+</div>
+<div style="padding: 14px 24px; border-top: 1px solid #ECEEF4; background: #FAFAFD; display: flex; justify-content: flex-end; gap: 8px"><button type="button" onClick="{{closeModal}}" style="height: 46px; padding: 0 20px; border: 1px solid #E3E6EF; border-radius: 12px; background: #FFFFFF; font-size: 15px; font-weight: 500">Cancel</button><button type="button" onClick="{{closeModal}}" style="height: 46px; padding: 0 24px; border: 0; border-radius: 12px; background: #6D4AFF; color: #FFFFFF; font-size: 15px; font-weight: 600">Save</button></div>
+</div></div>
+</sc-if>
+
+<sc-if value="{{mSync}}" hint-placeholder-val="{{ false }}">
+<div onClick="{{closeModal}}" style="position: absolute; inset: 0"></div>
+<div style="position: absolute; top: 58px; right: 300px; width: 340px; background: #FFFFFF; border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 16px 40px rgba(30,34,53,.18); border: 1px solid #ECEEF4">
+<div style="display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; background: {{syncBg}}"><span style="width: 40px; height: 40px; border-radius: 10px; background: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="{{syncFg}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19a4.5 4.5 0 0 0 .5-9 6 6 0 0 0-11.7 1.5A4 4 0 0 0 7 19z"></path></svg></span><span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600">{{syncTitle}}</span><span style="font-size: 12px; color: #4A5068">{{syncSub}}</span></span></div>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px">
+<div style="padding: 10px 12px; border: 1px solid #ECEEF4; border-radius: 12px; display: flex; flex-direction: column"><span style="font-size: 20px; font-weight: 600">{{syncWaiting}}</span><span style="font-size: 12px; color: #8A90A6">Bills waiting to upload</span></div>
+<div style="padding: 10px 12px; border: 1px solid #ECEEF4; border-radius: 12px; display: flex; flex-direction: column"><span style="font-size: 20px; font-weight: 600">11:42</span><span style="font-size: 12px; color: #8A90A6">Last sync today</span></div>
+</div>
+<div style="display: flex; flex-direction: column; font-size: 13px">
+<div style="display: flex; justify-content: space-between; padding: 7px 2px; border-bottom: 1px solid #F0F1F6"><span style="color: #6B7187">Prices and customers</span><span>Up to date</span></div>
+<div style="display: flex; justify-content: space-between; padding: 7px 2px; border-bottom: 1px solid #F0F1F6"><span style="color: #6B7187">Journal backup</span><span style="color: #B4580C">Folder not set</span></div>
+<div style="display: flex; justify-content: space-between; padding: 7px 2px"><span style="color: #6B7187">Licence</span><span>Valid to 31 Dec 2027</span></div>
+</div>
+<button type="button" onClick="{{syncNow}}" style="height: 44px; border: 0; border-radius: 12px; background: #6D4AFF; color: #FFFFFF; font-size: 14px; font-weight: 600">{{syncBtn}}</button>
+<span style="font-size: 12px; color: #8A90A6; text-align: center">Bills are safe on this counter even when offline.</span>
+</div>
+</sc-if>
+<sc-if value="{{mLang}}" hint-placeholder-val="{{ false }}">
+<div onClick="{{closeModal}}" style="position: absolute; inset: 0"></div>
+<div style="position: absolute; top: 58px; right: 92px; width: 200px; background: #FFFFFF; border-radius: 14px; padding: 6px; box-shadow: 0 16px 40px rgba(30,34,53,.18); border: 1px solid #ECEEF4">
+<sc-for list="{{langs}}" as="g" hint-placeholder-count="2">
+<button type="button" onClick="{{g.pick}}" style="width: 100%; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 0; border-radius: 9px; background: {{g.bg}}; text-align: left; font-size: 15px"><span style="flex: 1">{{g.label}}</span><span style="color: #6D4AFF">{{g.check}}</span></button>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{done}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; background: rgba(30,34,53,.45); display: flex; align-items: center; justify-content: center">
+<div style="width: 420px; background: #FFFFFF; border-radius: 20px; padding: 30px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; box-shadow: 0 30px 70px rgba(0,0,0,.25)">
+<span style="width: 60px; height: 60px; border-radius: 50%; background: #E6F8F0; display: flex; align-items: center; justify-content: center"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg></span>
+<span style="font-size: 14px; color: #6B7187">Bill B1-W1-000123 saved</span>
+<span style="font-size: 30px; font-weight: 600; letter-spacing: -0.5px">{{doneLine}}</span>
+<span style="font-size: 13px; color: #6B7187; line-height: 1.5">Receipt sent to the printer. The bill reaches the back office at the next sync.</span>
+<button type="button" onClick="{{newSale}}" style="margin-top: 6px; width: 100%; height: 52px; border-radius: 14px; border: 0; background: #6D4AFF; color: #FFFFFF; font-size: 16px; font-weight: 600">Next customer</button>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{umenu}}" hint-placeholder-val="{{ false }}">
+<div onClick="{{toggleUmenu}}" style="position: absolute; inset: 0"></div>
+<div role="menu" style="position: absolute; top: 60px; right: 16px; width: 250px; background: #FFFFFF; border: 1px solid #ECEEF4; border-radius: 14px; padding: 8px; box-shadow: 0 18px 40px rgba(30,34,53,.16); display: flex; flex-direction: column; gap: 2px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 8px 12px; border-bottom: 1px solid #F0F1F6; margin-bottom: 4px"><span style="width: 38px; height: 38px; flex: none; border-radius: 50%; background: {{avBg}}; color: #FFFFFF; font-weight: 600; font-size: 13px; display: flex; align-items: center; justify-content: center; overflow: hidden"><sc-if value="{{noPhoto}}" hint-placeholder-val="{{ true }}">{{myInitials}}</sc-if><sc-if value="{{photo}}" hint-placeholder-val="{{ false }}"><svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true"><circle cx="19" cy="15" r="7" fill="#FFFFFF" fill-opacity=".9"></circle><path d="M5 38c2-9 8-13 14-13s12 4 14 13z" fill="#FFFFFF" fill-opacity=".9"></path></svg></sc-if></span><span style="display: flex; flex-direction: column"><span style="font-size: 14px; font-weight: 600">{{myName}}</span><span style="font-size: 12px; color: #6B7187">Cashier · Counter W1</span></span></div>
+<button type="button" role="menuitem" onClick="{{openProfile}}" style="width: 100%; height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; font-size: 14px; font-weight: 500; text-align: left; text-decoration: none; color: #1E2235"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1-4 4-6 8-6s7 2 8 6"></path></svg>My profile</button>
+<a href="Lock.dc.html" role="menuitem" style="width: 100%; height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; font-size: 14px; font-weight: 500; text-align: left; text-decoration: none; color: #D6334F"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h10"></path></svg>Log out</a>
+</div>
+</sc-if>
+<sc-if value="{{profile}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; background: rgba(30,34,53,.40); display: flex; align-items: center; justify-content: center">
+<div style="width: 440px; background: #FFFFFF; border-radius: 18px; padding: 22px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 30px 70px rgba(0,0,0,.22)">
+<div style="display: flex; align-items: center"><span style="flex: 1; font-size: 18px; font-weight: 600">My profile</span><button type="button" onClick="{{closeProfile}}" aria-label="Close" style="width: 34px; height: 34px; border: 0; border-radius: 9px; background: #F3F4F8; color: #6B7187; font-size: 18px">×</button></div>
+<div style="display: flex; align-items: center; gap: 16px"><span style="width: 72px; height: 72px; border-radius: 50%; background: {{avBg}}; color: #FFFFFF; font-size: 24px; font-weight: 600; display: flex; align-items: center; justify-content: center; overflow: hidden"><sc-if value="{{noPhoto}}" hint-placeholder-val="{{ true }}">{{draftInitials}}</sc-if><sc-if value="{{photo}}" hint-placeholder-val="{{ false }}"><svg width="72" height="72" viewBox="0 0 38 38" aria-hidden="true"><circle cx="19" cy="15" r="7" fill="#FFFFFF" fill-opacity=".9"></circle><path d="M5 38c2-9 8-13 14-13s12 4 14 13z" fill="#FFFFFF" fill-opacity=".9"></path></svg></sc-if></span><div style="display: flex; flex-direction: column; gap: 6px; align-items: flex-start"><button type="button" onClick="{{pickPhoto}}" style="height: 36px; padding: 0 14px; border: 1px solid #E3E6EF; border-radius: 10px; background: #FFFFFF; font-size: 13px; font-weight: 500">{{photoLabel}}</button><span style="font-size: 12px; color: #8A90A6">JPG or PNG, shown on this counter</span></div></div>
+<label for="myname" style="font-size: 13px; font-weight: 500; color: #4A5068">Display name</label>
+<input id="myname" value="{{nameDraft}}" onChange="{{typeNameDraft}}" style="height: 44px; box-sizing: border-box; margin-top: -8px; border: 1px solid #E3E6EF; border-radius: 10px; padding: 0 12px; font-size: 15px">
+<div style="padding: 10px 12px; border-radius: 10px; background: #F8F8FC; font-size: 12px; color: #6B7187">Your role and PIN are set by the owner or manager in the back office.</div>
+<div style="display: flex; justify-content: flex-end; gap: 8px"><button type="button" onClick="{{closeProfile}}" style="height: 44px; padding: 0 18px; border: 1px solid #E3E6EF; border-radius: 12px; background: #FFFFFF; font-size: 14px; font-weight: 500">Cancel</button><button type="button" onClick="{{saveProfile}}" style="height: 44px; padding: 0 22px; border: 0; border-radius: 12px; background: #6D4AFF; color: #FFFFFF; font-size: 14px; font-weight: 600">Save</button></div>
+</div></div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1366,"height":768}}'>
+const FORMS = {
+  tablet: { label: 'Tablet', bg: '#F1EDFF', fg: '#6D4AFF', icon: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M5.6 5.6l12.8 12.8' },
+  capsule: { label: 'Capsule', bg: '#E3F8FC', fg: '#0B8DA6', icon: 'M10.5 20.5a5 5 0 0 1-7-7l7-7a5 5 0 0 1 7 7zM7 10l7 7' },
+  syrup: { label: 'Syrup', bg: '#FFF3E6', fg: '#B4580C', icon: 'M9 2h6M10 2v4L7 9v11a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V9l-3-3V2M7 13h10' },
+  inhaler: { label: 'Inhaler', bg: '#FFF0F5', fg: '#D0407A', icon: 'M8 2h6v8h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-6l1-4zM11 6h0' },
+  sachet: { label: 'Sachet', bg: '#E6F8F0', fg: '#0E8A5F', icon: 'M5 3h14v18H5zM5 7h14M9 3v4M15 3v4' }
+};
+function formOf(c) {
+  const n = c.name.toLowerCase();
+  if (n.includes('capsule')) return FORMS.capsule;
+  if (n.includes('syrup')) return FORMS.syrup;
+  if (n.includes('inhaler')) return FORMS.inhaler;
+  if (n.includes('sachet')) return FORMS.sachet;
+  return FORMS.tablet;
+}
+const T = (n, strip, sMrp, box, bMrp) => [{ u: 'Tablet', n: 1, mrp: Math.round(sMrp / strip) }, { u: 'Strip', n: strip, mrp: sMrp }].concat(box ? [{ u: 'Box', n: box, mrp: bMrp }] : []);
+const CATALOG = [
+  { id: 1, name: 'Panadol 500mg Tablet', gtin: '8964000100011', packs: T(1, 10, 3000, 200, 60000), def: 1 },
+  { id: 3, name: 'Augmentin 625mg Tablet', gtin: '8964000100035', packs: T(1, 6, 42000, 0), def: 1 },
+  { id: 4, name: 'Brufen 400mg Tablet', gtin: '8964000100042', packs: T(1, 30, 15000, 0), def: 1 },
+  { id: 5, name: 'Calpol 120mg/5ml Syrup 60ml', gtin: '8964000100097', packs: [{ u: 'Bottle', n: 1, mrp: 12000 }], def: 0 },
+  { id: 6, name: 'Arinac Forte Tablet', gtin: '8964000100073', packs: T(1, 20, 26000, 0), def: 1 },
+  { id: 7, name: 'Flagyl 400mg Tablet', gtin: '8964000100059', packs: T(1, 20, 9000, 0), def: 1 },
+  { id: 8, name: 'Disprin 300mg Tablet', gtin: '8964000100066', packs: T(1, 10, 2500, 100, 25000), def: 1 },
+  { id: 9, name: 'Surbex-Z Tablet', gtin: '8964000100080', packs: T(1, 30, 72000, 0), def: 1 },
+  { id: 10, name: 'ORS Sachet Orange', gtin: '8964000100103', packs: [{ u: 'Sachet', n: 1, mrp: 3500 }, { u: 'Box', n: 20, mrp: 70000 }], def: 0 },
+  { id: 11, name: 'Risek 20mg Capsule', gtin: '8964000100110', packs: [{ u: 'Capsule', n: 1, mrp: 2786 }, { u: 'Strip', n: 14, mrp: 39000 }], def: 1 },
+  { id: 12, name: 'Ventolin Inhaler 100mcg', gtin: '8964000100127', packs: [{ u: 'Inhaler', n: 1, mrp: 56000 }], def: 0 }
+];
+const KNOWN = [
+  { key: 'imran', name: 'Imran Ali', phone: '0300 1234567', khata: 245000, limit: 1000000 },
+  { key: 'sara', name: 'Sara Ahmed', phone: '0321 4567890', khata: 0, limit: 500000 },
+  { key: 'bilal', name: 'Bilal Traders', phone: '0300 1239876', khata: 1210000, limit: 2000000 }
+];
+const digits = (v) => String(v).replace(/[^0-9]/g, '');
+const RET = [{ k: 'a', name: 'Panadol 500mg Tablet', sold: 20, mrp: 3000, units: 10 }, { k: 'b', name: 'Brufen 400mg Tablet', sold: 30, mrp: 15000, units: 30 }];
+function rs(p) {
+  const neg = p < 0; p = Math.abs(p);
+  return (neg ? '-' : '') + 'Rs ' + Math.floor(p / 100).toLocaleString('en-US') + '.' + String(p % 100).padStart(2, '0');
+}
+function packLabel(p) { return p.n === 1 ? 'Each' : p.u + ' of ' + p.n; }
+function tile(c) { const f = formOf(c); return { form: f.label, icon: f.icon, tileBg: f.bg, tileFg: f.fg }; }
+const CHROME_STATE = { railOpen: true, umenu: false, profile: false, myName: 'Sana Khan', nameDraft: '', photo: false };
+const initials = (n) => String(n).trim().split(/\s+/).map((w) => w[0] || '').join('').slice(0, 2).toUpperCase() || '?';
+function chromeVals(cmp, s) {
+  return {
+    railOpen: s.railOpen, railAria: s.railOpen ? 'true' : 'false', toggleRail: () => cmp.setState({ railOpen: !s.railOpen }),
+    umenu: s.umenu, umenuAria: s.umenu ? 'true' : 'false', toggleUmenu: () => cmp.setState({ umenu: !s.umenu }),
+    openProfile: () => cmp.setState({ umenu: false, profile: true, nameDraft: s.myName }),
+    profile: s.profile, closeProfile: () => cmp.setState({ profile: false }),
+    nameDraft: s.nameDraft, typeNameDraft: (e) => cmp.setState({ nameDraft: e.target.value }),
+    saveProfile: () => cmp.setState({ profile: false, myName: s.nameDraft.trim() || s.myName }),
+    myName: s.myName, myInitials: initials(s.myName), draftInitials: initials(s.nameDraft || s.myName),
+    photo: s.photo, noPhoto: !s.photo, photoLabel: s.photo ? 'Remove photo' : 'Upload photo', pickPhoto: () => cmp.setState({ photo: !s.photo }),
+    avBg: s.photo ? 'linear-gradient(135deg, #C9BCFF, #8B6CFF)' : 'linear-gradient(135deg, #8B6CFF, #5B3FE0)'
+  };
+}
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { ...CHROME_STATE, wallet: 'jazzcash', opts: { sound: true, focus: true, autoprint: true, keys: true, drawer: true }, waiting: 2, syncing: false, modal: null, lang: 'en', newName: '', newPhone: '', custName: 'Imran Ali', custPhone: '', custKhata: 0, custLimit: 0, billName: '', cq: '', pickKey: null, billNameInput: '', retNo: 'B1-W1-000118', retFound: true, ret: { a: 10, b: 0 }, discInput: '20', discMode: 'rs', promo: '', promoApplied: null, promoErr: false, lines: [{ id: 1, pk: 1, qty: 2 }, { id: 3, pk: 0, qty: 3 }, { id: 5, pk: 0, qty: 1 }], method: 'cash', received: '1000', query: '', customer: false, done: false };
+  }
+  renderVals() {
+    const s = this.state;
+    const add = (c) => () => {
+      const have = s.lines.find((x) => x.id === c.id && x.pk === c.def);
+      this.setState({ lines: have ? s.lines.map((x) => x === have ? { ...x, qty: x.qty + 1 } : x) : [...s.lines, { id: c.id, pk: c.def, qty: 1 }] });
+    };
+    const upd = (ln, ch) => this.setState({ lines: s.lines.map((x) => x === ln ? { ...x, ...ch } : x) });
+    const lines = s.lines.map((ln) => {
+      const c = CATALOG.find((x) => x.id === ln.id);
+      const p = c.packs[ln.pk];
+      const base = ln.qty * p.n;
+      const gross = Math.floor(base * p.mrp / p.n);
+      const unitWord = c.packs[0].u.toLowerCase();
+      return {
+        ...tile(c), name: c.name, qty: String(ln.qty), amount: gross, gross, amountText: rs(gross),
+        detail: p.n > 1 ? '= ' + base + ' ' + unitWord + 's' : rs(p.mrp) + ' each',
+        multi: c.packs.length > 1,
+        units: c.packs.map((q, i) => ({ label: q.u, selected: i === ln.pk ? 'true' : 'false', pick: () => upd(ln, { pk: i }),
+          style: 'height: 22px; padding: 0 8px; border: 0; border-radius: 5px; font-size: 11px; ' + (i === ln.pk ? 'background: #FFFFFF; color: #5536E0; font-weight: 600; box-shadow: 0 1px 2px rgba(30,34,53,.14)' : 'background: transparent; color: #6B7187; font-weight: 500') })),
+        typeQty: (e) => { const v = parseInt(String(e.target.value).replace(/[^0-9]/g, ''), 10); upd(ln, { qty: v > 0 ? v : 1 }); },
+        inc: () => upd(ln, { qty: ln.qty + 1 }),
+        dec: () => this.setState({ lines: ln.qty <= 1 ? s.lines.filter((x) => x !== ln) : s.lines.map((x) => x === ln ? { ...x, qty: x.qty - 1 } : x) })
+      };
+    });
+    const subtotal = lines.reduce((a, l) => a + l.gross, 0);
+    const dn = parseInt(String(s.discInput).replace(/[^0-9]/g, ''), 10) || 0;
+    const discount = Math.min(subtotal, s.discMode === 'pct' ? Math.floor(subtotal * Math.min(dn, 100) / 100) : dn * 100);
+    const promoOff = s.promoApplied ? Math.min(10000, Math.floor((subtotal - discount) * 10 / 100)) : 0;
+    const total = subtotal - discount - promoOff;
+    const seg = (on) => 'height: 26px; padding: 0 8px; border: 0; border-radius: 5px; font-size: 12px; ' + (on ? 'background: #FFFFFF; color: #5536E0; font-weight: 600; box-shadow: 0 1px 2px rgba(30,34,53,.12)' : 'background: transparent; color: #6B7187');
+    const q = s.query.trim().toLowerCase();
+    const shown = CATALOG.filter((c) => !q || c.name.toLowerCase().includes(q) || c.gtin.includes(q));
+    const products = shown.map((c) => {
+      const inb = s.lines.find((x) => x.id === c.id);
+      return { ...tile(c), name: c.name, packLabel: packLabel(c.packs[c.def]), mrpText: rs(c.packs[c.def].mrp), add: add(c),
+        border: inb ? '#B9A8FF' : '#ECEEF4', cardBg: inb ? '#FAF8FF' : '#FFFFFF' };
+    });
+    const cqd = digits(s.cq);
+    const cqt = s.cq.trim().toLowerCase();
+    const found = (cqd.length >= 4 || (cqt.length >= 2 && !cqd)) ? KNOWN.filter((k) => (cqd && digits(k.phone).includes(cqd)) || (!cqd && k.name.toLowerCase().includes(cqt))) : [];
+    const pickedC = KNOWN.find((k) => k.key === s.pickKey) || null;
+    const matches = found.map((k) => ({ name: k.name, phone: k.phone, khata: rs(k.khata) + ' of ' + rs(k.limit), initial: k.name.slice(0, 1),
+      border: s.pickKey === k.key ? '#6D4AFF' : '#ECEEF4', bg: s.pickKey === k.key ? '#F6F3FF' : '#FFFFFF',
+      pick: () => this.setState({ pickKey: k.key, billNameInput: k.name }) }));
+    const M = [['cash', 'Cash'], ['card', 'Card'], ['transfer', 'Transfer'], ['udhaar', 'Credit']];
+    const W = [['jazzcash', 'JazzCash'], ['easypaisa', 'Easypaisa'], ['raast', 'Raast']];
+    const methods = M.map(([v, label]) => {
+      const sel = s.method === v;
+      return { label, selected: sel ? 'true' : 'false', pick: () => this.setState({ method: v }),
+        style: 'height: 34px; padding: 0; border: 0; border-radius: 9px; font-size: 12px; ' + (sel ? 'background: #FFFFFF; color: #5536E0; font-weight: 600; box-shadow: 0 1px 3px rgba(30,34,53,.12)' : 'background: transparent; color: #4A5068; font-weight: 500') };
+    });
+    const rec = (parseInt(String(s.received).replace(/[^0-9]/g, ''), 10) || 0) * 100;
+    const change = rec - total;
+    const quick = [['Exact', total], ['1,000', 100000], ['5,000', 500000]].map(([label, v]) => ({ label, pick: () => this.setState({ received: String(Math.ceil(v / 100)) }) }));
+    const isCash = s.method === 'cash';
+    const blocked = s.method === 'udhaar' && !s.customer;
+    const short = isCash && change < 0;
+    const ok = lines.length > 0 && !short && !blocked;
+    const mName = s.method === 'transfer' ? W.find((w) => w[0] === s.wallet)[1] : s.method === 'udhaar' ? 'khata' : M.find((m) => m[0] === s.method)[1];
+    return {
+      ...chromeVals(this, s),
+      query: s.query, typeQuery: (e) => this.setState({ query: e.target.value }), products,
+      productCount: shown.length + ' of ' + CATALOG.length + ' medicines',
+      lines, empty: lines.length === 0, lineCount: lines.length + (lines.length === 1 ? ' item' : ' items'),
+      subtotalText: rs(subtotal), discountText: '− ' + rs(discount), hasDiscount: discount > 0,
+      discountLabel: s.discMode === 'pct' ? 'Discount (' + Math.min(dn, 100) + '%)' : 'Discount',
+      discInput: s.discInput, typeDisc: (e) => this.setState({ discInput: e.target.value }),
+      discIsRs: s.discMode === 'rs' ? 'true' : 'false', discIsPct: s.discMode === 'pct' ? 'true' : 'false',
+      discRsStyle: seg(s.discMode === 'rs'), discPctStyle: seg(s.discMode === 'pct'),
+      discRs: () => this.setState({ discMode: 'rs' }), discPct: () => this.setState({ discMode: 'pct' }),
+      promo: s.promo, typePromo: (e) => this.setState({ promo: e.target.value, promoErr: false }),
+      applyPromo: () => { const ok = s.promo.trim().toUpperCase() === 'PILOT10'; this.setState({ promoApplied: ok ? 'PILOT10' : null, promoErr: !ok }); },
+      hasPromo: !!s.promoApplied, promoLabel: 'Promo PILOT10 (10%, up to Rs 100)', promoText: '− ' + rs(promoOff),
+      promoError: s.promoErr, promoBorder: s.promoErr ? '#F3A3B3' : (s.promoApplied ? '#9FE0C4' : '#E3E6EF'),
+      clear: () => this.setState({ lines: [], discInput: '', promo: '', promoApplied: null, promoErr: false }), totalText: rs(total), methods, isCash,
+      needsRef: ['card', 'transfer'].includes(s.method), isTransfer: s.method === 'transfer',
+      wallets: W.map(([v, label]) => ({ label, selected: s.wallet === v ? 'true' : 'false', pick: () => this.setState({ wallet: v }),
+        style: 'flex: 1; height: 30px; border-radius: 8px; font-size: 12px; ' + (s.wallet === v ? 'border: 1.5px solid #6D4AFF; background: #F1EDFF; color: #5536E0; font-weight: 600' : 'border: 1px solid #E3E6EF; background: #FFFFFF; color: #4A5068; font-weight: 500') })), isUdhaar: blocked,
+      received: s.received, typeReceived: (e) => this.setState({ received: e.target.value }), quick,
+      changeLabel: isCash ? (short ? 'Still to pay' : 'Change') : (s.method === 'udhaar' && s.customer ? 'Khata after this bill' : 'Paid by ' + mName),
+      changeText: isCash ? rs(Math.abs(change)) : (s.method === 'udhaar' && s.customer ? rs(s.custKhata + total) + ' of ' + rs(s.custLimit) : rs(total)),
+      changeColor: short ? '#D6334F' : '#0E8A5F', changeBg: short ? '#FFF0F3' : '#E6F8F0',
+      udhaarOk: s.method === 'udhaar' && s.customer, khataText: rs(245000 + total) + ' of Rs 10,000.00',
+      payAmount: lines.length ? rs(total) : '', isUdhaarSel: s.method === 'udhaar',
+      customerName: s.customer ? s.billName : 'Walk-in', custInitial: s.customer ? s.billName.slice(0, 1).toUpperCase() : 'W', custTag: s.customer ? 'CUSTOMER · ' + s.custPhone : 'CUSTOMER',
+      custBg: s.customer ? '#F1EDFF' : '#E6F8F0', custDot: s.customer ? '#6D4AFF' : '#10B981', custLabel: s.customer ? '#6D4AFF' : '#0E8A5F',
+      toggleCustomer: () => this.setState({ customer: !s.customer }),
+      closeModal: () => this.setState({ modal: null }),
+      openCustomer: () => this.setState({ modal: 'customer', cq: '', pickKey: null, newName: '', billNameInput: '' }), mCustomer: s.modal === 'customer',
+      cq: s.cq, typeCq: (e) => this.setState({ cq: e.target.value, pickKey: null }),
+      showMatches: matches.length > 0, matches, picked: !!pickedC, pickedName: pickedC ? pickedC.name : '',
+      billNameInput: s.billNameInput, typeBillName: (e) => this.setState({ billNameInput: e.target.value }),
+      showNew: !pickedC && matches.length === 0 && digits(s.cq).length >= 10,
+      newName: s.newName, typeNewName: (e) => this.setState({ newName: e.target.value }),
+      useLabel: pickedC ? 'Use customer' : 'Save and use',
+      useWalkIn: () => this.setState({ modal: null, customer: false }),
+      useCustomer: () => {
+        if (pickedC) this.setState({ modal: null, customer: true, custName: pickedC.name, custPhone: pickedC.phone, custKhata: pickedC.khata, custLimit: pickedC.limit, billName: s.billNameInput.trim() || pickedC.name });
+        else if (s.newName.trim() && digits(s.cq).length >= 10) this.setState({ modal: null, customer: true, custName: s.newName.trim(), custPhone: s.cq.trim(), custKhata: 0, custLimit: 0, billName: s.newName.trim() });
+      },
+      openToday: () => this.setState({ modal: 'today' }), mToday: s.modal === 'today', todayShort: 'Rs 24.4k',
+      todayTotal: rs(2443500 + (s.done ? total : 0)), todayBills: String(42),
+      todayRows: [['Cash', 1845000], ['Card', 320000], ['JazzCash', 115000], ['Easypaisa', 60000], ['Raast', 0], ['Udhaar', 245000], ['Returns', -141500]].map(([label, x]) => ({ label, amount: rs(x) })),
+      openReturn: () => this.setState({ modal: 'return' }), mReturn: s.modal === 'return',
+      retNo: s.retNo, typeRetNo: (e) => this.setState({ retNo: e.target.value, retFound: false }), findBill: () => this.setState({ retFound: true }), retFound: s.retFound,
+      retLines: RET.map((r) => ({ name: r.name, sold: r.sold + ' tablets', price: rs(r.mrp) + ' per strip', qty: s.ret[r.k], refund: rs(Math.floor(s.ret[r.k] * r.mrp / r.units)),
+        inc: () => this.setState({ ret: { ...s.ret, [r.k]: Math.min(r.sold, s.ret[r.k] + 1) } }), dec: () => this.setState({ ret: { ...s.ret, [r.k]: Math.max(0, s.ret[r.k] - 1) } }) })),
+      retTotal: rs(RET.reduce((a, r) => a + Math.floor(s.ret[r.k] * r.mrp / r.units), 0)),
+      t_sound: () => this.setState({ opts: { ...s.opts, sound: !s.opts.sound } }), on_sound: s.opts.sound ? 'true' : 'false', bg_sound: s.opts.sound ? '#6D4AFF' : '#D9DCE6', x_sound: s.opts.sound ? '21px' : '3px',
+      t_focus: () => this.setState({ opts: { ...s.opts, focus: !s.opts.focus } }), on_focus: s.opts.focus ? 'true' : 'false', bg_focus: s.opts.focus ? '#6D4AFF' : '#D9DCE6', x_focus: s.opts.focus ? '21px' : '3px',
+      t_autoprint: () => this.setState({ opts: { ...s.opts, autoprint: !s.opts.autoprint } }), on_autoprint: s.opts.autoprint ? 'true' : 'false', bg_autoprint: s.opts.autoprint ? '#6D4AFF' : '#D9DCE6', x_autoprint: s.opts.autoprint ? '21px' : '3px',
+      t_keys: () => this.setState({ opts: { ...s.opts, keys: !s.opts.keys } }), on_keys: s.opts.keys ? 'true' : 'false', bg_keys: s.opts.keys ? '#6D4AFF' : '#D9DCE6', x_keys: s.opts.keys ? '21px' : '3px',
+      t_drawer: () => this.setState({ opts: { ...s.opts, drawer: !s.opts.drawer } }), on_drawer: s.opts.drawer ? 'true' : 'false', bg_drawer: s.opts.drawer ? '#6D4AFF' : '#D9DCE6', x_drawer: s.opts.drawer ? '21px' : '3px',
+      openSync: () => this.setState({ modal: s.modal === 'sync' ? null : 'sync' }), mSync: s.modal === 'sync',
+      syncShort: s.waiting ? s.waiting + ' to upload' : 'Synced 11:42',
+      syncTitle: s.waiting ? s.waiting + ' bills waiting to upload' : 'All sales are synced', syncSub: s.waiting ? 'They upload on their own when the internet is back.' : 'Nothing is waiting on this counter.',
+      syncBg: s.waiting ? '#FFF6EA' : '#ECF9F2', syncFg: s.waiting ? '#B4580C' : '#0E8A5F', syncWaiting: String(s.waiting),
+      chipBorder: s.waiting ? '#FFD9B0' : '#CFEFE0', chipBg: s.waiting ? '#FFF6EA' : '#F0FBF6', chipFg: s.waiting ? '#B4580C' : '#0E8A5F',
+      syncBtn: 'Sync now', syncNow: () => this.setState({ waiting: 0 }),
+      openSettings: () => this.setState({ modal: 'settings' }), mSettings: s.modal === 'settings',
+      openLang: () => this.setState({ modal: s.modal === 'lang' ? null : 'lang' }), mLang: s.modal === 'lang', langShort: s.lang === 'en' ? 'EN' : 'اردو',
+      langs: [['en', 'English'], ['ur', 'اردو  (Urdu)']].map(([v, label]) => ({ label, check: s.lang === v ? '✓' : '', bg: s.lang === v ? '#F1EDFF' : 'transparent', pick: () => this.setState({ lang: v, modal: null }) })),
+      completeBg: ok ? '#6D4AFF' : '#C2B6F5', completeShadow: ok ? '0 8px 18px rgba(109,74,255,.35)' : 'none',
+      complete: () => { if (ok) this.setState({ done: true }); },
+      done: s.done, doneLine: isCash ? 'Change ' + rs(Math.max(0, change)) : rs(total) + ' by ' + mName,
+      newSale: () => this.setState({ done: false, lines: [], received: '', query: '', customer: false, billName: '', custPhone: '', method: 'cash', discInput: '', promo: '', promoApplied: null, promoErr: false })
+    };
+  }
+}
+</script>
+</body>
+</html>
