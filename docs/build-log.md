@@ -18,11 +18,11 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 5a | Costing and purchases | merged (7c6c3bf) | |
 | 5b | Opening stock and counts | merged (85e369c) | |
 | 8 | Store setup | merged | |
-| 9 | POS screens | planning, branch `slice-9-pos-screens`; waiting for owner approval of Q-127 to Q-131 details | |
+| 9 | POS screens | tests, branch `slice-9-pos-screens` | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 9 (planning). Previously: slice 8 merged. After the merge: the owner tries the MVP on a Mac with `docs/runbook-mac-herd.md`. Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
+Current slice: 9 (tests). Previously: slice 8 merged. After the merge: the owner tries the MVP on a Mac with `docs/runbook-mac-herd.md`. Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
 
 ## Arbiter answers pending owner review
 
@@ -666,7 +666,7 @@ POS (Rust, `pos/src-tauri/tests/lock.rs`):
 
 Branch: `slice-9-pos-screens`, base commit e2c13d1 (main after PR #13). Design: the design canvas "Locked: POS design v2" (claude.ai artifact, owner approved 2026-12-13).
 
-#### Plan (draft, waiting for owner approval of the Q-127 details)
+#### Plan (Q-127 to Q-131 details approved by the owner 2026-12-13)
 
 - POS only, on what the shell already supports: the sale screen (one card per product with its form, packs as a unit switch on each line, typed quantity, customer picker, tenders Cash / Card / Transfer (JazzCash, Easypaisa, Raast) / Credit with references, change, Pay), the bill discount (Q-127), lock, shift and pay-outs, the left menu with hide, sync status, POS settings that exist today, today's sales, and a bills list with reprint from the local documents (SYN-5).
 - Server: the store setting `max_discount_percent` on the store screen and in `/sync/state` (Q-127).
@@ -678,3 +678,32 @@ Branch: `slice-9-pos-screens`, base commit e2c13d1 (main after PR #13). Design: 
 - 11: promo codes (Q-129; new table, `/sync/state` section, sale contract field).
 - 12: Urdu at the counter (Q-130).
 - 13: users edit their own name and photo (Q-131; new POS endpoint and column).
+
+#### Approved test list
+
+Server (PHPUnit):
+- `test_PRM_2_max_discount_percent_defaults_to_zero`
+- `test_PRM_2_owner_sets_max_discount_percent_on_store_screen` (whole percent, 0 to 100)
+- `test_PRM_2_manager_cannot_change_max_discount_percent`
+- `test_PRM_2_sync_state_sends_max_discount_percent`
+
+POS (Rust):
+- `test_PRM_2_bill_discount_spread_in_proportion_leftover_to_largest_lines`
+- `test_PRM_2_bill_discount_in_percent_spread_the_same_way`
+- `test_PRM_2_bill_discount_above_store_limit_refused`
+- `test_PRM_2_any_bill_discount_refused_when_limit_is_zero`
+- `test_SAF_2_line_discount_never_exceeds_line_amount`
+- `test_SAF_2_whole_packs_sold_as_base_units_priced_from_chosen_pack`
+- `test_SYN_5_bills_listed_from_local_documents_newest_first`
+- `test_SYN_5_reprint_prints_stored_bill_without_new_document`
+- `test_ACC_4_today_sales_total_by_tender`
+
+POS (Vitest):
+- `test_SAF_2_unit_switch_changes_pack_and_price`
+- `test_SAF_2_typed_quantity_updates_line_amount`
+- `test_ACC_4_transfer_needs_provider_and_reference`
+- `test_ACC_1_credit_needs_a_customer`
+- `test_PRM_2_bill_discount_above_limit_shows_refusal`
+- `test_ACC_1_customer_resets_to_walk_in_after_sale`
+- `test_SYN_7_log_out_locks_the_counter`
+- `test_SYN_5_sync_status_shows_bills_waiting`
