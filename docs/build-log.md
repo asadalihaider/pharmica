@@ -707,3 +707,8 @@ POS (Vitest):
 - `test_ACC_1_customer_resets_to_walk_in_after_sale`
 - `test_SYN_7_log_out_locks_the_counter`
 - `test_SYN_5_sync_status_shows_bills_waiting`
+- `test_ACC_4_split_payment_adds_second_method_with_amount` (Q-134)
+
+Rewritten for the new controls, same names and rules (Q-133): `test_SYN_2_sale_screen_shows_receipt_only_after_save_confirmed`, `test_SYN_2_sale_screen_totals_are_integer_paisa`, `test_SAF_2_line_amount_rounds_down`, the ACC-4 split tenders test, both SYN-1 sale screen tests, the SYN-4 lapsed lease banner test.
+
+Owner answers this slice: Q-126 to Q-134.
