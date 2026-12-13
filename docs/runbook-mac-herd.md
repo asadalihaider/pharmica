@@ -3,8 +3,9 @@
 How to run PharmicaPro's server on a Mac for the online MVP (Q-099, slice 8): one or more stores,
 each with its back office at `{slug}.<product domain>`, and a POS enrolled against it.
 
-Steps marked **(unverified)** have not been tried end to end on a Mac with Herd; everything else
-matches the code in `server/` at the end of slice 8.
+Sections 2 to 10 were run end to end on the owner's Mac on 2026-12-13 (Herd 2.1.0, PHP 8.5.12,
+PostgreSQL 18.4, Redis from Homebrew): login, every back-office screen and product activation
+worked. Steps still marked **(unverified)** have not been tried yet.
 
 ## 1. What you need
 
@@ -28,7 +29,7 @@ LC_ALL=en_US.UTF-8 /opt/homebrew/opt/postgresql@18/bin/pg_ctl \
 Start Redis, either with Herd Pro's Redis service or with Homebrew:
 
 ```sh
-brew install redis && brew services start redis   # (unverified on this Mac)
+brew install redis && brew services start redis
 ```
 
 ## 3. Roles and database
@@ -45,6 +46,8 @@ PHARMICA_OWNER_PASSWORD='…owner password…' PHARMICA_APP_PASSWORD='…app pas
 ```
 
 Without `--recreate` an existing database is kept; the role passwords are reset to the given ones.
+The roles are shared by the whole PostgreSQL server, so on a Mac that also runs the tests, use the
+same two passwords as `server/.env.testing`; otherwise the test suite can no longer connect.
 
 ## 4. `.env`
 
@@ -93,9 +96,8 @@ herd link pharmica
 ```
 
 Herd, like Valet, serves subdomains of a linked site from the same app, so `city-care.pharmica.test`
-reaches it too **(unverified: check in a browser after step 8)**. If a subdomain does not resolve,
-check that Herd's DNS handles `*.test`, or add the store's host to `/etc/hosts` pointing to
-`127.0.0.1`.
+reaches it too, with no `/etc/hosts` entry (verified over HTTP). Before a store exists, its address
+answers 404.
 
 HTTPS (`herd secure pharmica`) is optional on the Mac; whether its certificate covers the
 subdomains is **unverified**. The POS needs the API URL only (section 10).
@@ -135,7 +137,7 @@ php artisan tenants:create city-care B1 owner@citycare.example
 - `owner-email`: the first owner's login.
 
 The command asks for the owner's password without echo (or takes `--password=`, which leaves it in
-your shell history). It creates the tenant (tax profile `unregistered`, no paid-through date), one
+your shell history). The password is stored only as a hash in the database, never in `.env`. It creates the tenant (tax profile `unregistered`, no paid-through date), one
 legal entity, the branch and the owner, in one transaction, and prints the back-office address.
 A refused slug writes nothing. The store's recovery key is created on first need (Q-087).
 
