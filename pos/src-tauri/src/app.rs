@@ -12,8 +12,9 @@ use crate::keystore::SystemKeyStore;
 use crate::printer::Printer;
 use crate::transport::HttpTransport;
 use crate::{
-    Cashier, CatalogPack, ClockCheck, CompletedPayout, CustomerInput, CustomerSummary, Identity,
-    PayoutInput, Pos, SaleInput, SaleLineInput, Shift, ShiftClosing, TenderInput,
+    Bill, BillDiscount, Cashier, CatalogPack, ClockCheck, CompletedPayout, CustomerInput,
+    CustomerSummary, Identity, PayoutInput, Pos, SaleInput, SaleLineInput, Shift, ShiftClosing,
+    TenderInput, TodaySales,
 };
 
 type Shell = Arc<Mutex<Pos>>;
@@ -31,6 +32,8 @@ struct SaleDraft {
     customer: Option<CustomerInput>,
     #[serde(default)]
     cash_rounding_paisa: i64,
+    #[serde(default)]
+    bill_discount: Option<BillDiscount>,
 }
 
 #[derive(Deserialize)]
@@ -48,8 +51,14 @@ struct CloseDraft {
     counted_cash_paisa: i64,
 }
 
-fn cashier(id: Option<i64>) -> Result<i64, String> {
-    id.ok_or_else(|| "enter the cashier's user ID first".to_string())
+/// The cashier named by the screen, else the one who unlocked the counter.
+fn cashier(id: Option<i64>, pos: &mut Pos) -> Result<i64, crate::Error> {
+    match id {
+        Some(id) => Ok(id),
+        None => pos
+            .current_user_id()?
+            .ok_or_else(|| crate::Error::Invalid("unlock the counter first".into())),
+    }
 }
 
 #[derive(Serialize)]
@@ -64,6 +73,10 @@ struct Status {
     journal_status: String,
     journal_status_since: String,
     lease_lapsed: bool,
+    /// Documents held that the server has not acknowledged (SYN-5).
+    bills_waiting: i64,
+    /// The store's bill discount limit, a whole percent (PRM-2, Q-127).
+    max_discount_percent: i64,
 }
 
 async fn with_shell<T: Send + 'static>(
@@ -91,20 +104,47 @@ async fn complete_sale(
     sale: SaleDraft,
     utc_offset_minutes: i32,
 ) -> Result<Completed, String> {
-    let input = SaleInput {
-        cashier_user_id: cashier(sale.cashier_user_id)?,
-        lines: sale.lines,
-        tenders: sale.tenders,
-        customer: sale.customer,
-        cash_rounding_paisa: sale.cash_rounding_paisa,
-    };
     with_shell(shell.inner().clone(), move |pos| {
         pos.set_utc_offset_minutes(utc_offset_minutes);
+        // The cashier who unlocked the counter, unless the screen names one.
+        let cashier_user_id = cashier(sale.cashier_user_id, pos)?;
+        let input = SaleInput {
+            cashier_user_id,
+            lines: sale.lines,
+            tenders: sale.tenders,
+            customer: sale.customer,
+            cash_rounding_paisa: sale.cash_rounding_paisa,
+            bill_discount: sale.bill_discount,
+        };
         let done = pos.complete_sale(&input)?;
         Ok(Completed {
             receipt_number: done.receipt_number,
             printed: done.printed,
         })
+    })
+    .await
+}
+
+/// The sales this counter holds, newest first (SYN-5, Q-126).
+#[tauri::command]
+async fn bills(shell: tauri::State<'_, Shell>) -> Result<Vec<Bill>, String> {
+    with_shell(shell.inner().clone(), |pos| pos.bills()).await
+}
+
+/// Prints a held bill again; no new document and no server call (SYN-5).
+#[tauri::command]
+async fn reprint(shell: tauri::State<'_, Shell>, doc_id: String) -> Result<(), String> {
+    with_shell(shell.inner().clone(), move |pos| pos.reprint(&doc_id)).await
+}
+
+#[tauri::command]
+async fn today_sales(
+    shell: tauri::State<'_, Shell>,
+    utc_offset_minutes: i32,
+) -> Result<TodaySales, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.set_utc_offset_minutes(utc_offset_minutes);
+        pos.today_sales()
     })
     .await
 }
@@ -138,14 +178,14 @@ async fn record_payout(
     payout: PayoutDraft,
     utc_offset_minutes: i32,
 ) -> Result<CompletedPayout, String> {
-    let input = PayoutInput {
-        cashier_user_id: cashier(payout.cashier_user_id)?,
-        amount_paisa: payout.amount_paisa,
-        reason: payout.reason,
-        note: payout.note,
-    };
     with_shell(shell.inner().clone(), move |pos| {
         pos.set_utc_offset_minutes(utc_offset_minutes);
+        let input = PayoutInput {
+            cashier_user_id: cashier(payout.cashier_user_id, pos)?,
+            amount_paisa: payout.amount_paisa,
+            reason: payout.reason,
+            note: payout.note,
+        };
         pos.record_payout(&input)
     })
     .await
@@ -175,9 +215,9 @@ async fn close_shift(
     close: CloseDraft,
     utc_offset_minutes: i32,
 ) -> Result<ShiftClosing, String> {
-    let cashier_user_id = cashier(close.cashier_user_id)?;
     with_shell(shell.inner().clone(), move |pos| {
         pos.set_utc_offset_minutes(utc_offset_minutes);
+        let cashier_user_id = cashier(close.cashier_user_id, pos)?;
         pos.close_shift(cashier_user_id, close.counted_cash_paisa)
     })
     .await
@@ -240,6 +280,18 @@ async fn touch(shell: tauri::State<'_, Shell>) -> Result<(), String> {
     with_shell(shell.inner().clone(), |pos| pos.touch()).await
 }
 
+/// "Log out": locks the counter now, keeping the sale in progress (SYN-7).
+#[tauri::command]
+async fn lock(shell: tauri::State<'_, Shell>) -> Result<(), String> {
+    with_shell(shell.inner().clone(), |pos| pos.lock()).await
+}
+
+/// The cashier who unlocked the counter, for the avatar and name (SYN-7).
+#[tauri::command]
+async fn current_user_id(shell: tauri::State<'_, Shell>) -> Result<Option<i64>, String> {
+    with_shell(shell.inner().clone(), |pos| pos.current_user_id()).await
+}
+
 #[tauri::command]
 async fn is_locked(shell: tauri::State<'_, Shell>) -> Result<bool, String> {
     with_shell(shell.inner().clone(), |pos| pos.is_locked()).await
@@ -263,6 +315,8 @@ async fn status(shell: tauri::State<'_, Shell>) -> Result<Status, String> {
             journal_status: journal.status,
             journal_status_since: journal.since,
             lease_lapsed: pos.lease_lapsed()?,
+            bills_waiting: pos.documents_waiting()?,
+            max_discount_percent: pos.max_discount_percent()?,
         })
     })
     .await
@@ -329,6 +383,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             catalog,
             complete_sale,
+            bills,
+            reprint,
+            today_sales,
+            lock,
+            current_user_id,
             search_customers,
             create_customer,
             record_payout,
