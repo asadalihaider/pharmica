@@ -56,36 +56,58 @@ export function LockScreen({ api, onUnlocked }: { api: LockApi; onUnlocked: () =
   }
 
   return (
-    <main>
-      <h2>Locked</h2>
-      <label>
-        Cashier
-        <select value={userId} onChange={(e) => setUserId(e.target.value)}>
-          {cashiers.map((c) => (
-            <option key={c.user_id} value={String(c.user_id)}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        PIN
-        <input
-          type="password"
-          inputMode="numeric"
-          autoComplete="off"
-          maxLength={6}
-          value={pin}
-          onChange={(e) => setPin(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") void unlock();
-          }}
-        />
-      </label>
-      <button type="button" onClick={() => void unlock()} disabled={busy}>
-        Unlock
-      </button>
-      {error && <p role="alert">{error}</p>}
+    <main className="lock">
+      <div className="lock-side">
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <span className="rail-logo" style={{ margin: 0, background: "#fff", boxShadow: "none" }}>
+            <svg width="20" height="20" viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M6 0h6v6h6v6h-6v6H6v-6H0V6h6z" fill="#6D4AFF" />
+            </svg>
+          </span>
+          <span style={{ fontSize: 18, fontWeight: 600 }}>PharmicaPro</span>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 18 }}>
+          <h1>Who's at the counter?</h1>
+          <p>Choose your name, then enter your PIN.</p>
+        </div>
+      </div>
+      <div className="lock-main">
+        <div className="lock-card">
+          <h2 style={{ fontSize: 20 }}>Locked</h2>
+          <label>
+            Cashier
+            <select value={userId} onChange={(e) => setUserId(e.target.value)}>
+              {cashiers.map((c) => (
+                <option key={c.user_id} value={String(c.user_id)}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            PIN
+            <input
+              type="password"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={6}
+              value={pin}
+              onChange={(e) => setPin(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void unlock();
+              }}
+            />
+          </label>
+          <button type="button" className="primary" onClick={() => void unlock()} disabled={busy}>
+            Unlock
+          </button>
+          {error && (
+            <p role="alert" className="err">
+              {error}
+            </p>
+          )}
+        </div>
+      </div>
     </main>
   );
 }

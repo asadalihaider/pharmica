@@ -164,19 +164,19 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
   }
 
   return (
-    <section>
+    <section className="page">
       <h2>Shift</h2>
       {shift ? (
-        <p>
+        <p className="note">
           Open since {shift.opened_at}, float {rupees(BigInt(shift.opening_float_paisa))}
         </p>
       ) : (
-        <div>
+        <div className="card-box">
           <label>
             Opening float (paisa)
             <input inputMode="numeric" value={float} onChange={(e) => setFloat(e.target.value)} />
           </label>
-          <button type="button" onClick={open} disabled={busy}>
+          <button type="button" className="primary" onClick={open} disabled={busy}>
             Open shift
           </button>
           {wrongClock && (
@@ -189,14 +189,14 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
                 Today's date
                 <input type="date" value={confirmedDate} onChange={(e) => setConfirmedDate(e.target.value)} />
               </label>
-              <button type="button" onClick={confirmDate} disabled={busy}>
+              <button type="button" className="primary" onClick={confirmDate} disabled={busy}>
                 Confirm date
               </button>
             </div>
           )}
         </div>
       )}
-      <div>
+      <div className="card-box">
         <label>
           Pay-out amount (paisa)
           <input inputMode="numeric" value={payoutAmount} onChange={(e) => setPayoutAmount(e.target.value)} />
@@ -215,22 +215,22 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
           Note
           <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
         </label>
-        <button type="button" onClick={payout} disabled={busy}>
+        <button type="button" className="primary" onClick={payout} disabled={busy}>
           Record pay-out
         </button>
       </div>
-      <div>
+      <div className="card-box">
         <label>
           Counted cash (paisa)
           <input inputMode="numeric" value={counted} onChange={(e) => setCounted(e.target.value)} />
         </label>
-        <button type="button" onClick={close} disabled={busy}>
+        <button type="button" className="primary" onClick={close} disabled={busy}>
           Close shift
         </button>
       </div>
       {busy && <p>Saving…</p>}
       {closing && (
-        <dl>
+        <dl className="card-box">
           <dt>Sales</dt>
           <dd>{closing.sale_count}</dd>
           {closing.tender_totals.map((t) => (
@@ -254,7 +254,11 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
         </dl>
       )}
       {status && <p role="status">{status}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="err">
+          {error}
+        </p>
+      )}
     </section>
   );
 }
