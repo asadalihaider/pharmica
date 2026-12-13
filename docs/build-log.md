@@ -17,11 +17,11 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 7 | Offline hardening | merged 2026-12-12 (asadalihaider/pharmica#6); manual acceptance pending on Windows | a18d917 |
 | 5a | Costing and purchases | merged (7c6c3bf) | |
 | 5b | Opening stock and counts | merged (85e369c) | |
-| 8 | Store setup | in progress on branch `slice-8-store-setup` | |
+| 8 | Store setup | PR open, branch `slice-8-store-setup` | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 8 (in progress). Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
+Current slice: 8 (PR open). After the merge: the owner tries the MVP on a Mac with `docs/runbook-mac-herd.md`. Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
 
 ## Arbiter answers pending owner review
 
@@ -650,4 +650,13 @@ Filament:
 
 POS (Rust, `pos/src-tauri/tests/lock.rs`):
 - `test_SYN_7_cashier_deletion_removes_local_cashier` (Q-116, fix 1)
+
+#### Result
+
+- Tests: "Slice 8 tests" (b55a1ed); fix 1 (a211f40, Q-115 to Q-119), fix 2 (a25ce03, Q-123), fix 3 (6668f64, Q-120 to Q-122).
+- Implementation in 12 small commits: migration; store commands; tax profile; users; disabled sessions; cashier deletions (server and POS); catalog import; activation; devices; back-office screens; providers; runbook.
+- Review round 1: no blocking findings; five minors fixed (no PIN for a disabled user, repeated GTIN reported, clean refusals on races, disabled check before binding, runbook). Round 2: no blocking findings; one minor fixed (PIN update guarded against a concurrent disable).
+- Result: server 251/251, Rust 82, Vitest 11; pint, rules:check (27 required rules), migration checksums, tsc, fmt, clippy clean.
+- Owner answers this slice: Q-109 to Q-114, Q-116 to Q-122. Arbiter answers pending owner review: Q-115, Q-123. Open, not blocking: Q-124 (re-activation updates the trade price; built), Q-125 (a promoted cashier keeps their PIN; built).
+- Manual check pending: the runbook steps marked unverified (Herd subdomains and HTTPS, Redis, the POS dev build on macOS).
 
