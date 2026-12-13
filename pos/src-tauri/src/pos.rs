@@ -107,6 +107,58 @@ fn line_amount_paisa(quantity: i64, pack_price_paisa: i64, pack_units: i64) -> R
     i64::try_from(amount).map_err(|_| Error::Invalid("line amount too large".into()))
 }
 
+/// The bill discount in paisa, refused when negative, above the bill, or above the store's limit
+/// (`discount x 100 > subtotal x limit`; a limit of 0 allows none) (PRM-2, Q-127).
+fn bill_discount_paisa(
+    discount: Option<&BillDiscount>,
+    subtotal: i64,
+    max_percent: i64,
+) -> Result<i64, Error> {
+    let paisa = match discount {
+        None => 0,
+        Some(BillDiscount::Amount { amount_paisa }) => *amount_paisa,
+        Some(BillDiscount::Percent { percent }) => {
+            if !(0..=100).contains(percent) {
+                return Err(Error::Invalid("a discount percent is 0 to 100".into()));
+            }
+            i64::try_from(i128::from(subtotal) * i128::from(*percent) / 100)
+                .map_err(|_| Error::Invalid("discount out of range".into()))?
+        }
+    };
+    if paisa < 0 {
+        return Err(Error::Invalid("a discount cannot be negative".into()));
+    }
+    if paisa > subtotal {
+        return Err(Error::Invalid("the discount is more than the bill".into()));
+    }
+    if i128::from(paisa) * 100 > i128::from(subtotal) * i128::from(max_percent) {
+        return Err(Error::Invalid(format!(
+            "the discount is above the store's limit of {max_percent}%"
+        )));
+    }
+    Ok(paisa)
+}
+
+/// Spreads a bill discount over the lines: each gets `floor(discount x line / subtotal)`, and the
+/// paisa left over go one each to the largest lines, the earlier line first on a tie (Q-127).
+fn spread_discount(amounts: &[i64], discount: i64) -> Vec<i64> {
+    let subtotal: i128 = amounts.iter().map(|a| i128::from(*a)).sum();
+    if discount == 0 || subtotal == 0 {
+        return vec![0; amounts.len()];
+    }
+    let mut shares: Vec<i64> = amounts
+        .iter()
+        .map(|a| (i128::from(discount) * i128::from(*a) / subtotal) as i64)
+        .collect();
+    let left = usize::try_from(discount - shares.iter().sum::<i64>()).unwrap_or(0);
+    let mut by_size: Vec<usize> = (0..amounts.len()).collect();
+    by_size.sort_by(|a, b| amounts[*b].cmp(&amounts[*a]).then(a.cmp(b)));
+    for index in by_size.into_iter().take(left) {
+        shares[index] += 1;
+    }
+    shares
+}
+
 /// The device identity issued at registration (sync-api.yaml RegisterResponse).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Identity {
@@ -135,6 +187,18 @@ pub struct SaleInput {
     /// Cash rounding on this bill as entered; the total is the lines plus this (ACC-4).
     #[serde(default)]
     pub cash_rounding_paisa: i64,
+    /// A discount typed once for the whole bill, spread over the lines' `discount_paisa`
+    /// (PRM-2, Q-127).
+    #[serde(default)]
+    pub bill_discount: Option<BillDiscount>,
+}
+
+/// A bill discount as the cashier types it: paisa, or a whole percent of the subtotal (Q-127).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum BillDiscount {
+    Amount { amount_paisa: i64 },
+    Percent { percent: i64 },
 }
 
 /// One tender (sale.schema.json tender): cash, card, jazzcash, easypaisa, raast or udhaar.
@@ -233,6 +297,27 @@ pub struct CompletedSale {
     pub printed: bool,
 }
 
+/// A sale this counter holds, for the bills list (SYN-5, Q-126): `synced` once the server's inbox
+/// has acknowledged it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Bill {
+    pub doc_id: String,
+    pub receipt_number: String,
+    pub device_sequence: i64,
+    pub occurred_at: String,
+    pub business_date: String,
+    pub total_paisa: i64,
+    pub synced: bool,
+}
+
+/// The sales made on this counter today, by tender (ACC-4, Q-126).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct TodaySales {
+    pub bill_count: i64,
+    pub total_paisa: i64,
+    pub tenders: Vec<TenderTotal>,
+}
+
 /// A sellable pack from synced state, priced at the branch price or the MRP.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CatalogPack {
@@ -255,6 +340,8 @@ struct PricedLine {
     pack_mrp_paisa: i64,
     pack_price_paisa: i64,
     amount_paisa: i64,
+    /// This line's share of the bill discount (Q-127).
+    discount_paisa: i64,
 }
 
 /// The result of the clock check at shift open (SYN-8, Q-081): whether the PC clock looks wrong,
@@ -499,14 +586,29 @@ impl Pos {
         if sale.cash_rounding_paisa.abs() > MAX_MONEY {
             return Err(Error::Invalid("cash rounding out of range".into()));
         }
-        let lines = sale
+        let mut lines = sale
             .lines
             .iter()
             .map(|l| self.price(l))
             .collect::<Result<Vec<_>, _>>()?;
-        let total_paisa = lines
+        let subtotal = lines
             .iter()
             .try_fold(0i64, |sum, l| sum.checked_add(l.amount_paisa))
+            .ok_or_else(|| Error::Invalid("bill total out of range".into()))?;
+        let discount = bill_discount_paisa(
+            sale.bill_discount.as_ref(),
+            subtotal,
+            self.max_discount_percent()?,
+        )?;
+        let amounts: Vec<i64> = lines.iter().map(|l| l.amount_paisa).collect();
+        for (line, share) in lines.iter_mut().zip(spread_discount(&amounts, discount)) {
+            line.discount_paisa = share;
+        }
+        let total_paisa = lines
+            .iter()
+            .try_fold(0i64, |sum, l| {
+                sum.checked_add(l.amount_paisa - l.discount_paisa)
+            })
             .and_then(|sum| sum.checked_add(sale.cash_rounding_paisa))
             .filter(|t| (0..=MAX_MONEY).contains(t))
             .ok_or_else(|| Error::Invalid("bill total out of range".into()))?;
@@ -547,7 +649,7 @@ impl Pos {
                     "pack_mrp_paisa": l.pack_mrp_paisa,
                     "pack_price_paisa": l.pack_price_paisa,
                     "line_amount_paisa": l.amount_paisa,
-                    "discount_paisa": 0,
+                    "discount_paisa": l.discount_paisa,
                     "batch_source": "unconfirmed",
                     "tax_treatment": { "profile": "unregistered_retailer", "output_tax_paisa": 0 },
                     "rx": { "capture_level": "none" },
@@ -626,9 +728,10 @@ impl Pos {
                     amount_paisa: l.amount_paisa,
                 })
                 .collect(),
+            discount_paisa: discount,
             total_paisa,
         };
-        let printed = self.printer.print(&printer::escpos(&receipt)).is_ok();
+        let printed = self.printer.print(&printer::escpos(&receipt, true)).is_ok();
 
         Ok(CompletedSale {
             doc_id: saved.doc_id,
@@ -637,6 +740,130 @@ impl Pos {
             device_sequence: saved.device_sequence,
             total_paisa,
             printed,
+        })
+    }
+
+    /// The sale documents held on this device, newest first by device sequence (SYN-5, SYN-8).
+    pub fn bills(&self) -> Result<Vec<Bill>, Error> {
+        let mut bills = Vec::new();
+        for doc in self.db.held_documents()?.into_iter().rev() {
+            if doc.doc_type != "sale" {
+                continue;
+            }
+            let json: Value = serde_json::from_slice(&doc.bytes)?;
+            bills.push(Bill {
+                doc_id: doc.doc_id,
+                receipt_number: doc.receipt_number,
+                device_sequence: doc.device_sequence,
+                occurred_at: string(&json, "occurred_at")?,
+                business_date: string(&json, "business_date")?,
+                total_paisa: int(&json["body"], "total_paisa")?,
+                synced: doc.acknowledged,
+            });
+        }
+        Ok(bills)
+    }
+
+    /// The store's bill discount limit from the last sync, a whole percent; 0 until one is synced
+    /// (PRM-2, Q-127).
+    pub fn max_discount_percent(&self) -> Result<i64, Error> {
+        Ok(self.meta_i64("max_discount_percent")?.unwrap_or(0))
+    }
+
+    /// How many sales this counter holds that the server has not acknowledged (SYN-5).
+    pub fn documents_waiting(&self) -> Result<i64, Error> {
+        Ok(self
+            .db
+            .held_documents()?
+            .iter()
+            .filter(|d| d.doc_type == "sale" && !d.acknowledged)
+            .count() as i64)
+    }
+
+    /// Prints a held bill again from its stored document: its own receipt number, date, time,
+    /// lines and total. Saves nothing, uses no sequence and never calls the transport (SYN-5).
+    pub fn reprint(&mut self, doc_id: &str) -> Result<(), Error> {
+        if self.lock.is_locked(self.clock.monotonic()) {
+            return Err(Error::Locked);
+        }
+        let doc = self
+            .db
+            .held_documents()?
+            .into_iter()
+            .find(|d| d.doc_id == doc_id && d.doc_type == "sale")
+            .ok_or_else(|| Error::Invalid(format!("this counter holds no bill {doc_id}")))?;
+        let json: Value = serde_json::from_slice(&doc.bytes)?;
+        let body = &json["body"];
+        let mut lines = Vec::new();
+        let mut discount_paisa = 0;
+        for l in list(body, "lines") {
+            let product_id = int(&l["item"], "product_id")?;
+            let name: Option<String> = self
+                .db
+                .conn
+                .query_row(
+                    "SELECT name FROM products WHERE id = ?1",
+                    params![product_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            discount_paisa += int(l, "discount_paisa")?;
+            lines.push(ReceiptLine {
+                name: name.unwrap_or_else(|| format!("Product {product_id}")),
+                quantity_base_units: int(l, "quantity_base_units")?,
+                amount_paisa: int(l, "line_amount_paisa")?,
+            });
+        }
+        let receipt = Receipt {
+            receipt_number: doc.receipt_number,
+            business_date: string(&json, "business_date")?,
+            time: string(&json, "occurred_at")?
+                .get(11..16)
+                .unwrap_or_default()
+                .to_string(),
+            lines,
+            discount_paisa,
+            total_paisa: int(body, "total_paisa")?,
+        };
+        self.printer
+            .print(&printer::escpos(&receipt, false))
+            .map_err(Error::Invalid)
+    }
+
+    /// Today's sales on this counter, from its own documents whether acknowledged or not: the
+    /// bills made on the counter's local date, with their tenders by method (ACC-4).
+    pub fn today_sales(&self) -> Result<TodaySales, Error> {
+        let (_, today) = clock::local(self.clock.wall(), self.utc_offset_minutes);
+        let mut bill_count = 0;
+        let mut total_paisa = 0;
+        let mut by_method: Vec<TenderTotal> = Vec::new();
+        for doc in self.db.held_documents()? {
+            if doc.doc_type != "sale" {
+                continue;
+            }
+            let json: Value = serde_json::from_slice(&doc.bytes)?;
+            if string(&json, "occurred_at")?.get(..10) != Some(today.as_str()) {
+                continue;
+            }
+            let body = &json["body"];
+            bill_count += 1;
+            total_paisa += int(body, "total_paisa")?;
+            for t in list(body, "tenders") {
+                let method = string(t, "method")?;
+                let amount = int(t, "amount_paisa")?;
+                match by_method.iter_mut().find(|m| m.method == method) {
+                    Some(m) => m.amount_paisa += amount,
+                    None => by_method.push(TenderTotal {
+                        method,
+                        amount_paisa: amount,
+                    }),
+                }
+            }
+        }
+        Ok(TodaySales {
+            bill_count,
+            total_paisa,
+            tenders: by_method,
         })
     }
 
@@ -1200,6 +1427,7 @@ impl Pos {
             pack_mrp_paisa: mrp,
             pack_price_paisa: price,
             amount_paisa: amount,
+            discount_paisa: 0,
         })
     }
 
@@ -1509,6 +1737,14 @@ impl Pos {
             )?;
         }
         set_meta_in(&tx, "cursor", &next_cursor)?;
+        // The store's bill discount limit comes with every response (PRM-2, Q-132).
+        if let Some(percent) = reply.get("max_discount_percent").and_then(Value::as_i64) {
+            set_meta_in(
+                &tx,
+                "max_discount_percent",
+                &percent.clamp(0, 100).to_string(),
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -1599,6 +1835,17 @@ impl Pos {
     pub fn touch(&mut self) -> Result<(), Error> {
         self.lock.input(self.clock.monotonic());
         Ok(())
+    }
+
+    /// Locks the POS now, keeping the sale in progress: "Log out" (SYN-7).
+    pub fn lock(&mut self) -> Result<(), Error> {
+        self.lock.lock();
+        Ok(())
+    }
+
+    /// The cashier who unlocked the POS, while it is not locked (SYN-7).
+    pub fn current_user_id(&mut self) -> Result<Option<i64>, Error> {
+        Ok(self.lock.user(self.clock.monotonic()))
     }
 
     /// Whether the POS is locked: after 5 minutes without input (SYN-7, Q-079).
