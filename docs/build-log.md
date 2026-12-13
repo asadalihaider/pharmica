@@ -18,11 +18,11 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 5a | Costing and purchases | merged (7c6c3bf) | |
 | 5b | Opening stock and counts | merged (85e369c) | |
 | 8 | Store setup | merged | |
-| 9 | POS screens | tests, branch `slice-9-pos-screens` | |
+| 9 | POS screens | PR open, branch `slice-9-pos-screens`; manual acceptance pending | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 9 (tests). Previously: slice 8 merged. After the merge: the owner tries the MVP on a Mac with `docs/runbook-mac-herd.md`. Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
+Current slice: 9 (PR open). Next: slices 10 to 13 (Q-128 to Q-131) after the merge. Previously: slice 8 merged. After the merge: the owner tries the MVP on a Mac with `docs/runbook-mac-herd.md`. Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
 
 ## Arbiter answers pending owner review
 
@@ -712,3 +712,13 @@ POS (Vitest):
 Rewritten for the new controls, same names and rules (Q-133): `test_SYN_2_sale_screen_shows_receipt_only_after_save_confirmed`, `test_SYN_2_sale_screen_totals_are_integer_paisa`, `test_SAF_2_line_amount_rounds_down`, the ACC-4 split tenders test, both SYN-1 sale screen tests, the SYN-4 lapsed lease banner test.
 
 Owner answers this slice: Q-126 to Q-134.
+
+#### Result
+
+- Tests: "Slice 9 tests" (de4234c), no fix commits. Earlier sale screen tests rewritten in the same commit (Q-133).
+- Implementer on Sonnet 5.5 (owner choice, 2026-12-13). Implementation in 12 small commits: migration; discount limit service and store screen; `/sync/state` field; printer; lock; Rust discount, bills, reprint, today's sales; shell commands; stylesheet; sale screen; bills and today's sales; menu, top bar and sync status; lock, shift and banners restyled. Contract docs: `sync-api.yaml` (Q-132) and `core-tables.md`.
+- Review round 1: no blocking findings. Minors fixed: avatar initials (missing `current_user_id` command), "bills waiting" counts sales only, a reprint no longer opens the cash drawer, a discount above the bill says so. Not changed: the server value of `max_discount_percent` is clamped to 0 to 100 on the device; no test covers the loose "Unit" option for a product without a single-unit pack.
+- Result: server 255/255; Rust 91; Vitest 20; pint, rules:check (28 required rules), migration checksums, tsc, fmt, clippy clean.
+- Decisions by the implementer, for owner review: the cashier ID field is gone (sales, pay-outs and closings use the unlocked cashier); a product with only multi-unit packs gets a loose "Unit" option priced through its smallest pack (SAF-2); the customer button sits in the sale screen's toolbar; system font fallback, nothing fetched at run time.
+- Gap: product cards show no form yet, because `/sync/state` does not send `products.form` (CAT-1); sending it is a small contract change for a later slice.
+- Manual acceptance pending: the new screens in a live Tauri window on the Mac and on Windows 10 or 11; receipt and reprint printing; the cash drawer on a sale and not on a reprint.
