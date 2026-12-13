@@ -19,7 +19,8 @@ use Illuminate\Support\Facades\DB;
  * cashiers are the users of the device's branch with a PIN who are not disabled (SYN-7, Q-079,
  * Q-111); deletions carries only cashiers disabled or without a PIN since the cursor (Q-116).
  * Every response also carries the tenant recovery public key (SYN-2, Q-047) and a fresh licence
- * lease and the key that verifies it (SYN-4, Q-078, Q-086).
+ * lease and the key that verifies it (SYN-4, Q-078, Q-086), and the store's bill discount limit
+ * (PRM-2, Q-127, Q-132).
  */
 final class StateFeed
 {
@@ -40,7 +41,7 @@ final class StateFeed
     /**
      * Must run inside the device's tenant transaction.
      *
-     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>, recovery_public_key: string, lease_public_key: string, lease: array{bytes: string, signature: string}}
+     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>, recovery_public_key: string, lease_public_key: string, max_discount_percent: int, lease: array{bytes: string, signature: string}}
      */
     public function pull(TenantContext $device, ?string $cursor): array
     {
@@ -62,6 +63,7 @@ final class StateFeed
             'posted_through' => $this->postedThrough->marks($device->branchId),
             'recovery_public_key' => Base64Url::encode($this->recoveryKeys->publicKeyFor($device->tenantId)),
             'lease_public_key' => Base64Url::encode($this->leases->publicKey()),
+            'max_discount_percent' => (int) DB::selectOne('select max_discount_percent from tenants where id = ?', [$device->tenantId])->max_discount_percent,
             'lease' => $this->leases->issue($device),
         ];
     }
