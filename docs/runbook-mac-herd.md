@@ -71,6 +71,10 @@ Then set, in `server/.env`:
 | `LICENCE_GRACE_DAYS` | `7` (default) |
 | `SERVER_EPOCH` | `1` (raise it only after restoring the server database from a backup, SYN-5) |
 
+Keeping the owner role's password in `.env` is for this local Mac MVP only. In production the
+owner credentials are short-lived and used only by migrations and operator commands, never kept
+in the app's environment (TEN-1).
+
 Generate each 32-byte key with:
 
 ```sh
@@ -158,6 +162,8 @@ gtin,brand_name,manufacturer,registration_number,pack_units,reference_mrp_paisa,
 
 - One line per pack. Lines with the same brand name, manufacturer and registration number (an
   empty registration matches only an empty one) become one product with several packs (Q-118).
+  If the catalog already has a product with those details, the new packs join it and its details
+  stay as they are (Q-120).
 - `registration_number` and `catalog_trade_price_paisa` may be empty. Money is whole paisa
   (Rs 300.50 is `30050`); `pack_units` is the number of base units in the pack.
 - A line whose GTIN is already in the catalog is skipped, so importing a file again changes
@@ -176,7 +182,8 @@ In the back office (menu group **Setup**):
    cost) or `registered` (input tax). It applies to purchase invoices posted afterwards (Q-110).
 2. **Users**: the owner creates users (email, role, password) and changes roles, and disables
    users who leave (they cannot log in, their PIN is cleared, an open session ends at its next
-   request, and the counters drop them at their next sync). The owner and managers set or clear
+   request, and the counters drop them at their next sync). Nobody can disable their own account or
+   change their own role, and the last enabled owner cannot be disabled or demoted (Q-122). The owner and managers set or clear
    the 4 to 6 digit POS PINs of cashiers and QPs. Owner and manager PINs, needed for approvals on
    the POS, are set only by the operator command (Q-115):
 
@@ -189,8 +196,10 @@ In the back office (menu group **Setup**):
    sells, choosing the pack the trade price is for and entering that trade price in paisa (STK-7,
    Q-114). Or use **Activate from CSV** with a file whose first line is `gtin,trade_price_paisa`:
    each line activates the product of the pack that GTIN names at that price; unknown GTINs and
-   missing prices are listed and not activated. There is no deactivation in R1.
-4. Opening stock and counts are under **Stock**; suppliers and invoices under **Receiving**.
+   missing prices are listed and not activated. A product first received on a purchase invoice
+   is activated the same way (Q-121). There is no deactivation in R1.
+4. **Opening stock** is its own menu item (no group); stock counts are under **Stock**; suppliers,
+   purchase invoices and quick-receives under **Receiving**.
 
 ## 11. Enrol the POS
 
