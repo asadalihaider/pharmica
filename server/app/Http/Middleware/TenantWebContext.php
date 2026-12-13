@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Modules\Tenancy\Exceptions\TenantMismatch;
+use App\Modules\Tenancy\Models\User;
 use App\Modules\Tenancy\TenantContext;
 use App\Modules\Tenancy\TenantHosts;
 use App\Modules\Tenancy\TenantTransaction;
@@ -34,7 +35,15 @@ final class TenantWebContext
                 new TenantContext(tenantId: $tenantId, role: ''),
                 function () use ($request, $next): Response {
                     if ($user = Auth::guard()->user()) {
-                        $this->transaction->bindUser($user);
+                        if ($user instanceof User && $user->isDisabled()) {
+                            // A disabled user's open session ends at its next request (Q-119), before
+                            // their role is bound; the panel then sends the request to the login page.
+                            Auth::guard()->logout();
+                            $request->session()->invalidate();
+                            $request->session()->regenerateToken();
+                        } else {
+                            $this->transaction->bindUser($user);
+                        }
                     }
 
                     return $next($request);
