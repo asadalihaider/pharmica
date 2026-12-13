@@ -657,3 +657,18 @@ Status: answered 2026-12-13 by the owner: build it for the pilot, with these det
 ## Q-131 PRM-1: Cashiers editing their own name and photo
 Question: the owner wants each user to change their display name and photo from the POS. Today users are managed only in the back office (slice 8).
 Status: answered 2026-12-13 by the owner: build it for the pilot, with these details (approved by the owner 2026-12-13): changing the name is online only and needs the user's PIN; the new name reaches other counters through `/sync/state` `cashiers`; the photo is a square image up to 200 KB stored on the server and sent with `cashiers`; role and PIN stay back-office only. This adds a POS endpoint and a column for the photo.
+
+## Q-132 PRM-2, Q-127, SYN-5: Where the discount limit goes in /sync/state
+Question: Q-127 sends `max_discount_percent` in `/sync/state`, but `sync-api.yaml` has no field for it.
+Options seen: (1) a top-level integer on every StateResponse, full or incremental, like `lease_public_key`; (2) an entry inside `changes`, with its own change tracking.
+Status: answered 2026-12-13 by the owner: option 1. `sync-api.yaml` amended.
+
+## Q-133 Slice 9: Earlier sale screen tests and the new design
+Question: the approved design replaces the sale screen's controls (one card per product, a quantity per line, a payment method group, Pay, the customer picker). Tests from slices 4, 6, 6b and 7 drive the old controls (`test_SYN_2_sale_screen_shows_receipt_only_after_save_confirmed`, `test_SYN_2_sale_screen_totals_are_integer_paisa`, `test_SAF_2_line_amount_rounds_down`, the ACC-4 split tenders test, both SYN-1 tests in `SaleScreen.test.tsx`, and the SYN-4 lapsed lease banner test).
+Options seen: (1) rewrite them for the new controls, checking the same rules; (2) keep both sets of controls.
+Status: answered 2026-12-13 by the owner: option 1.
+
+## Q-134 ACC-4: Split payments in the new design
+Question: ACC-4 allows several tenders on one bill; the design picks one payment method per bill.
+Options seen: (1) one method by default as designed, and a "Split payment" link that adds another method with its own amount; (2) one method only.
+Status: answered 2026-12-13 by the owner: option 1.
