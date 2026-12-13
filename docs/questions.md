@@ -631,3 +631,29 @@ Question: a PIN set on the screen for a cashier or QP stays after the user becom
 Options seen: (1) changing a user's role to manager or owner clears the PIN; (2) keep it (as built).
 Status: open, not blocking (review round 1, slice 8). Recommended: option 1.
 
+
+## Q-126 POS screens slice: scope
+Question: the approved POS mockup (design canvas "Locked: POS design v2") shows screens the code already supports (sale, lock, shift, sync, settings, today's sales, bills and reprint) and screens that need new documents or endpoints (customers with khata payments, returns, prescriptions, stock, recalls). What does the POS screens slice build?
+Options seen: (1) the supported screens now; the others in their own later slices, hidden from the menu until built; (2) everything in one slice.
+Status: answered 2026-12-13 by the owner: option 1.
+
+## Q-127 PRM-2, Q-007: A discount on the whole bill
+Question: the mockup takes one discount for the whole bill (Rs or %). The sale contract keeps `discount_paisa` per line, and PRM-2 needs a manager above the store's limit.
+Options seen: (1) typed once and spread across the lines in proportion, so the per-line contract stays; above the limit a manager is needed (PRM-2); (2) a later slice.
+Status: answered 2026-12-13 by the owner: option 1. Details proposed, awaiting owner approval: each line gets `floor(discount x line amount / subtotal)`, leftover paisa go one each to the largest lines; the limit is a new store setting `max_discount_percent` (whole percent, default 0, owner sets it on the store screen); a discount above it is refused on the counter until the manager-approval flow is built (Q-007 approvals are online and not built yet).
+
+## Q-128 ACC-1, Q-008, Q-069: One customer per phone number, and a name on the bill
+Question: the owner wants one khata account per phone number, and a different name printed on a bill (a family member buying on the account). Today the phone is optional and not unique, `create_customer` always makes a new customer, and the sale contract has no bill name.
+Status: the owner wants this for the pilot (2026-12-13). Details proposed, awaiting owner approval: phone stored as digits only and unique per tenant when present (existing duplicates must be merged by hand before the migration runs; the migration lists them and stops); the counter looks the phone up before creating; a customer created offline whose phone already exists on the server posts against that existing customer; the sale contract gets an optional `bill_name` (text, at most 80 characters), printed on the receipt and stored on the sale. This changes `sale.schema.json` and `core-tables.md`.
+
+## Q-129 Promo codes
+Question: the owner wants promo codes at the counter. They are not in the design.
+Status: the owner wants this for the pilot (2026-12-13). Details proposed, awaiting owner approval: the owner or a manager creates codes in the back office (code, percent off, cap in rupees, valid from and to, active); devices get them in `/sync/state` and apply them offline; the promo amount is added to the bill discount and spread like Q-127; the sale gets an optional `promo_code`; a promo does not count against the store discount limit; no per-customer use limits. This adds a table, a `/sync/state` section and a sale contract field.
+
+## Q-130 Urdu at the counter
+Question: the owner wants the POS in Urdu as well as English. Language is not in the design.
+Status: the owner wants this for the pilot (2026-12-13). Details proposed, awaiting owner approval: POS screens only, chosen per counter in settings; right-to-left layout in Urdu; medicine names, numbers and receipts stay in English; Claude drafts the Urdu text and the owner checks it before the pilot.
+
+## Q-131 PRM-1: Cashiers editing their own name and photo
+Question: the owner wants each user to change their display name and photo from the POS. Today users are managed only in the back office (slice 8).
+Status: the owner wants this for the pilot (2026-12-13). Details proposed, awaiting owner approval: changing the name is online only and needs the user's PIN; the new name reaches other counters through `/sync/state` `cashiers`; the photo is a square image up to 200 KB stored on the server and sent with `cashiers`; role and PIN stay back-office only. This adds a POS endpoint and a column for the photo.

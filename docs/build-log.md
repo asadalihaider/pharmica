@@ -17,11 +17,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 7 | Offline hardening | merged 2026-12-12 (asadalihaider/pharmica#6); manual acceptance pending on Windows | a18d917 |
 | 5a | Costing and purchases | merged (7c6c3bf) | |
 | 5b | Opening stock and counts | merged (85e369c) | |
-| 8 | Store setup | PR open, branch `slice-8-store-setup` | |
+| 8 | Store setup | merged | |
+| 9 | POS screens | planning, branch `slice-9-pos-screens`; waiting for owner approval of Q-127 to Q-131 details | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 8 (PR open). After the merge: the owner tries the MVP on a Mac with `docs/runbook-mac-herd.md`. Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
+Current slice: 9 (planning). Previously: slice 8 merged. After the merge: the owner tries the MVP on a Mac with `docs/runbook-mac-herd.md`. Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
 
 ## Arbiter answers pending owner review
 
@@ -660,3 +661,20 @@ POS (Rust, `pos/src-tauri/tests/lock.rs`):
 - Owner answers this slice: Q-109 to Q-114, Q-116 to Q-122. Arbiter answers pending owner review: Q-115, Q-123. Open, not blocking: Q-124 (re-activation updates the trade price; built), Q-125 (a promoted cashier keeps their PIN; built).
 - Manual check pending: the runbook steps marked unverified (Herd subdomains and HTTPS, Redis, the POS dev build on macOS).
 
+
+### Slice 9: POS screens (Q-126, Q-127)
+
+Branch: `slice-9-pos-screens`, base commit e2c13d1 (main after PR #13). Design: the design canvas "Locked: POS design v2" (claude.ai artifact, owner approved 2026-12-13).
+
+#### Plan (draft, waiting for owner approval of the Q-127 details)
+
+- POS only, on what the shell already supports: the sale screen (one card per product with its form, packs as a unit switch on each line, typed quantity, customer picker, tenders Cash / Card / Transfer (JazzCash, Easypaisa, Raast) / Credit with references, change, Pay), the bill discount (Q-127), lock, shift and pay-outs, the left menu with hide, sync status, POS settings that exist today, today's sales, and a bills list with reprint from the local documents (SYN-5).
+- Server: the store setting `max_discount_percent` on the store screen and in `/sync/state` (Q-127).
+- Hidden until their slices: Customers and khata payments, Returns, Prescriptions, Stock, Recalls (Q-126).
+
+#### Slices after this one (owner wants them for the pilot, 2026-12-13)
+
+- 10: one customer per phone and the name on the bill (Q-128; sale contract change).
+- 11: promo codes (Q-129; new table, `/sync/state` section, sale contract field).
+- 12: Urdu at the counter (Q-130).
+- 13: users edit their own name and photo (Q-131; new POS endpoint and column).
