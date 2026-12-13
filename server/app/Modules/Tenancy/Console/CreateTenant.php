@@ -1,0 +1,49 @@
+<?php
+
+namespace App\Modules\Tenancy\Console;
+
+use App\Modules\Tenancy\StoreProvisioning;
+use Illuminate\Console\Command;
+use InvalidArgumentException;
+
+/**
+ * Creates a store: the tenant, one legal entity, one branch and the first owner (TEN-3, TEN-4;
+ * Q-028, Q-109). An operator command run as the owner role. The owner's password comes from
+ * --password or, without it, is asked for without echo. It is never printed.
+ */
+final class CreateTenant extends Command
+{
+    protected $signature = 'tenants:create
+        {slug : Subdomain of the back office, 3 to 30 of a-z, 0-9 and -}
+        {branch-code : Code of the first branch, as on receipts (e.g. B1)}
+        {owner-email : Email of the first owner}
+        {--password= : The owner\'s password (asked for when not given)}';
+
+    protected $description = 'Create a store (tenant, legal entity, branch and first owner) as the owner role';
+
+    public function handle(StoreProvisioning $stores): int
+    {
+        $slug = (string) $this->argument('slug');
+
+        if (! StoreProvisioning::validSlug($slug)) {
+            $this->error('The slug must be 3 to 30 characters: lower-case letters, digits and hyphens.');
+
+            return self::FAILURE;
+        }
+
+        $password = $this->option('password') ?? $this->secret("Password for the owner of {$slug}");
+
+        try {
+            $tenantId = $stores->createTenant($slug, (string) $this->argument('branch-code'), (string) $this->argument('owner-email'), (string) $password);
+        } catch (InvalidArgumentException $e) {
+            $this->error($e->getMessage());
+
+            return self::FAILURE;
+        }
+
+        $this->info("Created store {$slug} (tenant {$tenantId}) with branch {$this->argument('branch-code')} and owner {$this->argument('owner-email')}.");
+        $this->line('Back office: '.$slug.'.'.config('tenancy.product_domain').'/admin');
+
+        return self::SUCCESS;
+    }
+}
