@@ -1,5 +1,6 @@
 //! Secure storage for the database key and the device signing key (SYN-2, SYN-7; Q-047).
-//! In the app this is Windows Credential Manager through `keyring`; tests use an in-memory double.
+//! In the app this is the operating system credential store through `keyring` (Windows Credential
+//! Manager on the counter PCs, macOS Keychain on a Mac); tests use an in-memory double.
 
 /// Named secrets kept outside the database file.
 pub trait KeyStore: Send + Sync {
@@ -9,7 +10,8 @@ pub trait KeyStore: Send + Sync {
     fn set(&self, name: &str, secret: &[u8]) -> Result<(), String>;
 }
 
-/// The operating system's credential store (Windows Credential Manager on the counter PCs).
+/// The operating system's credential store (Windows Credential Manager on the counter PCs,
+/// macOS Keychain on a Mac).
 pub struct SystemKeyStore {
     service: String,
 }

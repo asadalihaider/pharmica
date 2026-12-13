@@ -214,7 +214,23 @@ In the back office (menu group **Setup**):
    cd pos
    nvm use
    npm install
-   PHARMICA_API_URL=http://pharmica.test/api/v1 npm run tauri dev   # (unverified on macOS: the shell targets Windows)
+   PHARMICA_API_URL=http://pharmica.test/api/v1 npm run tauri dev
+   ```
+
+   On a Mac the POS keeps its database key and device key in the macOS Keychain. Every start of
+   the app needs the same Keychain entries as its database in
+   `~/Library/Application Support/com.pharmicapro.pos/`; if they get out of step (for example
+   after deleting Keychain entries), it refuses to open the database, and for a local trial the
+   fix is to move that folder aside and enrol again. `tauri dev` and `tauri build` may rewrite the
+   `tauri` line in `pos/src-tauri/Cargo.toml` to `{ version = "2", features = [] }`; do not commit
+   that change.
+
+   To run it as a regular Mac app instead (so it shows in the Dock and app switcher):
+
+   ```sh
+   npm run tauri build -- --debug --bundles app
+   cd "src-tauri/target/debug/bundle/macos/PharmicaPro POS.app/Contents/MacOS"
+   PHARMICA_API_URL=http://pharmica.test/api/v1 ./pharmica-pos
    ```
 
    The API is not on a store subdomain: the enrolment code tells the server which store and
@@ -222,6 +238,11 @@ In the back office (menu group **Setup**):
 3. Type the code on the POS's enrolment screen. The counter gets its code (`W1`, `W2`, …), pulls
    the catalog, prices, cashiers and its licence lease, and the device list shows its last sync
    and journal status.
+
+   Verified on the owner's Mac on 2026-12-13: the counter enrolled as `W1`, synced, and showed
+   the lock screen with the store's cashiers. On a Mac the POS shows "Journal missing" until a
+   journal folder is set (SYN-2), and printing a receipt reports that printing needs Windows.
+   A sale on the Mac has not been tried yet.
 
 The HTTP API URL works for a local trial only; a real store uses HTTPS. Silent printing, the cash
 drawer and install and update on Windows are checked on a Windows PC (manual acceptance for
