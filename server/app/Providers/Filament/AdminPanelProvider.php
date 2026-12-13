@@ -2,11 +2,15 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Pages\StoreSettings;
+use App\Filament\Resources\Devices\DeviceResource;
 use App\Filament\Resources\OpeningStocks\OpeningStockResource;
+use App\Filament\Resources\Products\ProductResource;
 use App\Filament\Resources\QuickReceives\QuickReceiveResource;
 use App\Filament\Resources\StockCounts\StockCountResource;
 use App\Filament\Resources\SupplierInvoices\SupplierInvoiceResource;
 use App\Filament\Resources\Suppliers\SupplierResource;
+use App\Filament\Resources\Users\UserResource;
 use App\Http\Middleware\TenantWebContext;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -37,6 +41,7 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->pages([
                 Dashboard::class,
+                StoreSettings::class, // owner only (Q-110)
             ])
             // Receiving, opening stock and counts, owner and manager only (STK-6, STK-7, STK-10, Q-093).
             ->resources([
@@ -45,6 +50,10 @@ class AdminPanelProvider extends PanelProvider
                 QuickReceiveResource::class,
                 OpeningStockResource::class,
                 StockCountResource::class,
+                // Store setup (TEN-2, SYN-7, STK-7; Q-111 to Q-114).
+                UserResource::class,
+                DeviceResource::class,
+                ProductResource::class,
             ])
             ->middleware([
                 DisableBladeIconComponents::class,
