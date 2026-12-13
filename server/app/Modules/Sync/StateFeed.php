@@ -15,8 +15,9 @@ use Illuminate\Support\Facades\DB;
  * pull from that cursor returns any row such a transaction wrote, however late it commits;
  * duplicates are expected. Products and packs are the whole global catalog; batches and stock
  * are the device's branch only (row-level security limits them to the tenant); credit_limits
- * cover the whole tenant (Q-066). pack_prices and deletions stay empty until the slices that
- * create their sources. cashiers are the users of the device's branch with a PIN (SYN-7, Q-079).
+ * cover the whole tenant (Q-066). pack_prices stays empty until the slice that creates its source.
+ * cashiers are the users of the device's branch with a PIN who are not disabled (SYN-7, Q-079,
+ * Q-111); deletions carries only cashiers disabled or without a PIN since the cursor (Q-116).
  * Every response also carries the tenant recovery public key (SYN-2, Q-047) and a fresh licence
  * lease and the key that verifies it (SYN-4, Q-078, Q-086).
  */
@@ -56,7 +57,7 @@ final class StateFeed
                 'stock_snapshot' => $this->stock($device->branchId, $cursor),
                 'credit_limits' => $this->creditLimits($cursor),
                 'cashiers' => $this->cashiers($device->branchId, $cursor),
-                'deletions' => [],
+                'deletions' => $this->cashierDeletions($device->branchId, $cursor),
             ],
             'posted_through' => $this->postedThrough->marks($device->branchId),
             'recovery_public_key' => Base64Url::encode($this->recoveryKeys->publicKeyFor($device->tenantId)),
@@ -198,8 +199,30 @@ final class StateFeed
             'role' => (string) $u->role,
             'pin_hash' => (string) $u->pin_hash,
         ], DB::select(
-            "select id, email, role, pin_hash from users where branch_id = ? and pin_hash is not null {$where} order by id",
+            "select id, email, role, pin_hash from users
+             where branch_id = ? and pin_hash is not null and disabled_at is null {$where} order by id",
             [$branchId, ...$bindings],
+        ));
+    }
+
+    /**
+     * Users of the device's branch changed since the cursor who are now disabled or have no PIN: the
+     * device removes them and their PIN hash (sync-api.yaml DeletionItem `cashier`, Q-116). Worked out
+     * from users.change_xid, with no deletions table. A full pull sends none: it replaces the list.
+     *
+     * @return list<array{entity: string, id: int}>
+     */
+    private function cashierDeletions(int $branchId, ?string $cursor): array
+    {
+        if ($cursor === null) {
+            return [];
+        }
+
+        return array_map(fn (object $u) => ['entity' => 'cashier', 'id' => (int) $u->id], DB::select(
+            'select id from users
+             where branch_id = ? and change_xid >= ?::xid8 and (pin_hash is null or disabled_at is not null)
+             order by id',
+            [$branchId, $cursor],
         ));
     }
 

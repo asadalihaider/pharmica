@@ -548,3 +548,86 @@ Status: answered 2026-12-12 by the owner: option 3: slice 5b shows the number of
 Question: `test_STK_7_opening_stock_document_sets_counted_value` sells after the opening stock with an `occurred_at` before it and a sequence above the recorded mark, but expects an ordinary sale (Q 190, V 85,500).
 Status: answered by arbiter 2026-12-12, pending owner review. The test is wrong: the sale is a late bill against the first count (Q-098, Q-104, core-tables.md §18) and moves back to `OPENING_BALANCE`. Its sale gets an `occurred_at` after the count. Fixed as "Slice 5b tests (fix 1)".
 
+## Q-109 Slice 8: How a store is created
+Question: no source says how a tenant is created (self-signup is deferred; super admin waits for PRM-4). The app role cannot insert tenants, branches or users.
+Options seen: (1) an operator Artisan command `tenants:create {slug} {branch-code} {owner-email}`, run as the owner role, that creates the tenant, legal entity, branch and first owner user and asks for the owner's password (recovery keys are created on first need, Q-087); (2) a seeder or SQL step in the runbook; (3) an operator-only Filament panel.
+Status: answered 2026-12-12 by the owner: option 1.
+
+## Q-110 Slice 8: The store screen
+Question: what the store screen edits. `tax_profile` is a store setting (Q-094); `paid_through_date` is billing data and would let a store extend its own lease; there is no store or branch name.
+Options seen: (1) the owner edits only `tax_profile` (it applies to invoices posted afterwards; each invoice keeps the profile it posted under); `paid_through_date` is set by an operator command `tenants:paid-through {slug} {date}`; no name columns; (2) the same plus new `tenants.name` and `branches.name`; (3) a read-only store screen.
+Status: answered 2026-12-12 by the owner: option 1.
+
+## Q-111 Slice 8: Who manages users, and removing a user
+Question: no source says who creates users, changes roles or sets PINs, and there is no way to remove a user who leaves.
+Options seen: (1) the owner creates users (email, role, password) and changes roles; the owner and managers set or clear PINs for cashiers and QPs; a new column `users.disabled_at`: a disabled user cannot log in, is left out of `/sync/state` `cashiers`, and has the PIN cleared; (2) the same, but managers may also create cashier and QP users; (3) removal only by clearing the PIN and the password, no new column.
+Status: answered 2026-12-12 by the owner: option 1.
+
+## Q-112 Slice 8: Enrolment codes screen
+Question: owners and managers create codes (SYN-7, sync-api.yaml), but no source says which branches a manager may enrol into.
+Options seen: (1) owners for any branch of the tenant, managers for their own branch only; the screen also lists the branch's devices with code, last sync and journal status, read-only; no device retirement; (2) owners and managers for any branch.
+Status: answered 2026-12-12 by the owner: option 1.
+
+## Q-113 Slice 8: CSV catalog import
+Question: the catalog tables are global and read-only to the application, and linking to verified concepts (CAT-2, CAT-3) comes with the catalog slice. Q-099 asks for a CSV catalog import.
+Options seen: (1) both: an operator Artisan command `catalog:import {file}`, run as the owner role, that adds products and packs to the global catalog by GTIN (brand, manufacturer, registration, pack units, reference MRP, catalog trade price), unlinked so they sell flagged `UNLINKED_PRODUCT` until the catalog slice links them; and a store-side CSV upload (GTIN, trade price) that activates the branch's products; (2) the operator import only; (3) the store activation CSV only.
+Status: answered 2026-12-12 by the owner: option 1. CAT-3 "linked before go-live" stays with the catalog slice.
+
+## Q-114 Slice 8: Product activation screen
+Question: who activates products, which pack a trade price is for when a product has several packs (Q-062 is still open), and whether a product can be deactivated.
+Options seen: (1) owners and managers activate products in their branch with a trade price for a chosen pack (`trade_price_units` = that pack's units); the store CSV uses the pack the GTIN names; no deactivation in R1; (2) owners only.
+Status: answered 2026-12-12 by the owner: option 1.
+
+## Q-115 Q-111, Q-088: Where owner and manager PINs come from
+Question: Q-111 lets owners and managers set PINs for cashiers and QPs, but Q-088 needs an owner or manager PIN on the POS.
+Status: answered by arbiter 2026-12-12, pending owner review. On the screen, owners and managers set or clear PINs only for cashiers and QPs; owner and manager PINs come only from `users:set-pin {tenant} {email}` (Q-079, Q-111).
+
+## Q-116 SYN-7, Q-111: Telling devices that a cashier was disabled or lost their PIN
+Question: `/sync/state` `cashiers` is incremental and has no way to remove a cashier, so a device keeps a disabled user's PIN hash, and accepts it, until a full reload.
+Options seen: (1) a `cashier` `DeletionItem` (sync-api.yaml): `/sync/state` sends it for each user of the branch whose row changed since the cursor and who is now disabled or has no PIN, worked out from `users.change_xid` with no new table; the POS removes that cashier; (2) send the cashier with a null `pin_hash`; (3) devices learn only on a full reload.
+Status: answered 2026-12-12 by the owner: option 1.
+
+## Q-117 Q-052, Q-112: Does the own-branch enrolment limit apply to the command
+Question: Q-112 limits managers to their own branch on the screen; the `devices:enrolment-code` operator command (Q-052) checks only the tenant.
+Options seen: (1) the limit is on the screen only; the command stays an operator tool; (2) the limit is in the shared service (amends Q-052; two RegistrationTest tests change).
+Status: answered 2026-12-12 by the owner: option 1.
+
+## Q-118 Q-113, CAT-1: Catalog CSV lines for the same product
+Question: several CSV lines can be packs of one product (a box of 30 and a strip of 10). Stock is kept per product in base units, so splitting them into separate products would split their stock.
+Options seen: (1) lines with the same brand name, manufacturer and registration number (an empty registration matches only an empty one) become one product with several packs; (2) one product per line.
+Status: answered 2026-12-12 by the owner: option 1.
+
+## Q-119 Q-111: A disabled user's open back-office session
+Question: Q-111 says a disabled user cannot log in, but not whether a session already open keeps working.
+Options seen: (1) every back-office request from a disabled user is refused and the session ended; (2) only new logins are refused.
+Status: answered 2026-12-12 by the owner: option 1.
+
+## Q-120 Q-113, Q-118: A later import with a new pack of a product already in the catalog
+Question: Q-118 groups lines within one CSV. Should a new GTIN in a later import whose brand, manufacturer and registration match a product already in the catalog join that product?
+Options seen: (1) yes: it joins the existing product as a new pack, so stock stays in one product across imports; (2) no: a later import always creates a new product.
+Status: answered 2026-12-12 by the owner: option 1.
+
+## Q-121 STK-7, Q-093, Q-114: Activating a product first received on an invoice
+Question: an invoice line for a product not yet activated creates its `tenant_products` row with `activated_at` null (Q-093). The application role has no `UPDATE` on `activated_at`, so the products screen cannot activate it.
+Options seen: (1) grant column `UPDATE (activated_at)` on `tenant_products`; activating it sets `activated_at` and the trade price for the chosen pack like any activation; (2) refuse it (it stays inactive).
+Status: answered 2026-12-12 by the owner: option 1.
+
+## Q-122 Q-111: Protecting the owner account
+Question: nothing stops the owner disabling themselves or changing their own role, which could leave a store with no owner who can log in.
+Options seen: (1) a user cannot disable themselves or change their own role, and the last enabled owner of a tenant cannot be disabled or given another role; (2) no protection.
+Status: answered 2026-12-12 by the owner: option 1.
+
+## Q-123 Slice 8: A catalog test compares GTINs as array keys
+Question: `test_STK_7_catalog_import_is_idempotent_and_reports_bad_rows` compares `keyBy('gtin')` keys with `assertSame`; PHP turns numeric-string keys into integers, so it can never pass.
+Status: answered by arbiter 2026-12-12, pending owner review. The test is wrong (a PHP mechanic, no rule; `packs.gtin` is text). Compare the GTIN values as strings. Fixed as "Slice 8 tests (fix 2)".
+
+## Q-124 Q-114, Q-093: Activating a product that is already active
+Question: the products screen and the store CSV offer "Activate" on an active product; as built, it replaces the trade price for the chosen pack (a manual trade price edit). Invoices already update the trade price (Q-093).
+Options seen: (1) keep it: re-activating sets a new trade price and keeps the first `activated_at`; (2) refuse it for an active product.
+Status: open, not blocking (review round 1, slice 8). Built as option 1. Recommended: option 1.
+
+## Q-125 Q-115: A cashier or QP promoted to manager or owner keeps their PIN
+Question: a PIN set on the screen for a cashier or QP stays after the user becomes a manager or owner, though manager and owner PINs should come only from `users:set-pin` (Q-115), and the screen can no longer clear it.
+Options seen: (1) changing a user's role to manager or owner clears the PIN; (2) keep it (as built).
+Status: open, not blocking (review round 1, slice 8). Recommended: option 1.
+

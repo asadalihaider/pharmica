@@ -720,11 +720,15 @@ components:
       properties:
         entity:
           type: string
-          enum: [product, pack, pack_price, batch, credit_limit]
-          x-rule: [SYN-5]
+          enum: [product, pack, pack_price, batch, credit_limit, cashier]
+          x-rule: [SYN-5, SYN-7]
+          description: |
+            `cashier` (Q-116): a user of the device's branch whose row changed since the cursor and who is
+            now disabled or has no PIN; the device removes that cashier and their PIN hash. Worked out from
+            `users.change_xid`, with no deletions table. A full pull sends no deletions.
         id:
           allOf: [{ $ref: "#/components/schemas/ServerId" }]
-          description: For pack_price the pack_id; for credit_limit the customer_id.
+          description: For pack_price the pack_id; for credit_limit the customer_id; for cashier the user id.
           x-rule: [SYN-5]
 
     PostedThrough:

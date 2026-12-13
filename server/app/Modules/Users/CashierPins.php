@@ -25,7 +25,7 @@ final class CashierPins
     /**
      * Sets the PIN of the user with this email in the tenant.
      *
-     * @throws InvalidArgumentException a PIN that is not 4 to 6 digits, or no such user in the tenant
+     * @throws InvalidArgumentException a PIN that is not 4 to 6 digits, no such user in the tenant, or a disabled user
      */
     public function set(int $tenantId, string $email, string $pin): void
     {
@@ -36,9 +36,12 @@ final class CashierPins
         $hash = password_hash($pin, PASSWORD_ARGON2ID);
 
         $this->transaction->run(new TenantContext(tenantId: $tenantId, role: ''), function () use ($email, $hash): void {
-            // Row-level security limits the update to this tenant's users.
-            if (DB::update('update users set pin_hash = ? where email = ?', [$hash, $email]) !== 1) {
-                throw new InvalidArgumentException('No user with that email in this tenant.');
+            // Row-level security limits the update to this tenant's users. A disabled user never
+            // has a PIN (Q-111).
+            if (DB::update('update users set pin_hash = ? where email = ? and disabled_at is null', [$hash, $email]) !== 1) {
+                throw new InvalidArgumentException(DB::selectOne('select 1 from users where email = ?', [$email]) === null
+                    ? 'No user with that email in this tenant.'
+                    : 'That user is disabled and cannot have a PIN.');
             }
         });
     }

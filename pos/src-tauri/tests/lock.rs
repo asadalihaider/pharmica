@@ -327,3 +327,46 @@ fn test_SYN_7_pin_back_off_survives_restart() {
         .expect("the right PIN after the doubled wait");
     assert!(!rig.pos().is_locked().unwrap());
 }
+
+#[test]
+fn test_SYN_7_cashier_deletion_removes_local_cashier() {
+    // Q-116: an incremental /sync/state lists a disabled cashier, or one whose PIN was cleared, as a
+    // `cashier` DeletionItem with the user id; the POS removes that cashier and its PIN hash.
+    let mut rig = rig_with_cashiers();
+    lock(&mut rig);
+    rig.pos()
+        .unlock(OTHER_CASHIER_ID, OTHER_PIN)
+        .expect("Sana's PIN unlocks before the deletion");
+
+    rig.server.with(|s| {
+        s.changes["cashiers"] = serde_json::json!([]);
+        s.changes["deletions"] = serde_json::json!([
+            { "entity": "cashier", "id": OTHER_CASHIER_ID },
+            { "entity": "cashier", "id": 999 }
+        ]);
+    });
+    rig.pos().sync().unwrap();
+
+    assert_eq!(
+        cashier_ids(&mut rig),
+        vec![(CASHIER_USER_ID, "cashier@acme.example".to_string())],
+        "only the deleted cashier is removed; an unknown id is ignored"
+    );
+
+    // Offline, the removed cashier's PIN no longer unlocks; the other cashier's still does.
+    rig.server.with(|s| s.online = false);
+    rig.wake();
+    lock(&mut rig);
+    assert!(rig.pos().unlock(OTHER_CASHIER_ID, OTHER_PIN).is_err());
+    assert!(rig.pos().is_locked().unwrap());
+
+    // Still gone after a restart: the hash is removed from the local database, not only hidden.
+    rig.reopen();
+    assert_eq!(cashier_ids(&mut rig).len(), 1);
+    rig.wake();
+    lock(&mut rig);
+    assert!(rig.pos().unlock(OTHER_CASHIER_ID, OTHER_PIN).is_err());
+    rig.pos()
+        .unlock(CASHIER_USER_ID, PIN)
+        .expect("the remaining cashier unlocks");
+}

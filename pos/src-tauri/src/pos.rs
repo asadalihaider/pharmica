@@ -1495,6 +1495,8 @@ impl Pos {
                 Some("pack") => "DELETE FROM packs WHERE id = ?1",
                 Some("pack_price") => "DELETE FROM pack_prices WHERE pack_id = ?1",
                 Some("batch") => "DELETE FROM batches WHERE batch_id = ?1",
+                // A cashier disabled or without a PIN any more: their PIN no longer unlocks (Q-116).
+                Some("cashier") => "DELETE FROM cashiers WHERE user_id = ?1",
                 _ => continue,
             };
             tx.execute(sql, params![int(d, "id")?])?;

@@ -16,12 +16,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 6b | Customer selection | merged 2026-12-11 (asadalihaider/pharmica#5); manual acceptance pending on Windows | 6586884 |
 | 7 | Offline hardening | merged 2026-12-12 (asadalihaider/pharmica#6); manual acceptance pending on Windows | a18d917 |
 | 5a | Costing and purchases | merged (7c6c3bf) | |
-| 5b | Opening stock and counts | PR open, branch `slice-5b-opening-stock-counts` | |
-| 8 | Store setup (online MVP) | not started | |
+| 5b | Opening stock and counts | merged (85e369c) | |
+| 8 | Store setup | PR open, branch `slice-8-store-setup` | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 5b (PR open; 8 starts after the merge). Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
+Current slice: 8 (PR open). After the merge: the owner tries the MVP on a Mac with `docs/runbook-mac-herd.md`. Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
 
 ## Arbiter answers pending owner review
 
@@ -601,4 +601,62 @@ Filament:
 - Result: server 224/224; pint, rules:check (27 required rules), migration checksums clean; POS unchanged and passing.
 - Owner answers this slice: Q-104 to Q-107. Arbiter answer pending owner review: Q-108.
 - Note: only one suite run may use `pharmica_test` at a time.
+
+### Slice 8: Store setup for the online MVP (TEN, SYN-7, STK-7 activation; Q-099)
+
+Branch: `slice-8-store-setup`, base commit 85e369c (main after PR #10). Owner answers Q-109 to Q-114 (option 1 each).
+
+#### Plan
+
+- Migration: `users.disabled_at`; grants: `INSERT` and column `UPDATE (role, password_hash, pin_hash, disabled_at)` on `users`, column `UPDATE (tax_profile)` on `tenants`.
+- Operator commands (owner role): `tenants:create {slug} {branch-code} {owner-email}` (tenant, legal entity, branch, first owner; password asked); `tenants:paid-through {slug} {date}`; `catalog:import {file}` (products and packs by GTIN into the global catalog, unlinked; idempotent; bad rows reported, not imported).
+- Plain services in `Modules/Tenancy`, `Modules/Users`, `Modules/Devices`, `Modules/Stock`; Filament only maps input.
+- Filament: store screen (owner: tax profile); users (owner: create, role, disable; owner and manager: PINs for cashiers and QPs); devices and enrolment codes (code shown once; managers only for their own branch; device list with last sync and journal status); products (search the catalog, activate with a trade price for a chosen pack; store CSV of GTIN and trade price).
+- Login refuses a disabled user; `/sync/state` `cashiers` leaves disabled users out.
+- Runbook: `docs/runbook-mac-herd.md` (Herd site, PostgreSQL, Redis, `.env`, product domain on `.test`, migrations, `tenants:create`, `catalog:import`, first login, enrolling the POS).
+
+#### Approved test list
+
+Server (PHPUnit):
+- `test_TEN_3_tenants_create_command_sets_up_store`
+- `test_TEN_3_tenants_create_refuses_bad_or_taken_slug`
+- `test_TEN_4_new_store_owner_logs_in_on_own_subdomain_only`
+- `test_SYN_4_paid_through_command_sets_lease_end`
+- `test_STK_7_catalog_import_adds_unlinked_products_and_packs_by_gtin`
+- `test_STK_7_catalog_import_is_idempotent_and_reports_bad_rows`
+- `test_STK_7_activation_requires_trade_price_for_chosen_pack`
+- `test_STK_7_activation_csv_activates_by_gtin_and_reports_unknown`
+- `test_SYN_7_disabled_user_cannot_log_in_and_leaves_cashier_list`
+- `test_TEN_1_user_and_tenant_updates_isolated_per_tenant`
+- `test_SYN_7_disabled_user_or_cleared_pin_sent_as_cashier_deletion` (Q-116, fix 1)
+- `test_STK_7_catalog_import_groups_packs_of_one_product` (Q-118, fix 1)
+- `test_TEN_2_disabled_user_session_ends` (Q-119, fix 1)
+- `test_STK_7_later_import_joins_existing_product` (Q-120, fix 3)
+- `test_STK_7_product_received_on_invoice_can_be_activated` (Q-121, fix 3)
+- `test_TEN_2_owner_account_protected` (Q-122, fix 3)
+
+Filament:
+- `test_STK_3_owner_changes_tax_profile_on_store_screen`
+- `test_TEN_2_only_owner_opens_store_screen`
+- `test_TEN_2_owner_creates_user_and_changes_role`
+- `test_TEN_2_manager_cannot_create_users_or_change_roles`
+- `test_SYN_7_owner_and_manager_set_pins_for_cashiers_and_qps`
+- `test_SYN_7_manager_cannot_set_owner_or_manager_pin`
+- `test_SYN_7_owner_creates_enrolment_code_shown_once`
+- `test_SYN_7_manager_enrols_only_into_own_branch`
+- `test_SYN_7_device_list_shows_last_sync_and_journal_status`
+- `test_STK_7_product_screen_activates_with_trade_price`
+- `test_STK_7_cashier_cannot_open_setup_screens`
+
+POS (Rust, `pos/src-tauri/tests/lock.rs`):
+- `test_SYN_7_cashier_deletion_removes_local_cashier` (Q-116, fix 1)
+
+#### Result
+
+- Tests: "Slice 8 tests" (b55a1ed); fix 1 (a211f40, Q-115 to Q-119), fix 2 (a25ce03, Q-123), fix 3 (6668f64, Q-120 to Q-122).
+- Implementation in 12 small commits: migration; store commands; tax profile; users; disabled sessions; cashier deletions (server and POS); catalog import; activation; devices; back-office screens; providers; runbook.
+- Review round 1: no blocking findings; five minors fixed (no PIN for a disabled user, repeated GTIN reported, clean refusals on races, disabled check before binding, runbook). Round 2: no blocking findings; one minor fixed (PIN update guarded against a concurrent disable).
+- Result: server 251/251, Rust 82, Vitest 11; pint, rules:check (27 required rules), migration checksums, tsc, fmt, clippy clean.
+- Owner answers this slice: Q-109 to Q-114, Q-116 to Q-122. Arbiter answers pending owner review: Q-115, Q-123. Open, not blocking: Q-124 (re-activation updates the trade price; built), Q-125 (a promoted cashier keeps their PIN; built).
+- Manual check pending: the runbook steps marked unverified (Herd subdomains and HTTPS, Redis, the POS dev build on macOS).
 
