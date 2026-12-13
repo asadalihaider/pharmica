@@ -3,6 +3,7 @@
 namespace App\Modules\Tenancy\Models;
 
 use App\Modules\Tenancy\BelongsToTenant;
+use Carbon\CarbonImmutable;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Models\Contracts\HasName;
 use Filament\Panel;
@@ -10,7 +11,9 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 
 /**
  * A back-office user of one tenant (Q-029). branch_id is the home branch.
- * The application role can only read users; user management comes with PRM.
+ * Owners create users and change roles, owners and managers set cashier and QP PINs
+ * (App\Modules\Users\UserAdmin, Q-111). A disabled user cannot log in (Q-111) and an open
+ * session of theirs ends at its next request (TenantWebContext, Q-119).
  *
  * @property int $id
  * @property int $tenant_id
@@ -18,6 +21,8 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
  * @property int $branch_id
  * @property string $email
  * @property string $role
+ * @property ?string $pin_hash
+ * @property ?CarbonImmutable $disabled_at
  */
 class User extends Authenticatable implements FilamentUser, HasName
 {
@@ -27,7 +32,7 @@ class User extends Authenticatable implements FilamentUser, HasName
 
     protected $fillable = [];
 
-    protected $hidden = ['password_hash'];
+    protected $hidden = ['password_hash', 'pin_hash'];
 
     protected $authPasswordName = 'password_hash';
 
@@ -41,13 +46,22 @@ class User extends Authenticatable implements FilamentUser, HasName
             'tenant_id' => 'integer',
             'legal_entity_id' => 'integer',
             'branch_id' => 'integer',
+            'disabled_at' => 'immutable_datetime',
         ];
     }
 
-    /** Only users visible under this tenant's row-level security reach this point (TEN-4). */
+    public function isDisabled(): bool
+    {
+        return $this->disabled_at !== null;
+    }
+
+    /**
+     * Only users visible under this tenant's row-level security reach this point (TEN-4); a
+     * disabled user is refused at login (Q-111).
+     */
     public function canAccessPanel(Panel $panel): bool
     {
-        return true;
+        return ! $this->isDisabled();
     }
 
     public function getFilamentName(): string
