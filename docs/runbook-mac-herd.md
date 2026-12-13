@@ -241,8 +241,8 @@ In the back office (menu group **Setup**):
 
    Verified on the owner's Mac on 2026-12-13: the counter enrolled as `W1`, synced, and showed
    the lock screen with the store's cashiers. On a Mac the POS shows "Journal missing" until a
-   journal folder is set (SYN-2), and printing a receipt reports that printing needs Windows;
-   the sale is still saved and synced.
+   journal folder is set (SYN-2), and printing a receipt reports that printing needs Windows.
+   A sale on the Mac has not been tried yet.
 
 The HTTP API URL works for a local trial only; a real store uses HTTPS. Silent printing, the cash
 drawer and install and update on Windows are checked on a Windows PC (manual acceptance for
