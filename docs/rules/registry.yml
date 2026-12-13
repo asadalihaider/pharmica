@@ -44,7 +44,7 @@ ACC-5: not_yet
 ACC-6: not_yet
 
 PRM-1: not_yet
-PRM-2: not_yet
+PRM-2: required # bill discount limit only (Q-127): refused above the store limit on the counter; manager approvals in their own slice
 PRM-3: not_yet
 PRM-4: not_yet
 PRM-5: not_yet

@@ -416,6 +416,9 @@ pub struct FakeState {
     pub key_backup_status: u16,
     /// Whether /sync/state carries `lease_public_key` (Q-086).
     pub state_lease_key: bool,
+    /// The store's bill discount limit sent as `max_discount_percent` on every /sync/state
+    /// response (whole percent, 0 to 100; PRM-2, Q-127); not sent when None.
+    pub max_discount_percent: Option<i64>,
 }
 
 /// What the fake server puts in `lease` (sync-api.yaml Lease).
@@ -481,6 +484,7 @@ impl FakeServer {
             },
             key_backup_status: 200,
             state_lease_key: true,
+            max_discount_percent: None,
         })))
     }
 
@@ -646,6 +650,9 @@ impl Transport for FakeServer {
             if state.state_lease_key {
                 body["lease_public_key"] =
                     json!(b64url(&lease_signing_key().verifying_key().to_bytes()));
+            }
+            if let Some(percent) = state.max_discount_percent {
+                body["max_discount_percent"] = json!(percent);
             }
             return Ok(Self::reply(200, body, &state));
         }
