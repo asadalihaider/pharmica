@@ -21,6 +21,8 @@ pub struct Receipt {
     /// `HH:MM`, local.
     pub time: String,
     pub lines: Vec<ReceiptLine>,
+    /// The whole bill discount (PRM-2, Q-127); printed only when there is one.
+    pub discount_paisa: i64,
     pub total_paisa: i64,
 }
 
@@ -31,8 +33,8 @@ pub fn rupees(paisa: i64) -> String {
     format!("{sign}Rs {}.{:02}", abs / 100, abs % 100)
 }
 
-/// ESC/POS bytes for an 80 mm printer: initialise, text, kick the cash drawer, cut.
-pub fn escpos(receipt: &Receipt) -> Vec<u8> {
+/// ESC/POS bytes for an 80 mm printer: initialise, text, kick the cash drawer (a new sale only, not a reprint), cut.
+pub fn escpos(receipt: &Receipt, kick_drawer: bool) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(b"\x1b@"); // initialise
     out.extend_from_slice(b"\x1ba\x01"); // centre
@@ -50,8 +52,15 @@ pub fn escpos(receipt: &Receipt) -> Vec<u8> {
         );
         out.extend_from_slice(text.as_bytes());
     }
+    if receipt.discount_paisa > 0 {
+        out.extend_from_slice(
+            format!("DISCOUNT  -{}\n", rupees(receipt.discount_paisa)).as_bytes(),
+        );
+    }
     out.extend_from_slice(format!("TOTAL  {}\n\n\n", rupees(receipt.total_paisa)).as_bytes());
-    out.extend_from_slice(b"\x1bp\x00\x19\xfa"); // cash drawer kick, pin 2
+    if kick_drawer {
+        out.extend_from_slice(b"\x1bp\x00\x19\xfa"); // cash drawer kick, pin 2
+    }
     out.extend_from_slice(b"\x1dV\x42\x00"); // feed and cut
     out
 }
