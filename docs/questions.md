@@ -740,3 +740,7 @@ Answer (owner, 2026-12-14):
 4. "Close shift and print summary": the POS prints the shift summary on the receipt printer when the shift closes (opening float, takings by payment, pay-outs, expected, counted, variance), using the existing printer code; a print failure does not undo the closing and is shown as a toast.
 5. Stock on the medicine card: the design's cards show none, so the checklist line was wrong and is corrected (the design wins, Q-144).
 Status: answered 2026-12-14 by the owner.
+
+## Q-147 Q-146: Pack and unit names, and the next slice
+Answer (owner, 2026-12-14): the pack name ("Strip", "Box", "Bottle") is a new nullable `pack_name` column on catalogue packs, filled by the CSV import; a blank name keeps "Pack of N". The single-unit name comes from the linked concept's form (Tablet, Capsule, ml for liquids and so on, a fixed map in the POS); unlinked products keep "Unit"; no new column for it. Slice 10 builds Q-128 (one customer per phone, bill name), Q-129 (promo codes), Q-130 (Urdu), Q-131 (own name and photo) and these pack and unit names together, in one branch and one PR, after PR #14 is merged.
+Status: answered 2026-12-14 by the owner.
