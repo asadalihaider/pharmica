@@ -17,7 +17,8 @@ final class CreateTenant extends Command
         {slug : Subdomain of the back office, 3 to 30 of a-z, 0-9 and -}
         {branch-code : Code of the first branch, as on receipts (e.g. B1)}
         {owner-email : Email of the first owner}
-        {--password= : The owner\'s password (asked for when not given)}';
+        {--password= : The owner\'s password (asked for when not given)}
+        {--name= : The store\'s name as the counters show it (the slug when not given)}';
 
     protected $description = 'Create a store (tenant, legal entity, branch and first owner) as the owner role';
 
@@ -34,7 +35,8 @@ final class CreateTenant extends Command
         $password = $this->option('password') ?? $this->secret("Password for the owner of {$slug}");
 
         try {
-            $tenantId = $stores->createTenant($slug, (string) $this->argument('branch-code'), (string) $this->argument('owner-email'), (string) $password);
+            $name = $this->option('name');
+            $tenantId = $stores->createTenant($slug, (string) $this->argument('branch-code'), (string) $this->argument('owner-email'), (string) $password, is_string($name) ? $name : null);
         } catch (InvalidArgumentException $e) {
             $this->error($e->getMessage());
 
