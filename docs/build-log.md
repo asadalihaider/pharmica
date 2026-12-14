@@ -723,7 +723,15 @@ Added after the owner tried the app on the Mac (2026-12-14; Q-135 to Q-139), com
 - `test_ACC_4_split_payment_change_from_cash_part_only` (Q-138)
 - `test_SYN_2_journal_folder_chosen_with_folder_picker` (Q-135)
 
-Owner answers this slice: Q-126 to Q-139.
+Added after the owner's second try on the Mac (2026-12-14; Q-140 to Q-142), "Slice 9 tests (fix 3)" (806aa38) and "(fix 4)" (cadb9b5):
+
+- `test_SYN_2_journal_on_database_volume_accepted_with_warning`, replacing `test_SYN_2_journal_on_database_volume_refused` (owner rule change, Q-140, SYN-2 amended)
+- `test_ACC_4_split_payment_can_be_removed` (Q-141)
+- `test_ACC_4_split_payment_method_used_once` (Q-141)
+- `test_ACC_4_split_payments_reaching_bill_total_refused` (Q-141)
+- fix 4: the second half of `test_ACC_4_split_payment_change_from_cash_part_only` corrected after the arbiter confirmed it contradicted Q-141
+
+Owner answers this slice: Q-126 to Q-142.
 
 #### Result
 
