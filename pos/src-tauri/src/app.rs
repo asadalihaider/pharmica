@@ -12,9 +12,9 @@ use crate::keystore::SystemKeyStore;
 use crate::printer::Printer;
 use crate::transport::HttpTransport;
 use crate::{
-    Bill, BillDiscount, Cashier, CatalogPack, ClockCheck, CompletedPayout, CustomerInput,
-    CustomerSummary, Identity, PayoutInput, Pos, SaleInput, SaleLineInput, Shift, ShiftClosing,
-    TenderInput, TodaySales,
+    Bill, BillDetail, BillDiscount, Cashier, CatalogPack, ClockCheck, CompletedPayout,
+    CustomerInput, CustomerSummary, Identity, PayoutInput, Pos, SaleInput, SaleLineInput, Shift,
+    ShiftClosing, ShiftSummary, TenderInput, TodaySales,
 };
 
 type Shell = Arc<Mutex<Pos>>;
@@ -72,11 +72,21 @@ struct Completed {
 struct Status {
     journal_status: String,
     journal_status_since: String,
+    /// The journal is on the counter's own disk (Q-140).
+    journal_same_volume: bool,
     lease_lapsed: bool,
     /// Documents held that the server has not acknowledged (SYN-5).
     bills_waiting: i64,
     /// The store's bill discount limit, a whole percent (PRM-2, Q-127).
     max_discount_percent: i64,
+    /// The journal folder set, or None (Q-143).
+    journal_folder: Option<String>,
+    /// When the counter last synced in full, RFC 3339; None before the first (Q-143).
+    last_sync_at: Option<String>,
+    /// The licence lease's expiry, RFC 3339, when a lease is held (SYN-4).
+    lease_expires_at: Option<String>,
+    /// The store's name from the last sync, for the top bar and lock screen (Q-146).
+    store_name: Option<String>,
 }
 
 async fn with_shell<T: Send + 'static>(
@@ -129,6 +139,33 @@ async fn complete_sale(
 #[tauri::command]
 async fn bills(shell: tauri::State<'_, Shell>) -> Result<Vec<Bill>, String> {
     with_shell(shell.inner().clone(), |pos| pos.bills()).await
+}
+
+/// One held bill's lines, discount, tenders and total, from its stored document (Q-137).
+#[tauri::command]
+async fn bill_detail(shell: tauri::State<'_, Shell>, doc_id: String) -> Result<BillDetail, String> {
+    with_shell(shell.inner().clone(), move |pos| pos.bill_detail(&doc_id)).await
+}
+
+/// The open shift's sales by method, pay-outs and expected cash so far (Q-137).
+#[tauri::command]
+async fn shift_summary(shell: tauri::State<'_, Shell>) -> Result<Option<ShiftSummary>, String> {
+    with_shell(shell.inner().clone(), |pos| pos.shift_summary()).await
+}
+
+/// "Medicines on screen" for this counter (Q-136).
+#[tauri::command]
+async fn medicines_on_screen(shell: tauri::State<'_, Shell>) -> Result<i64, String> {
+    with_shell(shell.inner().clone(), |pos| pos.medicines_on_screen()).await
+}
+
+/// Sets "Medicines on screen"; an owner or manager only (Q-088, Q-136).
+#[tauri::command]
+async fn set_medicines_on_screen(shell: tauri::State<'_, Shell>, count: i64) -> Result<(), String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.set_medicines_on_screen(count)
+    })
+    .await
 }
 
 /// Prints a held bill again; no new document and no server call (SYN-5).
@@ -314,9 +351,14 @@ async fn status(shell: tauri::State<'_, Shell>) -> Result<Status, String> {
         Ok(Status {
             journal_status: journal.status,
             journal_status_since: journal.since,
+            journal_same_volume: journal.same_volume,
             lease_lapsed: pos.lease_lapsed()?,
             bills_waiting: pos.documents_waiting()?,
             max_discount_percent: pos.max_discount_percent()?,
+            journal_folder: pos.journal_folder()?,
+            last_sync_at: pos.last_sync_at()?,
+            lease_expires_at: pos.lease()?.map(|l| l.expires_at),
+            store_name: pos.store_name()?,
         })
     })
     .await
@@ -366,6 +408,7 @@ fn printer() -> Box<dyn Printer> {
 /// Starts the shell. `PHARMICA_API_URL` is the sync API base, e.g. `https://example.com/api/v1`.
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -385,6 +428,10 @@ pub fn run() {
             complete_sale,
             bills,
             reprint,
+            bill_detail,
+            shift_summary,
+            medicines_on_screen,
+            set_medicines_on_screen,
             today_sales,
             lock,
             current_user_id,
