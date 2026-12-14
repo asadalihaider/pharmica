@@ -308,7 +308,7 @@ components:
         journal_status:
           type: string
           enum: [ok, missing, failing]
-          description: State of the device's journal (second drive or USB stick) when the batch was sent. The server keeps the latest per device for the back office (SYN-2, Q-077).
+          description: State of the device's journal (a second drive, USB stick or cloud-synced folder; the counter's own disk is accepted with a warning, Q-140) when the batch was sent. The server keeps the latest per device for the back office (SYN-2, Q-077).
           x-rule: [SYN-2]
         journal_status_since:
           type: string
