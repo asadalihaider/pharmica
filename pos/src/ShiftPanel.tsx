@@ -13,8 +13,9 @@
 // Closing shows a "Shift closed" toast and the summary on screen; the shell prints the summary
 // on the receipt printer, and when that fails (`printed` false) the toast says so and the closing
 // stands (Q-146).
-import { type CSSProperties, useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { timeLabel } from "./format";
+import { useT } from "./i18n";
 import { rupees } from "./SaleScreen";
 import type { TodaySales } from "./TodaySalesModal";
 
@@ -101,6 +102,7 @@ const card: CSSProperties = {
   boxShadow: "0 1px 2px rgba(30,34,53,.04)",
 };
 
+// Labels in TAKINGS and PAYOUT_REASONS are English keys of the i18n table.
 function StatCard({ label, value, bg, stroke, icon }: { label: string; value: string; bg: string; stroke: string; icon: string }) {
   return (
     <div style={{ ...card, padding: 18, display: "flex", alignItems: "center", gap: 14 }}>
@@ -127,6 +129,7 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
 }
 
 export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserId?: number }) {
+  const t = useT();
   const [shift, setShift] = useState<Shift | null>(null);
   const [float, setFloat] = useState("");
   const [payoutAmount, setPayoutAmount] = useState("");
@@ -188,7 +191,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
   function open() {
     const amount = rupeesTyped(float === "" ? "0" : float, true);
     if (amount === null) {
-      setError("Enter the opening float in whole rupees.");
+      setError(t("Enter the opening float in whole rupees."));
       return;
     }
     void run(async () => {
@@ -207,7 +210,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
   function confirmDate() {
     if (wrongClock === null) return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(confirmedDate)) {
-      setError("Enter today's date.");
+      setError(t("Enter today's date."));
       return;
     }
     const { float: amount } = wrongClock;
@@ -221,7 +224,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
   function payout() {
     const amount = rupeesTyped(payoutAmount, false);
     if (amount === null) {
-      setError("Enter the pay-out amount in whole rupees.");
+      setError(t("Enter the pay-out amount in whole rupees."));
       return;
     }
     const draft: PayoutDraft = { amount_paisa: amount, reason };
@@ -231,7 +234,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
       await api.recordPayout(draft);
       setPayoutAmount("");
       setNote("");
-      setStatus(`Pay-out of ${rupees(BigInt(amount))} saved.`);
+      setStatus(t("Pay-out of {amount} saved.", { amount: rupees(BigInt(amount)) }));
       setShift(await api.currentShift());
     });
   }
@@ -239,7 +242,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
   function close() {
     const amount = rupeesTyped(counted, true);
     if (amount === null) {
-      setError("Enter the cash counted in whole rupees.");
+      setError(t("Enter the cash counted in whole rupees."));
       return;
     }
     const draft: CloseDraft = { counted_cash_paisa: amount };
@@ -251,8 +254,8 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
       setShift(null);
       setToast(
         done.printed === false
-          ? { warn: true, text: "Shift closed. The summary did not print." }
-          : { warn: false, text: "Shift closed" },
+          ? { warn: true, text: t("Shift closed. The summary did not print.") }
+          : { warn: false, text: t("Shift closed") },
       );
     });
   }
@@ -270,7 +273,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
 
   const cashSales = closing ? (closing.tender_totals.find((t) => t.method === "cash")?.amount_paisa ?? 0) : 0;
   const variance = closing?.variance_paisa ?? 0;
-  const varLabel = variance === 0 ? "Balanced" : variance < 0 ? "Short" : "Over";
+  const varLabel = t(variance === 0 ? "Balanced" : variance < 0 ? "Short" : "Over");
   const varBg = variance === 0 ? "#E6F8F0" : variance < 0 ? "#FFF0F3" : "#FFF3E6";
   const varColor = variance === 0 ? "#0E8A5F" : variance < 0 ? "#D6334F" : "#B4580C";
 
@@ -283,33 +286,35 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
           </div>
         )}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 14 }}>
-          <StatCard label="Shift opened" value={shift ? timeLabel(shift.opened_at) : closing ? "Closed" : "Not open"} bg="#F1EDFF" stroke="#6D4AFF" icon="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2" />
-          <StatCard label="Opening float" value={openingFloat === undefined ? "—" : rupees(BigInt(openingFloat))} bg="#E3F8FC" stroke="#0B8DA6" icon="M5 6h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM16 12h2M3 10h18" />
-          <StatCard label="Pay-outs" value={rupees(BigInt(payouts))} bg="#FFF0F5" stroke="#D0407A" icon="M12 3v12M7 10l5 5 5-5M4 21h16" />
+          <StatCard label={t("Shift opened")} value={shift ? timeLabel(shift.opened_at) : closing ? t("Closed") : t("Not open")} bg="#F1EDFF" stroke="#6D4AFF" icon="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2" />
+          <StatCard label={t("Opening float")} value={openingFloat === undefined ? "—" : rupees(BigInt(openingFloat))} bg="#E3F8FC" stroke="#0B8DA6" icon="M5 6h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM16 12h2M3 10h18" />
+          <StatCard label={t("Pay-outs")} value={rupees(BigInt(payouts))} bg="#FFF0F5" stroke="#D0407A" icon="M12 3v12M7 10l5 5 5-5M4 21h16" />
         </div>
 
         {shift && (
           <div style={{ ...card, flex: 1, boxShadow: undefined, padding: 26, display: "flex", flexDirection: "column", gap: 14 }}>
-            <span style={{ fontSize: 22, fontWeight: 600 }}>Close the shift</span>
+            <span style={{ fontSize: 22, fontWeight: 600 }}>{t("Close the shift")}</span>
             <p style={{ margin: 0, maxWidth: 560, fontSize: 15, lineHeight: 1.55, color: "#4A5068" }}>
-              Count the cash in the drawer, notes and coins together, and enter the total. The counter knows every bill it made, so the closing is final even before it syncs.
+              {t("Count the cash in the drawer, notes and coins together, and enter the total. The counter knows every bill it made, so the closing is final even before it syncs.")}
             </p>
             <label htmlFor="counted" style={{ marginTop: 6, fontSize: 14, fontWeight: 500 }}>
-              Cash counted
+              {t("Cash counted")}
             </label>
-            <div style={{ width: 380, height: 60, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 16px", border: "2px solid #6D4AFF", borderRadius: 14 }}>
-              <span style={{ fontSize: 20, fontWeight: 600, color: "#6B7187" }}>Rs</span>
-              <input id="counted" inputMode="numeric" value={counted} onChange={(e) => setCounted(e.target.value)} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
+            {/* The button sits beside the input, not at the bottom of the card (Q-156). */}
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <div style={{ width: 380, height: 52, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 14px", border: "1px solid #E3E6EF", borderRadius: 10, background: "#FFFFFF" }}>
+                <span style={{ fontSize: 20, fontWeight: 600, color: "#6B7187" }}>Rs</span>
+                <input id="counted" inputMode="numeric" value={counted} onChange={(e) => setCounted(e.target.value.replace(/\D/g, ""))} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
+              </div>
+              <button
+                type="button"
+                onClick={close}
+                disabled={busy}
+                style={{ height: 52, padding: "0 20px", borderRadius: 8, border: 0, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}
+              >
+                {t("Close shift and print summary")}
+              </button>
             </div>
-            <div style={{ flex: 1 }} />
-            <button
-              type="button"
-              onClick={close}
-              disabled={busy}
-              style={{ alignSelf: "flex-start", height: 58, padding: "0 28px", borderRadius: 14, border: 0, background: "#6D4AFF", color: "#FFFFFF", fontSize: 16, fontWeight: 600 }}
-            >
-              Close shift and print summary
-            </button>
           </div>
         )}
 
@@ -317,32 +322,30 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
           <div style={{ ...card, boxShadow: undefined, flex: 1, minHeight: 0, display: "flex", overflow: "hidden" }}>
             <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "auto" }}>
               <div style={{ padding: "14px 22px", background: "#F1EDFF", fontSize: 13, fontWeight: 500, color: "#4B3A99", display: "flex", justifyContent: "space-between" }}>
-                <span>
-                  Takings by payment · {closing.sale_count} {closing.sale_count === 1 ? "bill" : "bills"}
-                </span>
-                <span>Amount</span>
+                <span>{t(closing.sale_count === 1 ? "Takings by payment · {n} bill" : "Takings by payment · {n} bills", { n: closing.sale_count })}</span>
+                <span>{t("Amount")}</span>
               </div>
-              {TAKINGS.map((t) => (
-                <div key={t.method} style={{ display: "flex", justifyContent: "space-between", padding: "12px 22px", borderBottom: "1px solid #F0F1F6", fontSize: 15 }}>
-                  <span>{t.label}</span>
-                  <span style={{ fontWeight: 500 }}>{rupees(BigInt(closing.tender_totals.find((x) => x.method === t.method)?.amount_paisa ?? 0))}</span>
+              {TAKINGS.map((row) => (
+                <div key={row.method} style={{ display: "flex", justifyContent: "space-between", padding: "12px 22px", borderBottom: "1px solid #F0F1F6", fontSize: 15 }}>
+                  <span>{t(row.label)}</span>
+                  <span style={{ fontWeight: 500 }}>{rupees(BigInt(closing.tender_totals.find((x) => x.method === row.method)?.amount_paisa ?? 0))}</span>
                 </div>
               ))}
             </div>
             <div style={{ width: 360, borderLeft: "1px solid #ECEEF4", padding: "20px 22px", display: "flex", flexDirection: "column", gap: 10 }}>
-              <span style={{ fontSize: 17, fontWeight: 600 }}>Cash in drawer</span>
-              <Row label="Opening float" value={rupees(BigInt(closing.opening_float_paisa))} />
-              <Row label="Cash sales" value={`+ ${rupees(BigInt(cashSales))}`} />
-              <Row label="Pay-outs" value={`− ${rupees(BigInt(closing.payout_total_paisa))}`} />
-              {closing.refund_total_paisa !== 0 && <Row label="Refunds" value={`− ${rupees(BigInt(closing.refund_total_paisa))}`} />}
+              <span style={{ fontSize: 17, fontWeight: 600 }}>{t("Cash in drawer")}</span>
+              <Row label={t("Opening float")} value={rupees(BigInt(closing.opening_float_paisa))} />
+              <Row label={t("Cash sales")} value={`+ ${rupees(BigInt(cashSales))}`} />
+              <Row label={t("Pay-outs")} value={`− ${rupees(BigInt(closing.payout_total_paisa))}`} />
+              {closing.refund_total_paisa !== 0 && <Row label={t("Refunds")} value={`− ${rupees(BigInt(closing.refund_total_paisa))}`} />}
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 15, fontWeight: 600, paddingTop: 10, borderTop: "1px solid #ECEEF4" }}>
-                <span>Expected</span>
+                <span>{t("Expected")}</span>
                 <span data-testid="shift-expected" data-paisa={String(closing.expected_cash_paisa)}>
                   {rupees(BigInt(closing.expected_cash_paisa))}
                 </span>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 15 }}>
-                <span style={{ color: "#6B7187" }}>Counted</span>
+                <span style={{ color: "#6B7187" }}>{t("Counted")}</span>
                 <span style={{ fontWeight: 500 }}>{rupees(BigInt(closing.counted_cash_paisa))}</span>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 14px", borderRadius: 12, background: varBg }}>
@@ -353,7 +356,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
               </div>
               <div style={{ flex: 1 }} />
               <button type="button" onClick={next} style={{ height: 52, borderRadius: 14, border: 0, background: "#6D4AFF", color: "#FFFFFF", fontSize: 15, fontWeight: 600 }}>
-                Open the next shift
+                {t("Open the next shift")}
               </button>
             </div>
           </div>
@@ -361,35 +364,36 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
 
         {!shift && !closing && (
           <div style={{ ...card, boxShadow: undefined, flex: 1, padding: 26, display: "flex", flexDirection: "column", gap: 14 }}>
-            <span style={{ fontSize: 22, fontWeight: 600 }}>Open a shift</span>
-            <p style={{ margin: 0, maxWidth: 560, fontSize: 15, lineHeight: 1.55, color: "#4A5068" }}>Count the cash you start the day with and enter it as the opening float.</p>
+            <span style={{ fontSize: 22, fontWeight: 600 }}>{t("Open a shift")}</span>
+            <p style={{ margin: 0, maxWidth: 560, fontSize: 15, lineHeight: 1.55, color: "#4A5068" }}>{t("Count the cash you start the day with and enter it as the opening float.")}</p>
             <label htmlFor="float" style={{ marginTop: 6, fontSize: 14, fontWeight: 500 }}>
-              Opening float
+              {t("Opening float")}
             </label>
-            <div style={{ width: 380, height: 60, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 16px", border: "2px solid #6D4AFF", borderRadius: 14 }}>
-              <span style={{ fontSize: 20, fontWeight: 600, color: "#6B7187" }}>Rs</span>
-              <input id="float" inputMode="numeric" placeholder="0" value={float} onChange={(e) => setFloat(e.target.value)} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <div style={{ width: 380, height: 52, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 14px", border: "1px solid #E3E6EF", borderRadius: 10, background: "#FFFFFF" }}>
+                <span style={{ fontSize: 20, fontWeight: 600, color: "#6B7187" }}>Rs</span>
+                <input id="float" inputMode="numeric" placeholder="0" value={float} onChange={(e) => setFloat(e.target.value.replace(/\D/g, ""))} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
+              </div>
+              <button type="button" onClick={open} disabled={busy} style={{ height: 52, padding: "0 20px", borderRadius: 8, border: 0, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}>
+                {t("Open shift")}
+              </button>
             </div>
             {wrongClock && (
               <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 14px", borderRadius: 12, background: "#FFF3E6", color: "#9A4A0A", fontSize: 14 }}>
-                <span>The PC clock looks wrong: it shows {wrongClock.check.device_time}. Confirm today's date to open the shift.</span>
+                <span>{t("The PC clock looks wrong: it shows {time}. Confirm today's date to open the shift.", { time: wrongClock.check.device_time })}</span>
                 <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, fontWeight: 500, color: "#4A5068" }}>
-                  Today's date
+                  {t("Today's date")}
                   <input type="date" value={confirmedDate} onChange={(e) => setConfirmedDate(e.target.value)} style={{ height: 44, width: 220, border: "1px solid #E3E6EF", borderRadius: 10, padding: "0 12px", fontSize: 15, background: "#FFFFFF" }} />
                 </label>
                 <button type="button" onClick={confirmDate} disabled={busy} style={{ alignSelf: "flex-start", height: 44, padding: "0 20px", borderRadius: 12, border: 0, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}>
-                  Confirm date
+                  {t("Confirm date")}
                 </button>
               </div>
             )}
-            <div style={{ flex: 1 }} />
-            <button type="button" onClick={open} disabled={busy} style={{ alignSelf: "flex-start", height: 58, padding: "0 28px", borderRadius: 14, border: 0, background: "#6D4AFF", color: "#FFFFFF", fontSize: 16, fontWeight: 600 }}>
-              Open shift
-            </button>
           </div>
         )}
 
-        {busy && <span style={{ fontSize: 13, color: "#6B7187" }}>Saving…</span>}
+        {busy && <span style={{ fontSize: 13, color: "#6B7187" }}>{t("Saving…")}</span>}
         {error && (
           <p role="alert" style={{ margin: 0, fontSize: 13, color: "#D6334F" }}>
             {error}
@@ -398,46 +402,101 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
       </section>
 
       <aside style={{ ...card, boxShadow: undefined, width: 360, flex: "none", boxSizing: "border-box", padding: 22, display: "flex", flexDirection: "column", gap: 12 }}>
-        <span style={{ fontSize: 18, fontWeight: 600 }}>Pay out from the till</span>
-        <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: "#6B7187" }}>Cash taken out during the shift, so the closing still balances.</p>
+        <span style={{ fontSize: 18, fontWeight: 600 }}>{t("Pay out from the till")}</span>
+        <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: "#6B7187" }}>{t("Cash taken out during the shift, so the closing still balances.")}</p>
         <label htmlFor="pamount" style={{ marginTop: 4, fontSize: 13, fontWeight: 500 }}>
-          Amount
+          {t("Amount")}
         </label>
-        <div style={{ height: 52, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 14px", background: "#F6F7FB", borderRadius: 12 }}>
+        <div style={{ height: 44, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 12px", border: "1px solid #E3E6EF", borderRadius: 8, background: "#FFFFFF" }}>
           <span style={{ fontSize: 17, fontWeight: 600, color: "#6B7187" }}>Rs</span>
-          <input id="pamount" inputMode="numeric" value={payoutAmount} onChange={(e) => setPayoutAmount(e.target.value)} style={{ width: "100%", minWidth: 0, border: 0, background: "transparent", fontSize: 20, fontWeight: 600 }} />
+          <input id="pamount" inputMode="numeric" value={payoutAmount} onChange={(e) => setPayoutAmount(e.target.value.replace(/\D/g, ""))} style={{ width: "100%", minWidth: 0, border: 0, background: "transparent", fontSize: 20, fontWeight: 600 }} />
         </div>
-        <span style={{ marginTop: 4, fontSize: 13, fontWeight: 500 }}>Reason</span>
-        <div role="group" aria-label="Reason" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
-          {PAYOUT_REASONS.map((r) => {
-            const sel = reason === r.value;
-            return (
-              <button
-                key={r.value}
-                type="button"
-                aria-pressed={sel}
-                onClick={() => setReason(r.value)}
-                style={{ height: 46, borderRadius: 12, fontSize: 13, ...(sel ? { border: "2px solid #6D4AFF", background: "#F1EDFF", color: "#6D4AFF", fontWeight: 600 } : { border: "1px solid #E3E6EF", background: "#FFFFFF", color: "#1E2235", fontWeight: 500 }) }}
-              >
-                {r.label}
-              </button>
-            );
-          })}
-        </div>
-        <label htmlFor="pnote" style={{ marginTop: 4, fontSize: 13, fontWeight: 500 }}>
-          Note
+        {/* A styled drop-down instead of a grid of buttons (Q-155, Q-156). */}
+        <label htmlFor="preason" style={{ marginTop: 4, fontSize: 13, fontWeight: 500 }}>
+          {t("Reason")}
         </label>
-        <input id="pnote" placeholder="Tea and milk for the staff" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} style={{ height: 48, boxSizing: "border-box", border: "1px solid #E3E6EF", borderRadius: 12, padding: "0 14px", fontSize: 14 }} />
+        <ReasonPicker value={reason} onChange={setReason} label={(v) => t(PAYOUT_REASONS.find((r) => r.value === v)?.label ?? v)} />
+        <label htmlFor="pnote" style={{ marginTop: 4, fontSize: 13, fontWeight: 500 }}>
+          {t("Note")}
+        </label>
+        <input id="pnote" placeholder={t("Tea and milk for the staff")} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} style={{ height: 44, boxSizing: "border-box", border: "1px solid #E3E6EF", borderRadius: 8, padding: "0 12px", fontSize: 14 }} />
         <div style={{ flex: 1 }} />
         {status && (
           <span role="status" style={{ fontSize: 13, color: "#0E8A5F" }}>
             {status}
           </span>
         )}
-        <button type="button" onClick={payout} disabled={busy} style={{ height: 54, borderRadius: 14, border: "2px solid #6D4AFF", background: "#FFFFFF", color: "#6D4AFF", fontSize: 15, fontWeight: 600 }}>
-          Record pay-out
+        <button type="button" onClick={payout} disabled={busy} style={{ alignSelf: "flex-start", height: 40, padding: "0 18px", borderRadius: 8, border: "1px solid #6D4AFF", background: "#FFFFFF", color: "#6D4AFF", fontSize: 14, fontWeight: 600 }}>
+          {t("Record pay-out")}
         </button>
       </aside>
+    </div>
+  );
+}
+
+/** The pay-out reason as a drop-down drawn like the other inputs, not the native one (Q-156). */
+function ReasonPicker({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: (v: string) => string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  return (
+    <div ref={ref} style={{ position: "relative" }}>
+      <button
+        id="preason"
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        style={{ width: "100%", height: 44, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, border: `1px solid ${open ? "#6D4AFF" : "#E3E6EF"}`, borderRadius: 8, padding: "0 12px", fontSize: 14, background: "#FFFFFF", color: "#1E2235", textAlign: "start" }}
+      >
+        <span>{label(value)}</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6B7187" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ transform: open ? "rotate(180deg)" : undefined }}>
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+      {open && (
+        <div role="listbox" aria-labelledby="preason" style={{ position: "absolute", insetInline: 0, top: 48, zIndex: 20, padding: 4, background: "#FFFFFF", border: "1px solid #E3E6EF", borderRadius: 8, boxShadow: "0 8px 24px rgba(30,34,53,.12)" }}>
+          {PAYOUT_REASONS.map((r) => {
+            const sel = r.value === value;
+            return (
+              <div
+                key={r.value}
+                role="option"
+                aria-selected={sel}
+                tabIndex={0}
+                onClick={() => {
+                  onChange(r.value);
+                  setOpen(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onChange(r.value);
+                    setOpen(false);
+                  }
+                }}
+                style={{ padding: "9px 10px", borderRadius: 6, fontSize: 14, cursor: "pointer", background: sel ? "#F1EDFF" : "transparent", color: sel ? "#5536E0" : "#1E2235", fontWeight: sel ? 600 : 400 }}
+              >
+                {label(r.value)}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

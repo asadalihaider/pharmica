@@ -23,9 +23,9 @@ pub use lease::Lease;
 pub use lock::Cashier;
 pub use pos::{
     Bill, BillDetail, BillDetailLine, BillDiscount, CatalogPack, ClockCheck, CompletedPayout,
-    CompletedSale, CustomerInput, CustomerSummary, Identity, PayoutInput, Pos, SaleInput,
-    SaleLineInput, Shift, ShiftClosing, ShiftSummary, TenderInput, TenderTotal, TodaySales,
-    SIGNING_KEY,
+    CompletedSale, CustomerInput, CustomerSummary, Identity, PayoutInput, Pos, PromoCode,
+    SaleInput, SaleLineInput, Shift, ShiftClosing, ShiftSummary, TenderInput, TenderTotal,
+    TodaySales, SIGNING_KEY,
 };
 pub use volumes::{SystemVolumes, Volumes};
 

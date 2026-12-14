@@ -744,3 +744,52 @@ Status: answered 2026-12-14 by the owner.
 ## Q-147 Q-146: Pack and unit names, and the next slice
 Answer (owner, 2026-12-14): the pack name ("Strip", "Box", "Bottle") is a new nullable `pack_name` column on catalogue packs, filled by the CSV import; a blank name keeps "Pack of N". The single-unit name comes from the linked concept's form (Tablet, Capsule, ml for liquids and so on, a fixed map in the POS); unlinked products keep "Unit"; no new column for it. Slice 10 builds Q-128 (one customer per phone, bill name), Q-129 (promo codes), Q-130 (Urdu), Q-131 (own name and photo) and these pack and unit names together, in one branch and one PR, after PR #14 is merged.
 Status: answered 2026-12-14 by the owner.
+
+## Q-148 Rule IDs for slice 10 tests
+Question (arbiter ESCALATE, 2026-12-14): no rule covers Urdu (Q-130), pack and unit names (Q-147) or users editing their own name and photo (Q-131), and every test must be named by a rule ID.
+Answer (owner, 2026-12-14): add LOC-1 (counter language) in `docs/rules/loc.md`, with its traceability row; pack and unit names are tested under CAT-1; own name and photo under PRM-1, which becomes `required` for that part only. The Customers screen and khata payments are not in slice 10; they come in their own slice with their own document type.
+Status: answered 2026-12-14 by the owner.
+
+## Q-149 Q-128, Q-131, Q-147: slice 10 design gaps (arbiter ESCALATE)
+Questions (arbiter ESCALATE, 2026-12-14): (1) a customer created offline whose phone already exists on the server never arrives in `credit_limits` with its `client_uuid`, so the device cannot link it; (2) the designed My profile dialog has no PIN field, though Q-131 needs the PIN, and its hint says "shown on this counter"; (3) whether the POS crops a picked photo to a square of at most 200 KB or refuses it; (4) the promo error names the sample code PILOT10; (5) Q-147's unit word map names only a few forms.
+Answer (owner, 2026-12-14):
+1. The device also links its local customer to the `credit_limits` item with the same digits-only phone, and sends kind `existing` from then on (note added to `CreditLimitItem.client_uuid` in `sync-api.yaml`).
+2. Save in My profile opens the existing six-dot PIN pad and sends the PIN with the profile; the hint reads "JPG or PNG, shown on every counter".
+3. The POS crops the centre to a square and re-compresses it to at most 204800 bytes before sending.
+4. One message for every bad code: "That code is not valid."
+5. Unit word map (concept `form`, case-insensitive): tablet → Tablet, capsule → Capsule, syrup / suspension / drops → ml (no plural: "= 60 ml"), sachet → Sachet, inhaler → Inhaler, anything else → Unit; plurals add "s" except ml. The owner checks it with the Urdu text before the pilot.
+Status: answered 2026-12-14 by the owner.
+
+## Q-150 Slice 10 details settled from the docs
+Answers (arbiter, 2026-12-14): `bill_name` and `promo_code` live only in the sale's signed bytes (`inbox.raw_bytes`), added to sale version 1 in place (like Q-043); the phone is stored by stripping non-digits only (no +92 rewriting); a sale whose `promo_code` is unknown, inactive or out of date at posting posts as sent with no flag; the values in e95cb8d are confirmed (code `^[A-Z0-9]{1,20}$`, upper-cased and trimmed on the counter; cap above 0; tenant-wide codes; name 1 to 80 characters; photo `bytea` at most 204800 bytes, JPEG or PNG, base64url in `cashiers`; 429 on repeated wrong PINs; cashier name falls back to email); the promo is `min(cap, intdiv((subtotal − bill discount) × percent, 100))`, spread with the bill discount as Q-127, and the store limit checks the manual discount only; `valid_from` and `valid_to` are inclusive dates checked against the bill's business date; the picker searches by phone from 4 digits (digits contained), by name from 2 letters, and offers a new customer only from 10 digits; in Urdu digits stay Western, amounts keep "Rs", toasts are in Urdu, receipts stay English, labels "English", "اردو (Urdu)", "EN", "اردو" as designed; only owners and managers write promo codes, the code text never changes and codes are never deleted.
+Status: answered by arbiter 2026-12-14, pending owner review.
+
+## Q-151 ACC-4, Q-138, Q-141: Change on a split payment
+Question (owner, after trying slice 10, 2026-12-14): with split payments the counter still asks for Received and works out change from it, which shows the wrong change (Rs 1000 instead of Rs 300 for a Rs 700 bill paid Rs 500 by card and Rs 500 in cash with Rs 1000 received), and payments that add up to more than the bill show no change at all.
+Answer (owner, 2026-12-14): with split payments Received is hidden and not used. When the payments add up to more than the bill, the difference is shown as Change and given back out of the cash payment, so the cash tender sent is the cash paid less the change; when no cash payment covers the change, the bill is refused ("The payments add up to more than the bill. Change can only be given from a cash payment."). Payments exactly equal to the bill go through, the first method then taking nothing. Without split payments nothing changes (Received and change as Q-138). This replaces the cash-part rule of Q-138 and the refusal of payments that reach or pass the bill in Q-141 for split payments.
+Status: answered 2026-12-14 by the owner.
+
+## Q-152 ACC-1, Q-128: Format of a new customer's phone
+Question (owner, 2026-12-14): a phone number should be digits only and in the standard mobile format.
+Answer (owner, 2026-12-14): the counter creates a customer only for a Pakistani mobile number, 11 digits starting 03 ("0300 1234567"); for 10 digits or more in another format the picker shows "Enter a mobile number of 11 digits starting with 03, e.g. 0300 1234567." and offers no new customer. Searching existing customers is unchanged (phone digits contained, or name). The server and contracts keep "digits only" (Q-128): customers already stored with another format stay as they are.
+Status: answered 2026-12-14 by the owner.
+
+## Q-153 ACC-4, Q-141, Q-151: Received and cash on a split payment
+Question (owner, 2026-12-14): with split payments the Received box disappears (Q-151), and cash cannot be added as a split payment when the first payment is cash, though customers often pay a small part in cash and the rest by card.
+Answer (owner, 2026-12-14): with split payments Received stays on screen, shows 0 and is disabled. Cash can always be added as a payment; when the first payment is cash too, the first takes the rest as before and the two cash amounts go out as one cash tender. Every other method is still used once per bill (Q-141). Change on split payments stays as Q-151.
+Status: answered 2026-12-14 by the owner.
+
+## Q-154 ACC-4, Q-151, Q-153: The bill summary rows
+Question (owner, 2026-12-14): with split payments the summary shows no Still to pay, and Received does not look disabled.
+Answer (owner, 2026-12-14): the summary always shows Subtotal, Still to pay and Change, in every payment mode (the discount, promo, khata and "Paid by" rows still show when they apply). Still to pay is the cash still to collect (the bill's cash part less Received; with split payments, the rest the first payment takes when it is cash; otherwise 0); Change is what goes back to the customer (Received above the cash part, or the payments above the bill, Q-151), never negative. With split payments the Received box is greyed out.
+Status: answered 2026-12-14 by the owner.
+
+## Q-155 Q-146, Shift.dc.html: Quieter shift screen
+Question (owner, 2026-12-14): the shift screen has too many prominent, very rounded controls.
+Answer (owner, 2026-12-14): on the shift screen the Cash counted and Opening float inputs get a plain grey border (no purple), the Close shift and Open shift buttons are smaller (44 px, less rounded), the pay-out Reason is a drop-down instead of a grid of buttons, and Record pay-out is a small outlined button. Wording, fields and behaviour are unchanged. This changes the look of Shift.dc.html for these controls.
+Status: answered 2026-12-14 by the owner.
+
+## Q-156 Q-155: Shift screen, reason picker and button place
+Question (owner, 2026-12-14): the native drop-down for the pay-out reason looks out of place, and the Close shift button sits far down the card on a big screen.
+Answer (owner, 2026-12-14): the reason is a drop-down drawn in the app's own style (a button like the other inputs, with a list below it), not the native one. "Close shift and print summary" sits beside the Cash counted input, and "Open shift" beside the Opening float, at the same height; the card still fills the panel.
+Status: answered 2026-12-14 by the owner.

@@ -16,6 +16,7 @@ Types: U unit, I integration (real database role), C concurrency, H hardware/man
 | RET-1–RET-4 | Offline return links any counter's receipt within 90 days; stock re-enters at original line cost; offline refund cap; double refund flagged; offline PIN approval listed for the owner; purchase-return variance; expiry credit posts as purchase return | I |
 | ACC-1–ACC-5 | Sub-ledgers update with the document; reconciliation finds injected mismatch; unregistered profile prints no tax; split tenders, pay-outs and rounding recorded; late documents marked | I |
 | PRM-1–PRM-6 | Role matrix; no self-approval except sole-operator mode with exception report; controlled entries record dispensed by with no QP flag; cashier creates but cannot browse patient data; support access logged; lease never runs past paid-through plus grace | I |
+| LOC-1 | Counter language English or Urdu from settings; right to left in Urdu; medicine names, amounts and receipts stay English | U |
 | SAF-1 / SAF-2 | Confirmed expired or recalled batch blocked; expiry uses the later of PC clock and last server time; line price computed from pack MRP and rounded once; Rs 1 tolerance flagged | U, I |
 | SAF-4 | Offline controlled entry gets its number at posting; late entries marked; printed balances unchanged; after a restore numbers are reassigned and marked reissued; missing stock posts a discrepancy entry; balance equals stock | I |
 | SAF-5 | Patient data only visible to the QP, manager and owner; access logged; none in logs | I |

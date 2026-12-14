@@ -1,6 +1,6 @@
 # Core tables (contract)
 
-Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051, Q-054, Q-055, Q-056, Q-063, Q-064, Q-065, Q-066 and Q-069; 2026-12-12 by Q-092 to Q-097 (slice 5a) and Q-098, Q-104 to Q-107 (slice 5b). Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
+Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051, Q-054, Q-055, Q-056, Q-063, Q-064, Q-065, Q-066 and Q-069; 2026-12-12 by Q-092 to Q-097 (slice 5a) and Q-098, Q-104 to Q-107 (slice 5b); 2026-12-14 by Q-128, Q-129, Q-131 and Q-147 (slice 10). Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
 
 Conventions:
 
@@ -217,6 +217,7 @@ Primary key `id`. Classification is not stored on the concept; it lives per rule
 | `conversion_version` | integer, `CHECK (> 0)` | no | STK-1 |
 | `reference_mrp_paisa` | bigint | no | CAT-1 |
 | `catalog_trade_price_paisa` | bigint | yes | CAT-1, STK-6 (TP used for a new product's quick-receive) |
+| `pack_name` | text | yes | CAT-1 (Q-147; for example "Strip", "Box", "Bottle"; filled by `catalog:import` from the CSV, a blank cell stored as null; the counter shows "Pack of N" when null) |
 
 - Primary key `id`; FK `product_id` → `products`.
 - A pack row's conversion is never changed once used: a new conversion is a new row with the next `conversion_version` (STK-1).
@@ -260,15 +261,17 @@ Primary key `id`. Classification is not stored on the concept; it lives per rule
 | `id` | bigint | no | ACC-1 |
 | `client_uuid` | uuid | yes | SYN-1 (set when created offline on a device, Q-008) |
 | `name` | text | no | ACC-1 |
-| `phone` | text | yes | ACC-1 |
+| `phone` | text, `CHECK (phone ~ '^[0-9]+$')` | yes | ACC-1 (digits only, Q-128) |
 | `credit_limit_paisa` | bigint, `CHECK (>= 0)` | no | SYN-1 (0 for a customer created offline until approved, Q-008) |
 | `is_suspense` | boolean | no | TXN-1 (the tenant's suspense customer for unknown customer references) |
 | `change_xid` | xid8 | no | SYN-5 (change tracking for `credit_limits`, Q-066) |
 
 - Primary key `(tenant_id, id)`.
 - Unique `(tenant_id, client_uuid)` where `client_uuid` is not null.
+- Partial unique index on `(tenant_id, phone) WHERE phone IS NOT NULL`: one customer per phone number in a tenant (Q-128). The migration first lists the tenants and phone numbers held by more than one customer (compared as digits only) and stops without changing anything while any exist; they are merged by hand before it runs again (Q-128).
 - Partial unique index on `(tenant_id) WHERE is_suspense`: one suspense customer per tenant. Posting gets or creates it inside the posting transaction (`INSERT … ON CONFLICT DO NOTHING` on this index, then select), with the legal entity and branch of the document being posted (Q-046).
 - A customer created offline (`customer.kind` `new` in a sale) is created at posting: `INSERT … ON CONFLICT DO NOTHING` on `(tenant_id, client_uuid)`, then select, with the name and phone from the document, the legal entity and branch of the document being posted, `credit_limit_paisa` 0 and `is_suspense` false. A later document carrying the same `client_uuid` reuses the row; its name and phone are not updated (Q-069).
+- The phone from the document is stored as its digits only, null when it has none (Q-128). When another customer of the tenant already has that phone, nothing is inserted and the document posts against that existing customer; its name and phone are not updated (Q-128, Q-069). Posting therefore takes, in order: the row with the document's `client_uuid`, else the row with its phone, else a new row (`INSERT … ON CONFLICT DO NOTHING`, then select by `client_uuid` or phone).
 
 ### `users` (amended in slice 7)
 Slice 2 defines `users`. Slice 7 adds:
@@ -280,11 +283,20 @@ Slice 2 defines `users`. Slice 7 adds:
 
 Slice 8 adds `disabled_at` (timestamptz, null; Q-111): a disabled user cannot log in and has `pin_hash` cleared; an open back-office session of a disabled user ends at its next request (Q-119). No user may disable themselves or change their own role, and the last enabled owner of a tenant cannot be disabled or given another role (Q-122). The owner creates users and changes roles; owners and managers set or clear PINs for cashiers and QPs (Q-111). The application role gets `INSERT` and column `UPDATE (role, password_hash, pin_hash, disabled_at)` on `users`, and column `UPDATE (tax_profile)` on `tenants` for the owner's store screen (Q-110). Tenants are created and `paid_through_date` is set only by operator commands run as the owner role (`tenants:create`, `tenants:paid-through`; Q-109, Q-110); global catalog rows only by `catalog:import` (Q-113).
 
-`/sync/state` `cashiers` lists the users of the device's branch with a non-null `pin_hash` and null `disabled_at`, with their `role`; `name` is `email` until users have a display name (Q-079, Q-088).
+Slice 10 adds (Q-131):
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `name` | text, `CHECK (char_length(name) BETWEEN 1 AND 80)` | yes | PRM-1 (display name; null until the user sets one, Q-131) |
+| `photo` | bytea, `CHECK (octet_length(photo) <= 204800)` | yes | PRM-1 (the user's photo, a square image of at most 200 KB, stored as sent, Q-131) |
+
+A user changes their own `name` and `photo` from the POS, online, checked with their PIN (`POST /users/profile` in sync-api.yaml); role and PIN stay back-office only (Q-131). The application role gets column `UPDATE (name, photo)` on `users`, added to the grants above. Either change sets `users.change_xid`, so the user is re-sent in `cashiers`.
+
+`/sync/state` `cashiers` lists the users of the device's branch with a non-null `pin_hash` and null `disabled_at`, with their `role`; `name` is `users.name`, or `email` while it is null, and `photo` is `users.photo` (Q-079, Q-088, Q-131).
 
 ### Change tracking for `/sync/state` (SYN-5, Q-054)
 
-Every table that `/sync/state` serves (`products`, `packs`, `batches`, `stock_balances`, for product classification `rule_versions` and `concept_classifications` (Q-055), and for `credit_limits` `customers` and `khata_balances` (Q-066), and for `cashiers` `users` (Q-079)) has:
+Every table that `/sync/state` serves (`products`, `packs`, `batches`, `stock_balances`, for product classification `rule_versions` and `concept_classifications` (Q-055), and for `credit_limits` `customers` and `khata_balances` (Q-066), for `cashiers` `users` (Q-079), and `promo_codes` (Q-129)) has:
 
 | Column | Type | Null | Rule |
 |---|---|---|---|
@@ -373,6 +385,7 @@ Insert-only. One row per posted document of any type, from a device or the back 
 - Unique `(tenant_id, inbox_id)` where `inbox_id` is not null; FK `(tenant_id, inbox_id)` → `inbox`.
 - `CHECK ((source = 'device') = (inbox_id IS NOT NULL))`.
 - Posted documents are never edited; corrections are new documents (TXN-3).
+- A sale's optional `bill_name` and `promo_code` (sale.schema.json) are stored on the sale as sent, in its signed bytes (`inbox.raw_bytes`). `promo_code` is the code text, with no foreign key to `promo_codes`: a code may later be changed or deactivated, and the posted sale keeps what was applied (Q-128, Q-129).
 
 ## 8. `stock_movements`
 
@@ -629,7 +642,32 @@ Every device's posted-through mark when the count posted (STK-10, Q-098): tenanc
 
 One row per late bill line that adjusted a count (Q-098): tenancy columns, `stock_count_id`, `product_id`, `sale_document_id`, `line_id` (uuid), `units`, `amount_paisa`. Primary key `(tenant_id, sale_document_id, line_id, stock_count_id)`. The adjustment's movement and posting fact (`COUNT_VARIANCE`, or `OPENING_BALANCE` for a first count) belong to the late sale's document, in the same transaction (TXN-5). A sale line adjusts only the latest count of its product that it happened before.
 
-## 19. Not in this contract
+## 19. Promo codes (slice 10)
+
+### `promo_codes`
+
+Promo codes for the counter (Q-129). The owner or a manager creates and changes them in the back office; devices get them in `/sync/state` `promo_codes` and apply them offline. No per-customer use limits.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 (from the user who created the code) |
+| `id` | bigint | no | PRM-2 |
+| `code` | text, `CHECK (code ~ '^[A-Z0-9]{1,20}$')` | no | PRM-2 (upper case; the counter upper-cases and trims what is typed, Q-129) |
+| `percent_off` | integer, `CHECK BETWEEN 1 AND 100` | no | PRM-2 (whole percent, Q-129) |
+| `cap_paisa` | bigint, `CHECK (> 0)` | no | PRM-2 (the cap, entered in rupees in the back office and stored as paisa, Q-129) |
+| `valid_from` | date | no | PRM-2 (business date, inclusive, Q-129) |
+| `valid_to` | date | no | PRM-2 (business date, inclusive, Q-129) |
+| `active` | boolean, default true | no | PRM-2 (Q-129) |
+| `created_at`, `updated_at` | timestamptz | no | AUD-1 |
+| `change_xid` | xid8 | no | SYN-5 (change tracking, section 3) |
+
+- Primary key `(tenant_id, id)`; unique `(tenant_id, code)`.
+- `CHECK (valid_to >= valid_from)`.
+- Row-level security as for every tenant-owned table (section 1).
+- The application role has `SELECT, INSERT` and column `UPDATE (percent_off, cap_paisa, valid_from, valid_to, active, updated_at)`; no `DELETE`. `code` is never changed, so a posted sale's `promo_code` keeps meaning the code it applied. A code is retired by setting `active` false, which re-sends it; it is never deleted (Q-129).
+- Only an owner or manager writes it, in the back office (Q-129).
+
+## 20. Not in this contract
 
 - Users, sessions and device tokens: slice 2 (TEN). `created_by_user_id` references the users table defined there.
 - Branch pack selling prices (`pack_prices` in `/sync/state`), khata payments, distributor ledgers, prescribers, patients and recall records: their own slices.

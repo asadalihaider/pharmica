@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\DB;
  * pull from that cursor returns any row such a transaction wrote, however late it commits;
  * duplicates are expected. Products and packs are the whole global catalog; batches and stock
  * are the device's branch only (row-level security limits them to the tenant); credit_limits
- * cover the whole tenant (Q-066). pack_prices stays empty until the slice that creates its source.
+ * cover the whole tenant (Q-066), as do promo_codes (Q-129). pack_prices stays empty until the
+ * slice that creates its source.
  * cashiers are the users of the device's branch with a PIN who are not disabled (SYN-7, Q-079,
  * Q-111); deletions carries only cashiers disabled or without a PIN since the cursor (Q-116).
  * Every response also carries the tenant recovery public key (SYN-2, Q-047) and a fresh licence
@@ -58,6 +59,7 @@ final class StateFeed
                 'stock_snapshot' => $this->stock($device->branchId, $cursor),
                 'credit_limits' => $this->creditLimits($cursor),
                 'cashiers' => $this->cashiers($device->branchId, $cursor),
+                'promo_codes' => $this->promoCodes($cursor),
                 'deletions' => $this->cashierDeletions($device->branchId, $cursor),
             ],
             'posted_through' => $this->postedThrough->marks($device->branchId),
@@ -125,8 +127,10 @@ final class StateFeed
             'pack_units' => (int) $p->pack_units,
             'conversion_version' => (int) $p->conversion_version,
             'reference_mrp_paisa' => (int) $p->reference_mrp_paisa,
+            // The catalogue pack name ("Strip", "Box"); null shows "Pack of N" (CAT-1, Q-147).
+            'pack_name' => $p->pack_name,
         ], DB::select(
-            "select id, product_id, gtin, pack_units, conversion_version, reference_mrp_paisa from packs {$where} order by id",
+            "select id, product_id, gtin, pack_units, conversion_version, reference_mrp_paisa, pack_name from packs {$where} order by id",
             $bindings,
         ));
     }
@@ -197,22 +201,59 @@ final class StateFeed
 
     /**
      * Users of the device's branch (their home branch) with a PIN set, with their role (Q-088):
-     * name is the email until users have a display name. Re-sent when the user row changed at or above the cursor
+     * name is users.name, or the email while it is null, and photo the stored image bytes as
+     * base64url, or null (PRM-1, Q-131). Re-sent when the user row changed at or above the cursor
      * (users.change_xid, Q-079).
      */
     private function cashiers(int $branchId, ?string $cursor): array
     {
         [$where, $bindings] = $this->since($cursor, 'and');
 
-        return array_map(fn (object $u) => [
-            'user_id' => (int) $u->id,
-            'name' => (string) $u->email,
-            'role' => (string) $u->role,
-            'pin_hash' => (string) $u->pin_hash,
-        ], DB::select(
-            "select id, email, role, pin_hash from users
+        return array_map(fn (object $u) => self::cashierItem($u), DB::select(
+            "select id, email, name, role, pin_hash, encode(photo, 'base64') as photo from users
              where branch_id = ? and pin_hash is not null and disabled_at is null {$where} order by id",
             [$branchId, ...$bindings],
+        ));
+    }
+
+    /**
+     * One sync-api.yaml CashierItem from a users row selected with id, email, name, role,
+     * pin_hash and photo as encode(photo, 'base64').
+     *
+     * @return array{user_id: int, name: string, role: string, pin_hash: string, photo: ?string}
+     */
+    public static function cashierItem(object $u): array
+    {
+        return [
+            'user_id' => (int) $u->id,
+            'name' => (string) ($u->name ?? $u->email),
+            'role' => (string) $u->role,
+            'pin_hash' => (string) $u->pin_hash,
+            'photo' => $u->photo === null ? null : Base64Url::encode((string) base64_decode(str_replace("\n", '', (string) $u->photo), true)),
+        ];
+    }
+
+    /**
+     * Every promo code of the tenant, active or not, so the counter applies them offline; re-sent
+     * when the row changed at or above the cursor, never deleted (PRM-2, Q-129).
+     */
+    private function promoCodes(?string $cursor): array
+    {
+        [$where, $bindings] = $this->since($cursor, 'where');
+
+        return array_map(fn (object $p) => [
+            'id' => (int) $p->id,
+            'code' => (string) $p->code,
+            'percent_off' => (int) $p->percent_off,
+            'cap_paisa' => (int) $p->cap_paisa,
+            'valid_from' => (string) $p->valid_from,
+            'valid_to' => (string) $p->valid_to,
+            'active' => (bool) $p->active,
+        ], DB::select(
+            "select id, code, percent_off, cap_paisa, to_char(valid_from, 'YYYY-MM-DD') as valid_from,
+                    to_char(valid_to, 'YYYY-MM-DD') as valid_to, active
+             from promo_codes {$where} order by id",
+            $bindings,
         ));
     }
 

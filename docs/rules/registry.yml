@@ -43,7 +43,7 @@ ACC-4: required
 ACC-5: not_yet
 ACC-6: not_yet
 
-PRM-1: not_yet
+PRM-1: required # own name and photo only (Q-131); the role matrix comes in its own slice
 PRM-2: required # bill discount limit only (Q-127): refused above the store limit on the counter; manager approvals in their own slice
 PRM-3: not_yet
 PRM-4: not_yet
@@ -85,3 +85,5 @@ ENG-2: manual  # accountant sign-off (G)
 ENG-3: manual  # 200 timed runs on the minimum PC (H)
 ENG-4: manual  # capacity load test (H)
 ENG-5: required
+
+LOC-1: required # slice 10 (Q-130, Q-148)

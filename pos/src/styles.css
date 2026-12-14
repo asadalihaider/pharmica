@@ -21,6 +21,21 @@ button:focus-visible, a:focus-visible { outline: 3px solid #c4b5ff; outline-offs
 [hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
+/* Urdu (LOC-1, Q-130): no font is bundled. Urdu letters use a Nastaliq face already on the
+   computer (Noto Nastaliq Urdu on macOS, Urdu Typesetting on Windows 10 and 11), and Latin text,
+   digits and amounts keep the font above. "Urdu Script" covers only the Arabic-script ranges, so
+   every other character falls through to the next font. */
+@font-face {
+  font-family: "Urdu Script";
+  src: local("Noto Nastaliq Urdu"), local("NotoNastaliqUrdu"), local("Urdu Typesetting"), local("Jameel Noori Nastaleeq");
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF;
+}
+:lang(ur) {
+  font-family: "Urdu Script", "Plus Jakarta Sans", system-ui, "Segoe UI", "Noto Naskh Arabic", "Geeza Pro", sans-serif;
+  line-height: 1.6;
+}
+:lang(en) { line-height: normal; }
+
 /* A product card already on the bill keeps its border (Q-142); others show it on hover. */
 .product-card:hover { border-color: #c4b5ff !important; }
 

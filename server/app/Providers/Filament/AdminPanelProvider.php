@@ -6,6 +6,7 @@ use App\Filament\Pages\StoreSettings;
 use App\Filament\Resources\Devices\DeviceResource;
 use App\Filament\Resources\OpeningStocks\OpeningStockResource;
 use App\Filament\Resources\Products\ProductResource;
+use App\Filament\Resources\PromoCodes\PromoCodeResource;
 use App\Filament\Resources\QuickReceives\QuickReceiveResource;
 use App\Filament\Resources\StockCounts\StockCountResource;
 use App\Filament\Resources\SupplierInvoices\SupplierInvoiceResource;
@@ -54,6 +55,7 @@ class AdminPanelProvider extends PanelProvider
                 UserResource::class,
                 DeviceResource::class,
                 ProductResource::class,
+                PromoCodeResource::class,
             ])
             ->middleware([
                 DisableBladeIconComponents::class,

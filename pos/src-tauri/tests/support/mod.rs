@@ -439,6 +439,11 @@ pub struct FakeState {
     /// The store's name sent as `store_name` on every /sync/state response (Q-146); not sent
     /// when None.
     pub store_name: Option<String>,
+    /// Status POST /users/profile answers with (slice 10, PRM-1, Q-131): 200 echoes the request
+    /// as `{cashier: CashierItem}` (role "cashier", pin_hash PIN_HASH); any other status answers
+    /// `{error: profile_error}` (403 `wrong_pin`, 422 `photo_too_large` and so on).
+    pub profile_status: u16,
+    pub profile_error: String,
 }
 
 /// What the fake server puts in `lease` (sync-api.yaml Lease).
@@ -506,6 +511,8 @@ impl FakeServer {
             state_lease_key: true,
             max_discount_percent: None,
             store_name: None,
+            profile_status: 200,
+            profile_error: "wrong_pin".to_string(),
         })))
     }
 
@@ -657,6 +664,24 @@ impl Transport for FakeServer {
             return Ok(Self::reply(status, body, &state));
         }
 
+        if request.path.ends_with("/users/profile") {
+            let status = state.profile_status;
+            if status != 200 {
+                let error = state.profile_error.clone();
+                return Ok(Self::reply(status, json!({ "error": error }), &state));
+            }
+            let sent: Value = serde_json::from_slice(request.body.as_deref().unwrap_or(b"{}"))
+                .unwrap_or(Value::Null);
+            let cashier = json!({
+                "user_id": sent["user_id"],
+                "name": sent["name"],
+                "role": "cashier",
+                "pin_hash": PIN_HASH,
+                "photo": sent["photo"],
+            });
+            return Ok(Self::reply(200, json!({ "cashier": cashier }), &state));
+        }
+
         if request.path.ends_with("/sync/state") {
             state.cursor_counter += 1;
             let full = !request.query.iter().any(|(k, _)| k == "cursor");
@@ -689,19 +714,21 @@ impl Transport for FakeServer {
 pub fn catalog_changes(saleable: i64) -> Value {
     json!({
         "products": [{ "id": PRODUCT_ID, "name": "Panadol 500mg", "linked": true, "capture_level": "none", "controlled": false }],
-        "packs": [{ "id": PACK_ID, "product_id": PRODUCT_ID, "gtin": "08901234567890", "pack_units": 10, "conversion_version": 1, "reference_mrp_paisa": 1000 }],
+        "packs": [{ "id": PACK_ID, "product_id": PRODUCT_ID, "gtin": "08901234567890", "pack_units": 10, "conversion_version": 1, "reference_mrp_paisa": 1000, "pack_name": null }],
         "pack_prices": [],
         "batches": [],
         "stock_snapshot": [{ "product_id": PRODUCT_ID, "stock_state": "saleable", "quantity_base_units": saleable }],
         "credit_limits": [],
         "cashiers": default_cashiers(),
+        "promo_codes": [],
         "deletions": []
     })
 }
 
-/// One sync-api.yaml CashierItem (Q-079, Q-088): role is owner, manager, qp or cashier.
+/// One sync-api.yaml CashierItem (Q-079, Q-088): role is owner, manager, qp or cashier; no
+/// photo (slice 10, Q-131).
 pub fn cashier_item(user_id: i64, name: &str, role: &str, pin_hash: &str) -> Value {
-    json!({ "user_id": user_id, "name": name, "role": role, "pin_hash": pin_hash })
+    json!({ "user_id": user_id, "name": name, "role": role, "pin_hash": pin_hash, "photo": null })
 }
 
 /// The cashiers the fake server sends by default: CASHIER_USER_ID (a cashier, PIN) and

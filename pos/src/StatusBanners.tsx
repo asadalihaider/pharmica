@@ -1,6 +1,7 @@
 // Banners for the shell's journal and licence lease (slice 7; SYN-2, SYN-4; Q-077, Q-078). A
 // missing or failing journal never blocks a sale; a lapsed lease blocks new sales until a sync.
 // A journal on this computer's own disk shows only in the sync popover (Q-143), not here.
+import { useT } from "./i18n";
 
 export type ShellStatus = {
   journal_status: "ok" | "missing" | "failing";
@@ -23,24 +24,27 @@ export type ShellStatus = {
 };
 
 export function StatusBanners({ status }: { status: ShellStatus }) {
+  const t = useT();
   return (
     <>
       {status.journal_status === "missing" && (
         <p className="banner" data-testid="journal-banner" role="status">
-          Journal missing since {status.journal_status_since}: no journal drive is set or connected. Sales
-          continue; ask a manager to connect the USB stick or set the journal folder.
+          {t(
+            "Journal missing since {since}: no journal drive is set or connected. Sales continue; ask a manager to connect the USB stick or set the journal folder.",
+            { since: status.journal_status_since },
+          )}
         </p>
       )}
       {status.journal_status === "failing" && (
         <p className="banner" data-testid="journal-banner" role="status">
-          Journal failing since {status.journal_status_since}: bills cannot be written to the journal drive.
-          Sales continue; ask a manager to check the USB stick.
+          {t("Journal failing since {since}: bills cannot be written to the journal drive. Sales continue; ask a manager to check the USB stick.", {
+            since: status.journal_status_since,
+          })}
         </p>
       )}
       {status.lease_lapsed && (
         <p className="banner" data-testid="lease-banner" role="status">
-          The licence lease has lapsed: new sales and pay-outs are blocked. Sync with the server (a phone
-          hotspot works) to sell again.
+          {t("The licence lease has lapsed: new sales and pay-outs are blocked. Sync with the server (a phone hotspot works) to sell again.")}
         </p>
       )}
     </>

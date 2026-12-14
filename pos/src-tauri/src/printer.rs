@@ -21,9 +21,13 @@ pub struct Receipt {
     /// `HH:MM`, local.
     pub time: String,
     pub lines: Vec<ReceiptLine>,
-    /// The whole bill discount (PRM-2, Q-127); printed only when there is one.
+    /// The whole bill discount (PRM-2, Q-127), the promo included; printed only when there is one.
     pub discount_paisa: i64,
     pub total_paisa: i64,
+    /// The name printed on this bill (ACC-1, Q-128), when the sale carries one.
+    pub bill_name: Option<String>,
+    /// The promo code applied to this bill (PRM-2, Q-129), when there is one.
+    pub promo_code: Option<String>,
 }
 
 /// Rupees with two decimals from integer paisa, without floating point.
@@ -43,6 +47,9 @@ pub fn escpos(receipt: &Receipt, kick_drawer: bool) -> Vec<u8> {
     out.extend_from_slice(format!("{} {}", receipt.business_date, receipt.time).as_bytes());
     out.push(b'\n');
     out.extend_from_slice(b"\x1ba\x00"); // left
+    if let Some(name) = &receipt.bill_name {
+        out.extend_from_slice(format!("Name: {}\n", ascii(name)).as_bytes());
+    }
     for line in &receipt.lines {
         let text = format!(
             "{} x{}  {}\n",
@@ -56,6 +63,9 @@ pub fn escpos(receipt: &Receipt, kick_drawer: bool) -> Vec<u8> {
         out.extend_from_slice(
             format!("DISCOUNT  -{}\n", rupees(receipt.discount_paisa)).as_bytes(),
         );
+    }
+    if let Some(code) = &receipt.promo_code {
+        out.extend_from_slice(format!("PROMO {}\n", ascii(code)).as_bytes());
     }
     out.extend_from_slice(format!("TOTAL  {}\n\n\n", rupees(receipt.total_paisa)).as_bytes());
     if kick_drawer {

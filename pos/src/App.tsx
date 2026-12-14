@@ -10,17 +10,25 @@
 // Sync runs by itself (Q-143): right after each saved sale, pay-out and shift close, and every
 // 60 seconds; a failed attempt is silent (the sync popover shows the last error) and is tried
 // again next time. The Bills screen reads its list again after every sync.
+//
+// Slice 10 (LOC-1, PRM-1; Q-130, Q-131, Q-149): the language button switches the counter between
+// English and Urdu (kept by the shell; right to left in Urdu, on the document and the app's root),
+// and "My profile" in the avatar menu changes the signed-in user's own name and photo.
 import { invoke } from "@tauri-apps/api/core";
 import { open as chooseDirectory } from "@tauri-apps/plugin-dialog";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Bill, type BillDetail, type BillsApi, BillsScreen } from "./BillsScreen";
 import { backdropClose, useEscape, usePopoverDismiss } from "./dismiss";
 import { ROLE_LABELS, clockLabel, dateLabel, initialsOf, instantDateLabel, localYmd, shortRupees } from "./format";
+import { type Language, LanguageContext, translate } from "./i18n";
 import { type CashierItem, type LockApi, LockScreen, displayName } from "./LockScreen";
+import { photoSrc } from "./photo";
+import { ProfileDialog } from "./ProfileDialog";
 import {
   type CatalogPack,
   type Completed,
   type CustomerSummary,
+  type PromoCode,
   type SaleApi,
   type SaleDraft,
   type SaleSlots,
@@ -51,6 +59,7 @@ const api: SaleApi = {
   completeSale: (sale: SaleDraft) => invoke<Completed>("complete_sale", { sale, utcOffsetMinutes: utcOffsetMinutes() }),
   searchCustomers: (query: string) => invoke<CustomerSummary[]>("search_customers", { query }),
   createCustomer: (name: string, phone: string) => invoke<CustomerSummary>("create_customer", { name, phone }),
+  promoCodes: () => invoke<PromoCode[] | null>("promo_codes").then((list) => list ?? []),
 };
 
 const billsApi: BillsApi = {
@@ -90,7 +99,7 @@ const SYNC_MS = 60_000;
 /** Input is reported to the shell at most this often. */
 const TOUCH_MS = 5_000;
 
-/** The keyboard shortcuts (Main.dc.html; Q-143). */
+/** The keyboard shortcuts (Main.dc.html; Q-143); the descriptions are i18n keys. */
 const SHORTCUTS: [string, string][] = [
   ["F2", "Search medicines"],
   ["F4", "Customer"],
@@ -178,13 +187,20 @@ function SectionIcon({ path }: { path: string }) {
   );
 }
 
-function Avatar({ initials, size = 38 }: { initials: string; size?: number }) {
+/** The design's avatar: the user's photo, else their initials (PRM-1, Q-131). */
+function Avatar({ initials, photo, size = 38 }: { initials: string; photo?: string | null; size?: number }) {
   return (
     <span style={{ width: size, height: size, flex: "none", borderRadius: "50%", background: "linear-gradient(135deg, #8B6CFF, #5B3FE0)", color: "#FFFFFF", fontWeight: 600, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-      {initials}
+      {photo ? <img src={photoSrc(photo)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : initials}
     </span>
   );
 }
+
+/** The language menu's choices (Main.dc.html). */
+const LANGUAGES: { value: Language; label: string }[] = [
+  { value: "en", label: "English" },
+  { value: "ur", label: "اردو (Urdu)" },
+];
 
 /** Focus is in a field the cashier types into, where "?" is just a character. */
 function typingIn(target: EventTarget | null): boolean {
@@ -216,7 +232,17 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [settingsNote, setSettingsNote] = useState<string | null>(null);
-  const [user, setUser] = useState<{ name: string; role: string } | null>(null);
+  // Whoever unlocked the counter: role is the key (cashier, manager, ...), photo base64url.
+  const [user, setUser] = useState<{ name: string; role: string; photo: string | null } | null>(null);
+  // The counter's language, kept by the shell (LOC-1, Q-130).
+  const [language, setLanguage] = useState<Language>("en");
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const languageAnchor = useRef<HTMLDivElement>(null);
+  const closeLanguage = useCallback(() => setLanguageOpen(false), []);
+  const closeProfile = useCallback(() => setProfileOpen(false), []);
+  usePopoverDismiss(languageOpen, languageAnchor, closeLanguage);
+  const t = useCallback((key: string, vars?: Record<string, string | number>) => translate(language, key, vars), [language]);
   const [shift, setShift] = useState<Shift | null>(null);
   const [todayTotal, setTodayTotal] = useState<number | null>(null);
   // The last shift's business date when none is open, from today_sales (Q-145).
@@ -247,6 +273,28 @@ export function App() {
 
   useEffect(() => {
     invoke<Identity | null>("identity").then(setIdentity, (e) => setRegStatus(String(e)));
+    // The counter's language survives a restart: the shell keeps it (LOC-1).
+    invoke<string | null>("language").then(
+      (l) => setLanguage(l === "ur" ? "ur" : "en"),
+      () => undefined,
+    );
+  }, []);
+
+  // Urdu runs right to left, on the whole document (Q-130).
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute("lang", language);
+    root.setAttribute("dir", language === "ur" ? "rtl" : "ltr");
+    return () => {
+      root.removeAttribute("lang");
+      root.removeAttribute("dir");
+    };
+  }, [language]);
+
+  const chooseLanguage = useCallback((next: Language) => {
+    setLanguageOpen(false);
+    setLanguage(next);
+    invoke("set_language", { language: next }).catch(() => undefined);
   }, []);
 
   const refreshStatus = useCallback(() => {
@@ -341,7 +389,7 @@ export function App() {
     Promise.all([invoke<number | null>("current_user_id"), invoke<CashierItem[] | null>("cashiers")]).then(
       ([id, list]) => {
         const me = list?.find((c) => c.user_id === id);
-        setUser(me ? { name: displayName(me.name), role: me.role ? (ROLE_LABELS[me.role] ?? me.role) : "" } : null);
+        setUser(me ? { name: displayName(me.name), role: me.role ?? "", photo: me.photo ?? null } : null);
       },
       () => setUser(null),
     );
@@ -390,12 +438,12 @@ export function App() {
   // shell checks it. Cancelling sets nothing.
   async function chooseJournalFolder() {
     try {
-      const picked = await chooseDirectory({ directory: true, multiple: false, title: "Choose the journal folder" });
+      const picked = await chooseDirectory({ directory: true, multiple: false, title: t("Choose the journal folder") });
       if (typeof picked !== "string") return;
       await invoke("set_journal_folder", { folder: picked });
-      setSettingsNote("Journal folder set.");
+      setSettingsNote(t("Journal folder set."));
     } catch (e) {
-      setSettingsNote(`Journal folder not set: ${message(e)}`);
+      setSettingsNote(t("Journal folder not set: {error}", { error: message(e) }));
     }
     refreshStatus();
   }
@@ -404,7 +452,7 @@ export function App() {
     const text = medicinesDraft.trim();
     const count = /^[0-9]{1,3}$/.test(text) ? Number(text) : 0;
     if (count < 1 || count > 500) {
-      setSettingsNote("Medicines on screen must be a whole number from 1 to 500.");
+      setSettingsNote(t("Medicines on screen must be a whole number from 1 to 500."));
       return;
     }
     try {
@@ -412,7 +460,7 @@ export function App() {
       setMedicinesOnScreen(count);
       closeSettings();
     } catch (e) {
-      setSettingsNote(`Not saved: ${message(e)}`);
+      setSettingsNote(t("Not saved: {error}", { error: message(e) }));
     }
   }
 
@@ -460,40 +508,43 @@ export function App() {
 
   if (identity === null) {
     return (
-      <main className="reg">
-        <h2>Register this counter</h2>
-        <label>
-          Enrolment code
-          <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} />
-        </label>
-        <button type="button" className="primary" onClick={register}>
-          Register this counter
-        </button>
-        {regStatus && <p role="status">{regStatus}</p>}
-      </main>
+      <LanguageContext.Provider value={language}>
+        <main className="reg" dir={language === "ur" ? "rtl" : "ltr"} lang={language}>
+          <h2>{t("Register this counter")}</h2>
+          <label>
+            {t("Enrolment code")}
+            <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} />
+          </label>
+          <button type="button" className="primary" onClick={register}>
+            {t("Register this counter")}
+          </button>
+          {regStatus && <p role="status">{regStatus}</p>}
+        </main>
+      </LanguageContext.Provider>
     );
   }
 
   const counter = identity.device_code;
   const waiting = shellStatus?.bills_waiting ?? 0;
   const lastSync = shellStatus?.last_sync_at ?? null;
-  const syncedText = lastSync ? `Synced ${clockLabel(lastSync)}` : "Synced";
+  const syncedText = lastSync ? t("Synced {time}", { time: clockLabel(lastSync) }) : t("Synced");
   const journalOk = shellStatus?.journal_status === "ok";
   const sameDisk = journalOk && shellStatus?.journal_same_volume === true;
-  const journalText = shellStatus?.journal_status === "missing" ? "Folder not set" : shellStatus?.journal_status === "failing" ? "Failing" : sameDisk ? "On this computer's own disk" : "Working";
+  const journalText = t(shellStatus?.journal_status === "missing" ? "Folder not set" : shellStatus?.journal_status === "failing" ? "Failing" : sameDisk ? "On this computer's own disk" : "Working");
   const licenceText = shellStatus?.lease_lapsed
-    ? "Lapsed: sync to sell"
+    ? t("Lapsed: sync to sell")
     : shellStatus?.lease_expires_at
-      ? `Valid to ${instantDateLabel(shellStatus.lease_expires_at)}`
-      : "Valid";
+      ? t("Valid to {date}", { date: instantDateLabel(shellStatus.lease_expires_at) })
+      : t("Valid");
   const lastSyncToday = lastSync !== null && new Date(lastSync).toDateString() === new Date().toDateString();
   const myInitials = user ? initialsOf(user.name) : "";
-  const roleLine = `${user?.role || "Cashier"} · Counter ${counter}`;
+  const roleLabel = user?.role ? t(ROLE_LABELS[user.role] ?? user.role) : "";
+  const roleLine = `${roleLabel || t("Cashier")} · ${t("Counter {code}", { code: counter })}`;
 
   const views: { id: View; label: string; icon: ReactNode }[] = [
     {
       id: "sale",
-      label: "Sale",
+      label: t("Sale"),
       icon: (
         <>
           <circle cx="9" cy="20" r="1.4" />
@@ -504,7 +555,7 @@ export function App() {
     },
     {
       id: "bills",
-      label: "Bills",
+      label: t("Bills"),
       icon: (
         <>
           <path d="M6 2h12v20l-3-2-3 2-3-2-3 2z" />
@@ -512,14 +563,14 @@ export function App() {
         </>
       ),
     },
-    { id: "shift", label: "Shift", icon: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /> },
+    { id: "shift", label: t("Shift"), icon: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /> },
   ];
 
   const syncChip =
     view === "sale" ? (
       <button
         type="button"
-        aria-label="Sync status"
+        aria-label={t("Sync status")}
         aria-expanded={syncOpen}
         onClick={() => setSyncOpen((open) => !open)}
         style={{ height: 40, display: "flex", alignItems: "center", gap: 7, padding: "0 12px", border: `1px solid ${waiting ? "#FFD9B0" : "#CFEFE0"}`, borderRadius: 11, background: waiting ? "#FFF6EA" : "#F0FBF6", color: waiting ? "#B4580C" : "#0E8A5F", fontSize: 13, fontWeight: 500 }}
@@ -528,18 +579,18 @@ export function App() {
           <path d="M17.5 19a4.5 4.5 0 0 0 .5-9 6 6 0 0 0-11.7 1.5A4 4 0 0 0 7 19z" />
           <path d="M9.5 14l2 2 3.5-3.5" />
         </Svg>
-        {waiting ? `${waiting} to upload` : syncedText}
+        {waiting ? t("{n} to upload", { n: waiting }) : syncedText}
       </button>
     ) : (
       <button
         type="button"
-        aria-label="Sync status"
+        aria-label={t("Sync status")}
         aria-expanded={syncOpen}
         onClick={() => setSyncOpen((open) => !open)}
         style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 500, border: 0, color: waiting ? "#B4580C" : "#0E8A5F", background: waiting ? "#FFF3E6" : "#E6F8F0", padding: view === "bills" ? "7px 12px" : "6px 12px", borderRadius: view === "bills" ? 10 : 999 }}
       >
         <span style={{ width: 7, height: 7, borderRadius: "50%", background: waiting ? "#F59E0B" : "#10B981" }} />
-        {waiting ? `${waiting} to upload` : syncedText}
+        {waiting ? t("{n} to upload", { n: waiting }) : syncedText}
       </button>
     );
 
@@ -552,55 +603,65 @@ export function App() {
           </svg>
         </span>
         <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          <span style={{ fontSize: 15, fontWeight: 600 }}>{waiting ? `${waiting} ${waiting === 1 ? "bill" : "bills"} waiting to upload` : "All sales are synced"}</span>
-          <span style={{ fontSize: 12, color: "#4A5068" }}>{waiting ? "They upload on their own when the internet is back." : "Nothing is waiting on this counter."}</span>
+          <span style={{ fontSize: 15, fontWeight: 600 }}>{waiting ? t(waiting === 1 ? "{n} bill waiting to upload" : "{n} bills waiting to upload", { n: waiting }) : t("All sales are synced")}</span>
+          <span style={{ fontSize: 12, color: "#4A5068" }}>{waiting ? t("They upload on their own when the internet is back.") : t("Nothing is waiting on this counter.")}</span>
         </span>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 }}>
         <div style={{ padding: "10px 12px", border: "1px solid #ECEEF4", borderRadius: 12, display: "flex", flexDirection: "column" }}>
           <span style={{ fontSize: 20, fontWeight: 600 }}>{waiting}</span>
-          <span style={{ fontSize: 12, color: "#8A90A6" }}>Bills waiting to upload</span>
+          <span style={{ fontSize: 12, color: "#8A90A6" }}>{t("Bills waiting to upload")}</span>
         </div>
         <div style={{ padding: "10px 12px", border: "1px solid #ECEEF4", borderRadius: 12, display: "flex", flexDirection: "column" }}>
           <span style={{ fontSize: 20, fontWeight: 600 }}>{lastSync ? clockLabel(lastSync) : "—"}</span>
-          <span style={{ fontSize: 12, color: "#8A90A6" }}>{lastSync ? (lastSyncToday ? "Last sync today" : `Last sync ${instantDateLabel(lastSync)}`) : "Not synced yet"}</span>
+          <span style={{ fontSize: 12, color: "#8A90A6" }}>{lastSync ? (lastSyncToday ? t("Last sync today") : t("Last sync {date}", { date: instantDateLabel(lastSync) })) : t("Not synced yet")}</span>
         </div>
       </div>
       <div style={{ display: "flex", flexDirection: "column", fontSize: 13 }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "7px 2px", borderBottom: "1px solid #F0F1F6" }}>
-          <span style={{ color: "#6B7187" }}>Prices and customers</span>
-          <span>{lastSync === null ? "Not synced yet" : syncError === null ? "Up to date" : `As of ${clockLabel(lastSync)}`}</span>
+          <span style={{ color: "#6B7187" }}>{t("Prices and customers")}</span>
+          <span>{lastSync === null ? t("Not synced yet") : syncError === null ? t("Up to date") : t("As of {time}", { time: clockLabel(lastSync) })}</span>
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "7px 2px", borderBottom: "1px solid #F0F1F6" }}>
-          <span style={{ color: "#6B7187" }}>Journal backup</span>
+          <span style={{ color: "#6B7187" }}>{t("Journal backup")}</span>
           <span style={{ color: journalOk && !sameDisk ? undefined : "#B4580C", textAlign: "right" }}>{journalText}</span>
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "7px 2px" }}>
-          <span style={{ color: "#6B7187" }}>Licence</span>
+          <span style={{ color: "#6B7187" }}>{t("Licence")}</span>
           <span style={{ color: shellStatus?.lease_lapsed ? "#D6334F" : undefined }}>{licenceText}</span>
         </div>
       </div>
-      {syncError !== null && <span style={{ fontSize: 12, color: "#D6334F" }}>Last try did not sync: {syncError}</span>}
+      {syncError !== null && <span style={{ fontSize: 12, color: "#D6334F" }}>{t("Last try did not sync: {error}", { error: syncError })}</span>}
       <button type="button" onClick={() => void runSync()} style={{ height: 44, border: 0, borderRadius: 12, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}>
-        Sync now
+        {t("Sync now")}
       </button>
-      <span style={{ fontSize: 12, color: "#8A90A6", textAlign: "center" }}>Bills are safe on this counter even when offline.</span>
+      <span style={{ fontSize: 12, color: "#8A90A6", textAlign: "center" }}>{t("Bills are safe on this counter even when offline.")}</span>
     </div>
   );
 
   const accountButton = (
     <div ref={accountAnchor} style={{ position: "relative", ...(view === "sale" ? {} : { paddingLeft: 16, borderLeft: "1px solid #ECEEF4" }) }}>
-      <button type="button" aria-label="Your account" aria-haspopup="menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((open) => !open)} style={{ display: "flex", alignItems: "center", gap: 10, padding: 0, border: 0, background: "transparent" }}>
-        <Avatar initials={myInitials} />
-        <span style={{ display: "flex", flexDirection: "column", textAlign: "left" }}>
+      <button
+        type="button"
+        aria-label={t("Your account")}
+        aria-haspopup="menu"
+        aria-expanded={accountOpen}
+        onClick={() => {
+          setAccountOpen((open) => !open);
+          setLanguageOpen(false);
+        }}
+        style={{ display: "flex", alignItems: "center", gap: 10, padding: 0, border: 0, background: "transparent" }}
+      >
+        <Avatar initials={myInitials} photo={user?.photo} />
+        <span style={{ display: "flex", flexDirection: "column", textAlign: "start" }}>
           <span style={{ fontSize: 14, fontWeight: 500, whiteSpace: "nowrap" }}>{user?.name ?? ""}</span>
-          <span style={{ fontSize: 12, color: "#6B7187" }}>{user?.role ?? ""}</span>
+          <span style={{ fontSize: 12, color: "#6B7187" }}>{roleLabel}</span>
         </span>
       </button>
       {accountOpen && (
         <div role="menu" style={{ position: "absolute", top: "calc(100% + 10px)", right: 0, zIndex: 30, width: 250, background: "#FFFFFF", border: "1px solid #ECEEF4", borderRadius: 14, padding: 8, boxShadow: "0 18px 40px rgba(30,34,53,.16)", display: "flex", flexDirection: "column", gap: 2 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 8px 12px", borderBottom: "1px solid #F0F1F6", marginBottom: 4 }}>
-            <Avatar initials={myInitials} />
+            <Avatar initials={myInitials} photo={user?.photo} />
             <span style={{ display: "flex", flexDirection: "column" }}>
               <span style={{ fontSize: 14, fontWeight: 600 }}>{user?.name ?? ""}</span>
               <span style={{ fontSize: 12, color: "#6B7187" }}>{roleLine}</span>
@@ -609,28 +670,28 @@ export function App() {
           <button
             type="button"
             role="menuitem"
-            aria-disabled="true"
-            disabled
-            title="My profile is coming soon"
-            style={{ width: "100%", height: 40, display: "flex", alignItems: "center", gap: 10, padding: "0 12px", border: 0, borderRadius: 9, background: "transparent", fontSize: 14, fontWeight: 500, textAlign: "left", color: "#A3A8BA" }}
+            onClick={() => {
+              setAccountOpen(false);
+              setProfileOpen(true);
+            }}
+            style={{ width: "100%", height: 40, display: "flex", alignItems: "center", gap: 10, padding: "0 12px", border: 0, borderRadius: 9, background: "transparent", fontSize: 14, fontWeight: 500, textAlign: "start", color: "#1E2235" }}
           >
             <Svg size={18}>
               <circle cx="12" cy="8" r="4" />
               <path d="M4 21c1-4 4-6 8-6s7 2 8 6" />
             </Svg>
-            <span style={{ flex: 1 }}>My profile</span>
-            <span style={{ fontSize: 11, fontWeight: 500, color: "#8A90A6", background: "#F3F4F8", borderRadius: 6, padding: "2px 6px" }}>coming soon</span>
+            {t("My profile")}
           </button>
           <button
             type="button"
             role="menuitem"
             onClick={() => void logOut()}
-            style={{ width: "100%", height: 40, display: "flex", alignItems: "center", gap: 10, padding: "0 12px", border: 0, borderRadius: 9, background: "transparent", fontSize: 14, fontWeight: 500, textAlign: "left", color: "#D6334F" }}
+            style={{ width: "100%", height: 40, display: "flex", alignItems: "center", gap: 10, padding: "0 12px", border: 0, borderRadius: 9, background: "transparent", fontSize: 14, fontWeight: 500, textAlign: "start", color: "#D6334F" }}
           >
             <Svg size={18}>
               <path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h10" />
             </Svg>
-            Log out
+            {t("Log out")}
           </button>
         </div>
       )}
@@ -639,15 +700,17 @@ export function App() {
 
   // The counter's business date: the open shift's, else the last shift's (Q-145).
   const businessDate = shift?.business_date ?? lastBusinessDate ?? localYmd();
+  // A bill's business date: the open shift's, else today's, as the shift a sale opens (promo dates).
+  const saleBusinessDate = shift?.business_date ?? localYmd();
   const subtitle =
     view === "bills"
-      ? `Counter ${counter} · reprint a receipt or start a return`
-      : `Counter ${counter} · business date ${dateLabel(businessDate)}`;
+      ? `${t("Counter {code}", { code: counter })} · ${t("reprint a receipt or start a return")}`
+      : `${t("Counter {code}", { code: counter })} · ${t("business date {date}", { date: dateLabel(businessDate) })}`;
 
-  const lockFooter = `${lastSync ? `Synced ${clockLabel(lastSync)}` : "Not synced yet"} · licence ${shellStatus?.lease_lapsed ? "lapsed" : "valid"}`;
+  const lockFooter = `${lastSync ? t("Synced {time}", { time: clockLabel(lastSync) }) : t("Not synced yet")} · ${shellStatus?.lease_lapsed ? t("licence lapsed") : t("licence valid")}`;
 
   return (
-    <>
+    <LanguageContext.Provider value={language}>
       {locked && (
         <div style={{ position: "fixed", inset: 0, zIndex: 100 }}>
           <LockScreen
@@ -665,7 +728,7 @@ export function App() {
         </div>
       )}
       {/* Kept mounted while locked, so the sale in progress is not lost (SYN-7). */}
-      <div hidden={locked} style={{ position: "relative", width: "100%", minWidth: 1280, height: "100vh", minHeight: 720, boxSizing: "border-box", display: "flex", color: "#1E2235", background: "#F6F7FB", fontVariantNumeric: "tabular-nums" }}>
+      <div hidden={locked} dir={language === "ur" ? "rtl" : "ltr"} lang={language} style={{ position: "relative", width: "100%", minWidth: 1280, height: "100vh", minHeight: 720, boxSizing: "border-box", display: "flex", color: "#1E2235", background: "#F6F7FB", fontVariantNumeric: "tabular-nums" }}>
         {railOpen && (
           <nav aria-label="Main" style={{ width: 84, flex: "none", background: "#FFFFFF", borderRight: "1px solid #ECEEF4", display: "flex", flexDirection: "column", alignItems: "center", padding: "12px 0", gap: 4 }}>
             <span style={{ width: 42, height: 42, borderRadius: 13, background: "linear-gradient(135deg, #8B6CFF, #5B3FE0)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 12, boxShadow: "0 6px 14px rgba(109,74,255,.35)" }}>
@@ -683,6 +746,7 @@ export function App() {
                   setView(v.id);
                   setSyncOpen(false);
                   setAccountOpen(false);
+                  setLanguageOpen(false);
                 }}
                 style={{ ...railItem, ...(view === v.id ? { background: "#F1EDFF", color: "#6D4AFF" } : {}) }}
               >
@@ -691,12 +755,12 @@ export function App() {
               </button>
             ))}
             <div style={{ flex: 1 }} />
-            <button type="button" title="Lock" onClick={() => void logOut()} style={railItem}>
+            <button type="button" title={t("Lock")} onClick={() => void logOut()} style={railItem}>
               <Svg size={21}>
                 <rect x="5" y="11" width="14" height="10" rx="2" />
                 <path d="M8 11V7a4 4 0 0 1 8 0v4" />
               </Svg>
-              Lock
+              {t("Lock")}
             </button>
           </nav>
         )}
@@ -704,7 +768,7 @@ export function App() {
           <header style={{ height: view === "sale" ? 64 : 68, flex: "none", display: "flex", alignItems: "center", gap: view === "shift" ? 18 : 14, padding: view === "sale" ? "0 20px" : "0 24px", background: "#FFFFFF", borderBottom: "1px solid #ECEEF4" }}>
             <button
               type="button"
-              aria-label="Show or hide the menu"
+              aria-label={t("Show or hide the menu")}
               aria-expanded={railOpen}
               onClick={() => setRailOpen((open) => !open)}
               style={{ width: 40, height: 40, flex: "none", display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid #ECEEF4", borderRadius: 11, background: "#FFFFFF", color: "#4A5068", padding: 0 }}
@@ -715,10 +779,10 @@ export function App() {
             </button>
             {view === "sale" ? (
               <>
-                <span style={{ fontSize: 17, fontWeight: 600 }}>Register</span>
+                <span style={{ fontSize: 17, fontWeight: 600 }}>{t("Register")}</span>
                 <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 500, color: shift ? "#0E8A5F" : "#6B7187", background: shift ? "#E6F8F0" : "#F3F4F8", padding: "5px 10px", borderRadius: 8, whiteSpace: "nowrap" }}>
                   <span style={{ width: 6, height: 6, borderRadius: "50%", background: shift ? "#10B981" : "#A3A8BA" }} />
-                  {shift ? "SHIFT OPEN" : "NO SHIFT OPEN"}
+                  {shift ? t("SHIFT OPEN") : t("NO SHIFT OPEN")}
                 </span>
                 <div style={{ display: "flex", alignItems: "center", gap: 10, height: 44, padding: "0 14px 0 6px", borderRadius: 12, background: "#F1EDFF", flex: "none" }}>
                   <span style={{ width: 32, height: 32, borderRadius: 9, background: "#6D4AFF", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -728,9 +792,9 @@ export function App() {
                     </svg>
                   </span>
                   <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.2 }}>
-                    <span style={{ fontSize: 10, fontWeight: 500, letterSpacing: ".6px", color: "#6D4AFF" }}>BRANCH</span>
+                    <span style={{ fontSize: 10, fontWeight: 500, letterSpacing: ".6px", color: "#6D4AFF" }}>{t("BRANCH")}</span>
                     <span style={{ fontSize: 14, fontWeight: 500, whiteSpace: "nowrap" }}>
-                      {shellStatus?.store_name ? shellStatus.store_name : `Branch ${identity.branch_code}`} · {counter}
+                      {shellStatus?.store_name ? shellStatus.store_name : t("Branch {code}", { code: identity.branch_code })} · {counter}
                     </span>
                   </span>
                 </div>
@@ -738,7 +802,7 @@ export function App() {
               </>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                <span style={{ fontSize: 19, fontWeight: 600 }}>{view === "bills" ? "Bills" : "Shift"}</span>
+                <span style={{ fontSize: 19, fontWeight: 600 }}>{view === "bills" ? t("Bills") : t("Shift")}</span>
                 <span style={{ fontSize: 13, color: "#6B7187" }}>{subtitle}</span>
               </div>
             )}
@@ -750,25 +814,57 @@ export function App() {
             {view === "sale" && (
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <div ref={addCustomerSlot} style={{ display: "contents" }} />
-                <button type="button" onClick={() => setTodayOpen(true)} aria-label="Today's sales" title="Today's sales" style={iconButton}>
+                <button type="button" onClick={() => setTodayOpen(true)} aria-label={t("Today's sales")} title={t("Today's sales")} style={iconButton}>
                   <Svg size={19} width={1.9}>
                     <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
                   </Svg>
                   {todayTotal === null ? "" : shortRupees(todayTotal)}
                 </button>
-                <button type="button" disabled aria-label="Language" title="Language: English and اردو are coming soon" style={{ ...iconButton, color: "#A3A8BA", cursor: "not-allowed" }}>
-                  <Svg size={19} width={1.9}>
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
-                  </Svg>
-                  EN
-                </button>
-                <button type="button" onClick={() => setSettingsOpen(true)} aria-label="POS settings" title="POS settings" style={iconButton}>
+                <div ref={languageAnchor} style={{ position: "relative" }}>
+                  <button
+                    type="button"
+                    aria-label={t("Language")}
+                    title={t("Language")}
+                    aria-haspopup="menu"
+                    aria-expanded={languageOpen}
+                    onClick={() => {
+                      setLanguageOpen((open) => !open);
+                      setAccountOpen(false);
+                      setSyncOpen(false);
+                    }}
+                    style={iconButton}
+                  >
+                    <Svg size={19} width={1.9}>
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+                    </Svg>
+                    {language === "ur" ? "اردو" : "EN"}
+                  </button>
+                  {languageOpen && (
+                    <div role="menu" aria-label={t("Language")} style={{ position: "absolute", top: "calc(100% + 8px)", insetInlineEnd: 0, zIndex: 30, width: 200, background: "#FFFFFF", borderRadius: 14, padding: 6, boxShadow: "0 16px 40px rgba(30,34,53,.18)", border: "1px solid #ECEEF4" }}>
+                      {LANGUAGES.map((l) => (
+                        <button
+                          key={l.value}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => chooseLanguage(l.value)}
+                          style={{ width: "100%", height: 44, display: "flex", alignItems: "center", gap: 10, padding: "0 12px", border: 0, borderRadius: 9, background: language === l.value ? "#F1EDFF" : "transparent", textAlign: "start", fontSize: 15 }}
+                        >
+                          <span style={{ flex: 1 }} lang={l.value}>
+                            {l.label}
+                          </span>
+                          <span style={{ color: "#6D4AFF" }}>{language === l.value ? "✓" : ""}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <button type="button" onClick={() => setSettingsOpen(true)} aria-label={t("POS settings")} title={t("POS settings")} style={iconButton}>
                   <Svg size={19} width={1.9}>
                     <circle cx="12" cy="12" r="3" />
                     <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
                   </Svg>
-                  {shellStatus && !journalOk && <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#F59E0B" }} title="Journal drive not set" />}
+                  {shellStatus && !journalOk && <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#F59E0B" }} title={t("Journal drive not set")} />}
                 </button>
               </div>
             )}
@@ -782,6 +878,7 @@ export function App() {
                 api={saleApi}
                 leaseLapsed={shellStatus?.lease_lapsed ?? false}
                 maxDiscountPercent={shellStatus?.max_discount_percent ?? 0}
+                businessDate={saleBusinessDate}
                 medicinesOnScreen={medicinesOnScreen}
                 active={view === "sale" && !locked && !settingsOpen && !todayOpen && !shortcutsOpen}
                 slots={slots}
@@ -797,10 +894,10 @@ export function App() {
 
         {shortcutsOpen && (
           <div style={{ position: "fixed", inset: 0, zIndex: 40, background: "rgba(30,34,53,.40)", display: "flex", alignItems: "center", justifyContent: "center" }} {...backdropClose(closeShortcuts)}>
-            <div role="dialog" aria-label="Keyboard shortcuts" style={{ width: 420, background: "#FFFFFF", borderRadius: 18, padding: 22, display: "flex", flexDirection: "column", gap: 14, boxShadow: "0 30px 70px rgba(0,0,0,.22)" }}>
+            <div role="dialog" aria-label={t("Keyboard shortcuts")} style={{ width: 420, background: "#FFFFFF", borderRadius: 18, padding: 22, display: "flex", flexDirection: "column", gap: 14, boxShadow: "0 30px 70px rgba(0,0,0,.22)" }}>
               <div style={{ display: "flex", alignItems: "center" }}>
-                <span style={{ flex: 1, fontSize: 18, fontWeight: 600 }}>Keyboard shortcuts</span>
-                <button type="button" onClick={closeShortcuts} aria-label="Close" style={{ width: 34, height: 34, border: 0, borderRadius: 9, background: "#F3F4F8", color: "#6B7187", fontSize: 18 }}>
+                <span style={{ flex: 1, fontSize: 18, fontWeight: 600 }}>{t("Keyboard shortcuts")}</span>
+                <button type="button" onClick={closeShortcuts} aria-label={t("Close")} style={{ width: 34, height: 34, border: 0, borderRadius: 9, background: "#F3F4F8", color: "#6B7187", fontSize: 18 }}>
                   ×
                 </button>
               </div>
@@ -810,7 +907,7 @@ export function App() {
                     <span style={{ minWidth: 76 }}>
                       <span style={{ fontSize: 12, fontWeight: 500, background: "#FFFFFF", border: "1px solid #E3E6EF", borderRadius: 6, padding: "3px 7px" }}>{key}</span>
                     </span>
-                    <span style={{ color: "#4A5068" }}>{what}</span>
+                    <span style={{ color: "#4A5068" }}>{t(what)}</span>
                   </div>
                 ))}
               </div>
@@ -820,35 +917,36 @@ export function App() {
 
         {settingsOpen && (
           <div style={{ position: "fixed", inset: 0, zIndex: 40, background: "rgba(30,34,53,.40)", display: "flex", alignItems: "center", justifyContent: "center" }} {...backdropClose(closeSettings)}>
-            <div role="dialog" aria-label="POS settings" style={{ width: 720, maxHeight: 700, maxWidth: "94vw", background: "#FFFFFF", borderRadius: 20, overflow: "hidden", display: "flex", flexDirection: "column", boxShadow: "0 30px 70px rgba(0,0,0,.25)" }}>
+            <div role="dialog" aria-label={t("POS settings")} style={{ width: 720, maxHeight: 700, maxWidth: "94vw", background: "#FFFFFF", borderRadius: 20, overflow: "hidden", display: "flex", flexDirection: "column", boxShadow: "0 30px 70px rgba(0,0,0,.25)" }}>
               <div style={{ padding: "20px 24px", background: "linear-gradient(120deg, #6D4AFF 0%, #A68BFF 100%)", color: "#FFFFFF", display: "flex", alignItems: "flex-start", gap: 12 }}>
                 <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
-                  <span style={{ fontSize: 22, fontWeight: 600 }}>POS settings</span>
+                  <span style={{ fontSize: 22, fontWeight: 600 }}>{t("POS settings")}</span>
                   <span style={{ fontSize: 13, opacity: 0.9 }}>
-                    Counter {counter} · Branch {identity.branch_code} · these apply to this counter only
+                    {t("Counter {code}", { code: counter })} · {t("Branch {code}", { code: identity.branch_code })} · {t("these apply to this counter only")}
                   </span>
                 </div>
-                <button type="button" onClick={closeSettings} aria-label="Close" style={{ width: 36, height: 36, border: 0, borderRadius: 10, background: "rgba(255,255,255,.2)", color: "#FFFFFF", fontSize: 20 }}>
+                <button type="button" onClick={closeSettings} aria-label={t("Close")} style={{ width: 36, height: 36, border: 0, borderRadius: 10, background: "rgba(255,255,255,.2)", color: "#FFFFFF", fontSize: 20 }}>
                   ×
                 </button>
               </div>
               <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "18px 24px", display: "flex", flexDirection: "column", gap: 12 }}>
                 {!mayChangeSettings && (
                   <div style={{ padding: "10px 12px", borderRadius: 10, background: "#F1EDFF", color: "#4B3A99", fontSize: 13 }}>
-                    Only an owner or manager can change these.{user ? ` ${user.name} is signed in as ${user.role ? `a ${user.role.toLowerCase()}` : "staff"}, so they are read-only now.` : ""}
+                    {t("Only an owner or manager can change these.")}
+                    {user ? ` ${t("{name} is signed in as {role}, so they are read-only now.", { name: user.name, role: roleLabel || t("staff") })}` : ""}
                   </div>
                 )}
                 <div style={sectionHead}>
                   <SectionIcon path="M13 2L3 14h9l-1 8 10-12h-9z" />
-                  SELLING
+                  {t("SELLING")}
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <div style={settingCard}>
                     <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3 }}>
                       <label htmlFor="medicines-on-screen" style={{ fontSize: 14, fontWeight: 600 }}>
-                        Medicines on screen
+                        {t("Medicines on screen")}
                       </label>
-                      <span style={{ fontSize: 12, color: "#8A90A6", lineHeight: 1.4 }}>How many medicines show before a search. A search lists every match.</span>
+                      <span style={{ fontSize: 12, color: "#8A90A6", lineHeight: 1.4 }}>{t("How many medicines show before a search. A search lists every match.")}</span>
                     </span>
                     <input
                       id="medicines-on-screen"
@@ -858,37 +956,37 @@ export function App() {
                       inputMode="numeric"
                       disabled={!mayChangeSettings}
                       value={medicinesDraft}
-                      onChange={(e) => setMedicinesDraft(e.target.value)}
-                      style={{ width: 72, height: 40, boxSizing: "border-box", border: "1px solid #E3E6EF", borderRadius: 10, padding: "0 10px", fontSize: 15, background: "#FFFFFF", textAlign: "right" }}
+                      onChange={(e) => setMedicinesDraft(e.target.value.replace(/\D/g, ""))}
+                      style={{ width: 72, height: 40, boxSizing: "border-box", border: "1px solid #E3E6EF", borderRadius: 10, padding: "0 10px", fontSize: 15, background: "#FFFFFF", textAlign: "end" }}
                     />
                   </div>
                   <div style={settingCard}>
                     <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3 }}>
-                      <span style={{ fontSize: 14, fontWeight: 600 }}>Keyboard shortcuts</span>
-                      <span style={{ fontSize: 12, color: "#8A90A6", lineHeight: 1.4 }}>F2 search, F4 customer, F9 lock, F12 pay. Shift + ? shows all.</span>
+                      <span style={{ fontSize: 14, fontWeight: 600 }}>{t("Keyboard shortcuts")}</span>
+                      <span style={{ fontSize: 12, color: "#8A90A6", lineHeight: 1.4 }}>{t("F2 search, F4 customer, F9 lock, F12 pay. Shift + ? shows all.")}</span>
                     </span>
                   </div>
                 </div>
                 <div style={sectionHead}>
                   <SectionIcon path="M4 4h16v6H4zM4 14h16v6H4zM8 7h0M8 17h0" />
-                  BACKUP
+                  {t("BACKUP")}
                 </div>
-                <span style={{ fontSize: 13, color: "#6B7187", marginTop: -4 }}>Every bill is also written to a second drive or USB stick, so sales survive if this PC's disk fails.</span>
+                <span style={{ fontSize: 13, color: "#6B7187", marginTop: -4 }}>{t("Every bill is also written to a second drive or USB stick, so sales survive if this PC's disk fails.")}</span>
                 <div style={{ display: "flex", gap: 8 }}>
                   <div
                     style={{ height: 42, boxSizing: "border-box", border: "1px solid #E3E6EF", borderRadius: 10, padding: "0 12px", fontSize: 14, display: "flex", alignItems: "center", flex: 1, minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis", ...(shellStatus?.journal_folder ? { background: "#FFFFFF" } : { color: "#B4580C", background: "#FFF8F0", borderColor: "#FFD9B0" }) }}
                   >
-                    {shellStatus?.journal_folder ?? "Journal folder not set"}
+                    {shellStatus?.journal_folder ?? t("Journal folder not set")}
                   </div>
                   <button type="button" disabled={!mayChangeSettings} onClick={() => void chooseJournalFolder()} style={outlineButton}>
-                    {shellStatus?.journal_folder ? "Change" : "Choose folder"}
+                    {shellStatus?.journal_folder ? t("Change folder") : t("Choose folder")}
                   </button>
                 </div>
                 <div style={sectionHead}>
                   <SectionIcon path="M7 11h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM8 11V7a4 4 0 0 1 8 0v4" />
-                  SECURITY
+                  {t("SECURITY")}
                 </div>
-                <span style={{ fontSize: 13, color: "#6B7187", marginTop: -4 }}>The counter locks after 5 minutes without use. Staff unlock with their own PIN.</span>
+                <span style={{ fontSize: 13, color: "#6B7187", marginTop: -4 }}>{t("The counter locks after 5 minutes without use. Staff unlock with their own PIN.")}</span>
                 {settingsNote && (
                   <span role="status" style={{ fontSize: 13, color: "#4A5068" }}>
                     {settingsNote}
@@ -897,7 +995,7 @@ export function App() {
               </div>
               <div style={{ padding: "14px 24px", borderTop: "1px solid #ECEEF4", background: "#FAFAFD", display: "flex", justifyContent: "flex-end", gap: 8 }}>
                 <button type="button" onClick={closeSettings} style={{ height: 46, padding: "0 20px", border: "1px solid #E3E6EF", borderRadius: 12, background: "#FFFFFF", fontSize: 15, fontWeight: 500 }}>
-                  Cancel
+                  {t("Cancel")}
                 </button>
                 <button
                   type="button"
@@ -905,13 +1003,26 @@ export function App() {
                   onClick={() => void saveSettings()}
                   style={{ height: 46, padding: "0 24px", border: 0, borderRadius: 12, background: mayChangeSettings ? "#6D4AFF" : "#C2B6F5", color: "#FFFFFF", fontSize: 15, fontWeight: 600 }}
                 >
-                  Save
+                  {t("Save")}
                 </button>
               </div>
             </div>
           </div>
         )}
+
+        {profileOpen && user !== null && (
+          <ProfileDialog
+            name={user.name}
+            photo={user.photo}
+            onClose={closeProfile}
+            save={(name, photo, pin) => invoke<CashierItem>("update_profile", { name, photo, pin })}
+            onSaved={(me) => {
+              setUser({ name: displayName(me.name), role: me.role ?? user.role, photo: me.photo ?? null });
+              setProfileOpen(false);
+            }}
+          />
+        )}
       </div>
-    </>
+    </LanguageContext.Provider>
   );
 }
