@@ -4,7 +4,7 @@ info:
   version: "1"
   description: |
     Device-facing API for the POS shell.
-    Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-041, Q-044, Q-045, Q-049, Q-054, Q-055, Q-063, Q-064, Q-066, Q-074, Q-075, Q-047, Q-048, Q-077, Q-078, Q-079, Q-086, Q-087 and Q-088. Changes need a questions.md entry.
+    Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-041, Q-044, Q-045, Q-049, Q-054, Q-055, Q-063, Q-064, Q-066, Q-074, Q-075, Q-047, Q-048, Q-077, Q-078, Q-079, Q-086, Q-087 and Q-088; 2026-12-14 by Q-128, Q-129, Q-131 and Q-147. Changes need a questions.md entry.
     Every response, including errors, carries `server_epoch` and `server_time`.
     Every schema property carries `x-rule` with the rule IDs it traces to.
     Money is integer paisa; quantity is integer base units.
@@ -99,6 +99,61 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+
+  /users/profile:
+    post:
+      operationId: updateOwnProfile
+      summary: A user changes their own display name and photo from the POS
+      description: |
+        Online only (Q-131). The device token identifies the device; the user is identified by
+        `user_id` and checked with their PIN against `users.pin_hash`. The user must belong to the
+        device's branch, have a PIN and not be disabled, exactly as for `cashiers`; any other user
+        gets the same 403 as a wrong PIN. Only `users.name` and `users.photo` change: role and PIN
+        stay back-office only (Q-131). The change sets `users.change_xid`, so other counters get
+        the new name and photo in their next `/sync/state` `cashiers`. Rate-limited per user and
+        per device, because a PIN is short (SYN-7).
+      x-rule: [PRM-1, SYN-7, TEN-3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProfileRequest"
+      responses:
+        "200":
+          description: Saved; the user as `cashiers` will now send them
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: "`wrong_pin`: the PIN does not match, or the user is not a cashier of this branch (Q-131)"
+          x-rule: [PRM-1, SYN-7]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: |
+            The profile is refused and nothing changes (Q-131): `photo_too_large` (more than 204800 bytes),
+            `photo_not_square` (width and height differ), `photo_not_image` (not a JPEG or PNG image),
+            `name_invalid` (empty or longer than 80 characters).
+          x-rule: [PRM-1]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Too many wrong PINs for this user or from this device
+          x-rule: [SYN-7]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /sync/documents:
     post:
@@ -481,7 +536,7 @@ components:
 
     StateChanges:
       type: object
-      required: [products, packs, pack_prices, batches, stock_snapshot, credit_limits, cashiers, deletions]
+      required: [products, packs, pack_prices, batches, stock_snapshot, credit_limits, cashiers, promo_codes, deletions]
       x-rule: [SYN-5]
       properties:
         products:
@@ -509,6 +564,10 @@ components:
           description: |
             Every customer of the tenant except the suspense customer, whether or not the limit is 0.
             Re-sent when the customer row or its khata balance changes (`change_xid`, Q-054, Q-066).
+            A phone belongs to at most one customer of the tenant (Q-128): the counter looks the phone up
+            here before creating a customer. A customer created offline whose phone already belongs to a
+            customer on the server is not created; the sale posts against that existing customer
+            (core-tables.md `customers`, Q-128).
           items: { $ref: "#/components/schemas/CreditLimitItem" }
           x-rule: [SYN-1, ACC-1]
         cashiers:
@@ -518,6 +577,14 @@ components:
             the user row changes (`users.change_xid`, Q-079).
           items: { $ref: "#/components/schemas/CashierItem" }
           x-rule: [SYN-7]
+        promo_codes:
+          type: array
+          description: |
+            Every promo code of the tenant, active or not, so the counter can apply them offline (Q-129).
+            Re-sent when the row changes (`promo_codes.change_xid`); a retired code arrives with `active`
+            false and is never deleted.
+          items: { $ref: "#/components/schemas/PromoCodeItem" }
+          x-rule: [PRM-2, SYN-5]
         deletions:
           type: array
           items: { $ref: "#/components/schemas/DeletionItem" }
@@ -547,7 +614,7 @@ components:
 
     CashierItem:
       type: object
-      required: [user_id, name, role, pin_hash]
+      required: [user_id, name, role, pin_hash, photo]
       properties:
         role:
           type: string
@@ -559,12 +626,97 @@ components:
           x-rule: [SYN-7]
         name:
           type: string
-          description: Shown on the unlock screen; `users.email` until users have a display name.
-          x-rule: [SYN-7]
+          description: Shown on the unlock screen; `users.name`, or `users.email` while the user has set no name (Q-131).
+          x-rule: [SYN-7, PRM-1]
+        photo:
+          oneOf:
+            - $ref: "#/components/schemas/Base64Url"
+            - type: "null"
+          description: "`users.photo`, the exact image bytes stored (a square JPEG or PNG of at most 204800 bytes), base64url; null when the user has no photo (Q-131)."
+          x-rule: [PRM-1]
         pin_hash:
           type: string
           description: Argon2id hash in PHC string format (PHP `password_hash`), verified offline on the device (Q-079).
           x-rule: [SYN-7]
+
+    ProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [user_id, pin, name, photo]
+      x-rule: [PRM-1]
+      properties:
+        user_id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          description: The user changing their own profile (the one signed in at the counter).
+          x-rule: [PRM-1, SYN-7]
+        pin:
+          type: string
+          pattern: "^[0-9]{4,6}$"
+          description: The user's PIN, checked against `users.pin_hash` on the server (Q-131). Never stored or logged.
+          x-rule: [PRM-1, SYN-7]
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: New display name (`users.name`).
+          x-rule: [PRM-1]
+        photo:
+          oneOf:
+            - $ref: "#/components/schemas/Base64Url"
+            - type: "null"
+          description: New photo, a square JPEG or PNG of at most 204800 bytes once decoded, base64url; stored as sent. Null removes the photo (Q-131).
+          x-rule: [PRM-1]
+
+    ProfileResponse:
+      allOf:
+        - $ref: "#/components/schemas/ServerMeta"
+        - type: object
+          required: [cashier]
+          properties:
+            cashier:
+              $ref: "#/components/schemas/CashierItem"
+              x-rule: [PRM-1, SYN-7]
+
+    PromoCodeItem:
+      type: object
+      required: [id, code, percent_off, cap_paisa, valid_from, valid_to, active]
+      description: |
+        A promo code (`promo_codes`, Q-129). The counter applies a code when it is active and the bill's
+        business date is from `valid_from` to `valid_to` inclusive. The promo amount is
+        min(`cap_paisa`, intdiv((subtotal − bill discount) × `percent_off`, 100)), as designed; it is added
+        to the bill discount and spread across the lines like Q-127, and does not count against
+        `max_discount_percent`. The sale carries the code in `promo_code` (sale.schema.json).
+      x-rule: [PRM-2]
+      properties:
+        id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          x-rule: [PRM-2]
+        code:
+          type: string
+          pattern: "^[A-Z0-9]{1,20}$"
+          description: Upper case; the counter upper-cases and trims what is typed before matching.
+          x-rule: [PRM-2]
+        percent_off:
+          type: integer
+          minimum: 1
+          maximum: 100
+          x-rule: [PRM-2]
+        cap_paisa:
+          type: integer
+          minimum: 1
+          description: Most the code takes off one bill.
+          x-rule: [PRM-2]
+        valid_from:
+          type: string
+          format: date
+          x-rule: [PRM-2]
+        valid_to:
+          type: string
+          format: date
+          x-rule: [PRM-2]
+        active:
+          type: boolean
+          x-rule: [PRM-2]
 
     KeyBackupRequest:
       type: object
@@ -614,7 +766,7 @@ components:
 
     PackItem:
       type: object
-      required: [id, product_id, gtin, pack_units, conversion_version, reference_mrp_paisa]
+      required: [id, product_id, gtin, pack_units, conversion_version, reference_mrp_paisa, pack_name]
       properties:
         id:
           allOf: [{ $ref: "#/components/schemas/ServerId" }]
@@ -636,6 +788,10 @@ components:
         reference_mrp_paisa:
           type: integer
           minimum: 0
+          x-rule: [CAT-1]
+        pack_name:
+          type: [string, "null"]
+          description: "`packs.pack_name` (for example Strip, Box, Bottle) from the catalog import; null shows \"Pack of N\" (Q-147)."
           x-rule: [CAT-1]
 
     PackPriceItem:
