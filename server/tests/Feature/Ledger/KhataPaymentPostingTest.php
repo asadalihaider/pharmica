@@ -167,7 +167,7 @@ class KhataPaymentPostingTest extends TestCase
         $this->sendSale($this->device, $payment)->assertOk();
 
         $this->assertSame('posted_flagged', $this->postingOf($payment['doc_id'])->status);
-        $this->assertSame(['UNKNOWN_CUSTOMER'], array_map(fn ($f) => $f->flag, $this->flagsOf($payment['doc_id'])));
+        $this->assertSame(['UNKNOWN_CUSTOMER'], $this->flagsOf($payment['doc_id']));
         $suspense = $this->suspenseCustomerId($this->acme);
         $this->assertNotNull($suspense);
         $this->assertSame([[$suspense, -5_000]], array_map(fn ($e) => [$e->customer_id, $e->amount_paisa], $this->khataEntriesOf($payment['doc_id'])));
