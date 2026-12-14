@@ -17,7 +17,7 @@ use crate::Error;
 /// Name of the database key in secure storage.
 pub const DATABASE_KEY: &str = "pharmica-pos-database-key";
 
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 const SCHEMA: &str = "
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -154,6 +154,20 @@ const SCHEMA_V6: &str = "
     );
 ";
 
+/// Schema version 7 (slice 11; ACC-1, ACC-4, SYN-6; Q-158): the khata payments of the device's
+/// own documents (taken off the cached balance above the posted-through mark, like udhaar), and
+/// each shift's khata payment count and totals per method for its closing (version 3).
+const SCHEMA_V7: &str = "
+    CREATE TABLE document_khata_payments (
+        doc_id TEXT NOT NULL, customer_id INTEGER NOT NULL, amount_paisa INTEGER NOT NULL
+    );
+    ALTER TABLE shifts ADD COLUMN khata_payment_count INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE shift_khata_payments (
+        shift_id TEXT NOT NULL, method TEXT NOT NULL, amount_paisa INTEGER NOT NULL,
+        PRIMARY KEY (shift_id, method)
+    );
+";
+
 /// A document the shell holds (SYN-5).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeldDocument {
@@ -161,9 +175,10 @@ pub struct HeldDocument {
     pub install_epoch: i64,
     pub device_sequence: i64,
     pub receipt_number: String,
-    /// `sale`, `payout` or `shift_close` (envelope.md, Q-063, Q-064).
+    /// `sale`, `payout`, `shift_close` or `khata_payment` (envelope.md, Q-063, Q-064, Q-158).
     pub doc_type: String,
-    /// The envelope's schema_version: 2 for shift closings since slice 7 (Q-081), else 1.
+    /// The envelope's schema_version: 3 for shift closings since slice 11 (2 in slice 7, Q-081,
+    /// Q-158), else 1.
     pub schema_version: i64,
     /// The exact bytes first signed and sent (TXN-2).
     pub bytes: Vec<u8>,
@@ -228,13 +243,14 @@ impl LocalDb {
                 ""
             };
             conn.execute_batch(&format!(
-                "BEGIN IMMEDIATE; {} {} {} {} {} {} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;",
+                "BEGIN IMMEDIATE; {} {} {} {} {} {} {} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;",
                 step(1, SCHEMA),
                 step(2, SCHEMA_V2),
                 step(3, SCHEMA_V3),
                 step(4, SCHEMA_V4),
                 step(5, SCHEMA_V5),
                 step(6, SCHEMA_V6),
+                step(7, SCHEMA_V7),
             ))?;
         }
 
