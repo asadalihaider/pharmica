@@ -229,10 +229,12 @@ Primary key `id`. Classification is not stored on the concept; it lives per rule
 | `activated_at` | timestamptz | yes | STK-7 |
 | `trade_price_paisa` | bigint | yes | STK-6, STK-7 (last trade price, for `trade_price_units` base units: one pack; updated by each invoice line's billed rate, Q-093) |
 | `trade_price_units` | integer, `CHECK (> 0)` | yes | STK-6, STK-7 (Q-093; set whenever `trade_price_paisa` is set) |
+| `pinned_at` | timestamptz | yes | Q-136 (set when an owner or manager turns on "Show on counter" for the branch, cleared when turned off; the counter shows pinned products first, oldest `pinned_at` first) |
 
 - Primary key `(tenant_id, branch_id, product_id)`; FK `product_id` → `products`.
 - `CHECK (activated_at IS NULL OR trade_price_paisa IS NOT NULL)`: a product needs a trade price when it is activated (STK-7).
 - The application role may update `activated_at`, so a product first received on an invoice can be activated later (Q-121).
+- The application role may insert a row and update `pinned_at`, so a product with no row yet can be pinned (Q-136).
 
 ### `batches`
 

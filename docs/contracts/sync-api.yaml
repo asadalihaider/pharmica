@@ -598,6 +598,15 @@ components:
           type: boolean
           description: Controlled register product under the rule version in force; needs a scanned or picked batch. False for a product with no concept or no classification in force (Q-055).
           x-rule: [CAT-2, RX-2, SAF-4, STK-2]
+        form:
+          type: [string, "null"]
+          description: The concept's dosage form (for example tablet, capsule, syrup), shown on the counter's product card; null for a product with no concept (Q-136).
+          x-rule: [CAT-1]
+        pinned_at:
+          type: [string, "null"]
+          format: date-time
+          description: When an owner or manager turned on "Show on counter" for the device's branch; null when not pinned. The counter lists pinned products first, oldest first (Q-136). Re-sent when it changes.
+          x-rule: [CAT-1]
 
     PackItem:
       type: object
