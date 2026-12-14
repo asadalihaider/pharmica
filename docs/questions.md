@@ -731,3 +731,12 @@ Status: answered 2026-12-14 by the owner.
 ## Q-145 SYN-8, Q-144: Bills "Today" and the opening float
 Answer (owner, 2026-12-14, after the arbiter escalated both): the Bills filters Today, Yesterday and This week use the business date (the open shift's business date, or the last shift's when none is open), so a bill after midnight stays with its shift. The opening float is typed in whole rupees with an "Rs" prefix, like Cash counted and pay-outs (converted to paisa as rupees × 100). Cash counted also takes whole rupees, as in Shift.dc.html (arbiter, 2026-12-14, under Q-144).
 Status: answered 2026-12-14 by the owner.
+
+## Q-146 Q-144, Q-137: design gaps found in review round 6
+Answer (owner, 2026-12-14):
+1. Store name: add `tenants.name` (text, not null, set by `tenants:create`, editable by the owner on the back-office store screen; column `UPDATE` for the application role), sent at the top level of `/sync/state` as `store_name`, and shown as designed: "<store name> · <counter>" in the top bar's BRANCH label and the store name on the lock screen.
+2. Pack names ("Strip of 10", "Tablet / Strip / Box", "= 20 tablets"): a later catalogue slice. Until then the POS keeps "Pack of N" and "Unit".
+3. Open shift: as designed. Takings by payment and expected cash show only after the shift closes, so the cashier counts blind. This replaces Q-137 for the Shift screen.
+4. "Close shift and print summary": the POS prints the shift summary on the receipt printer when the shift closes (opening float, takings by payment, pay-outs, expected, counted, variance), using the existing printer code; a print failure does not undo the closing and is shown as a toast.
+5. Stock on the medicine card: the design's cards show none, so the checklist line was wrong and is corrected (the design wins, Q-144).
+Status: answered 2026-12-14 by the owner.

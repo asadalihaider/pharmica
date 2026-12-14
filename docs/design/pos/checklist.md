@@ -39,7 +39,7 @@ Items marked *later slice* are built in that slice (Q-126, Q-128 to Q-131) unles
 - Search bar: "Scan a barcode or search medicines", shortcut chips F2 search, F4 customer, F9 lock, F12 pay; the keys
   work (F2 focus search, F4 customer picker, F9 lock, F12 pay). "Shift + ?" shows all shortcuts.
 - Medicine grid: cards with the form icon and colour from the design's FORMS table, name, pack label beside the price,
-  stock; a card already on the bill keeps the selected border (Q-142); panel scrolls; up to Medicines on screen.
+  no stock (Q-146); a card already on the bill keeps the selected border (Q-142); panel scrolls; up to Medicines on screen.
 - Current bill panel: "Current bill" heading with Clear; empty state "No medicines yet" / "Scan a barcode or tap a
   medicine on the left."; each line with the Sell by switch, − qty +, amount; inputs above the read-only summary;
   payment tiles Cash, Card, Transfer, Credit on one line; Received Rs; On khata note "Pick a customer at the top to put
