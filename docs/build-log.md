@@ -17,11 +17,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 7 | Offline hardening | merged 2026-12-12 (asadalihaider/pharmica#6); manual acceptance pending on Windows | a18d917 |
 | 5a | Costing and purchases | merged (7c6c3bf) | |
 | 5b | Opening stock and counts | merged (85e369c) | |
-| 8 | Store setup | PR open, branch `slice-8-store-setup` | |
+| 8 | Store setup | merged | |
+| 9 | POS screens | PR open, branch `slice-9-pos-screens`; manual acceptance pending | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 8 (PR open). After the merge: the owner tries the MVP on a Mac with `docs/runbook-mac-herd.md`. Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
+Current slice: 9 (PR open). Next: slices 10 to 13 (Q-128 to Q-131) after the merge. Previously: slice 8 merged. After the merge: the owner tries the MVP on a Mac with `docs/runbook-mac-herd.md`. Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
 
 ## Arbiter answers pending owner review
 
@@ -660,3 +661,116 @@ POS (Rust, `pos/src-tauri/tests/lock.rs`):
 - Owner answers this slice: Q-109 to Q-114, Q-116 to Q-122. Arbiter answers pending owner review: Q-115, Q-123. Open, not blocking: Q-124 (re-activation updates the trade price; built), Q-125 (a promoted cashier keeps their PIN; built).
 - Manual check pending: the runbook steps marked unverified (Herd subdomains and HTTPS, Redis, the POS dev build on macOS).
 
+
+### Slice 9: POS screens (Q-126, Q-127)
+
+Branch: `slice-9-pos-screens`, base commit e2c13d1 (main after PR #13). Design: the design canvas "Locked: POS design v2" (claude.ai artifact, owner approved 2026-12-13).
+
+#### Plan (Q-127 to Q-131 details approved by the owner 2026-12-13)
+
+- POS only, on what the shell already supports: the sale screen (one card per product with its form, packs as a unit switch on each line, typed quantity, customer picker, tenders Cash / Card / Transfer (JazzCash, Easypaisa, Raast) / Credit with references, change, Pay), the bill discount (Q-127), lock, shift and pay-outs, the left menu with hide, sync status, POS settings that exist today, today's sales, and a bills list with reprint from the local documents (SYN-5).
+- Server: the store setting `max_discount_percent` on the store screen and in `/sync/state` (Q-127).
+- Hidden until their slices: Customers and khata payments, Returns, Prescriptions, Stock, Recalls (Q-126).
+
+#### Slices after this one (owner wants them for the pilot, 2026-12-13)
+
+- 10: one customer per phone and the name on the bill (Q-128; sale contract change).
+- 11: promo codes (Q-129; new table, `/sync/state` section, sale contract field).
+- 12: Urdu at the counter (Q-130).
+- 13: users edit their own name and photo (Q-131; new POS endpoint and column).
+
+#### Approved test list
+
+Server (PHPUnit):
+- `test_PRM_2_max_discount_percent_defaults_to_zero`
+- `test_PRM_2_owner_sets_max_discount_percent_on_store_screen` (whole percent, 0 to 100)
+- `test_PRM_2_manager_cannot_change_max_discount_percent`
+- `test_PRM_2_sync_state_sends_max_discount_percent`
+
+POS (Rust):
+- `test_PRM_2_bill_discount_spread_in_proportion_leftover_to_largest_lines`
+- `test_PRM_2_bill_discount_in_percent_spread_the_same_way`
+- `test_PRM_2_bill_discount_above_store_limit_refused`
+- `test_PRM_2_any_bill_discount_refused_when_limit_is_zero`
+- `test_SAF_2_line_discount_never_exceeds_line_amount`
+- `test_SAF_2_whole_packs_sold_as_base_units_priced_from_chosen_pack`
+- `test_SYN_5_bills_listed_from_local_documents_newest_first`
+- `test_SYN_5_reprint_prints_stored_bill_without_new_document`
+- `test_ACC_4_today_sales_total_by_tender`
+
+POS (Vitest):
+- `test_SAF_2_unit_switch_changes_pack_and_price`
+- `test_SAF_2_typed_quantity_updates_line_amount`
+- `test_ACC_4_transfer_needs_provider_and_reference`
+- `test_ACC_1_credit_needs_a_customer`
+- `test_PRM_2_bill_discount_above_limit_shows_refusal`
+- `test_ACC_1_customer_resets_to_walk_in_after_sale`
+- `test_SYN_7_log_out_locks_the_counter`
+- `test_SYN_5_sync_status_shows_bills_waiting`
+- `test_ACC_4_split_payment_adds_second_method_with_amount` (Q-134)
+
+Rewritten for the new controls, same names and rules (Q-133): `test_SYN_2_sale_screen_shows_receipt_only_after_save_confirmed`, `test_SYN_2_sale_screen_totals_are_integer_paisa`, `test_SAF_2_line_amount_rounds_down`, the ACC-4 split tenders test, both SYN-1 sale screen tests, the SYN-4 lapsed lease banner test.
+
+Added after the owner tried the app on the Mac (2026-12-14; Q-135 to Q-139), committed as "Slice 9 tests (fix 1)" (cd88624) and "(fix 2)" (2131336, a clippy doc lint only):
+
+- `test_CAT_1_sync_state_sends_product_form`
+- `test_CAT_1_manager_pins_product_for_counter_and_sync_sends_pinned_at`
+- `test_CAT_1_cashier_cannot_pin_product`
+- `test_CAT_1_pinned_at_is_per_branch`
+- `test_CAT_1_catalog_lists_pinned_first_oldest_first_then_by_name`
+- `test_CAT_1_catalog_carries_form`
+- `test_CAT_1_counter_shows_pinned_first_up_to_medicines_on_screen`
+- `test_ACC_4_split_payment_change_from_cash_part_only` (Q-138)
+- `test_SYN_2_journal_folder_chosen_with_folder_picker` (Q-135)
+
+Added after the owner's second try on the Mac (2026-12-14; Q-140 to Q-142), "Slice 9 tests (fix 3)" (806aa38) and "(fix 4)" (cadb9b5):
+
+- `test_SYN_2_journal_on_database_volume_accepted_with_warning`, replacing `test_SYN_2_journal_on_database_volume_refused` (owner rule change, Q-140, SYN-2 amended)
+- `test_ACC_4_split_payment_can_be_removed` (Q-141)
+- `test_ACC_4_split_payment_method_used_once` (Q-141)
+- `test_ACC_4_split_payments_reaching_bill_total_refused` (Q-141)
+- fix 4: the second half of `test_ACC_4_split_payment_change_from_cash_part_only` corrected after the arbiter confirmed it contradicted Q-141
+
+Added after the owner's third try on the Mac (2026-12-14; Q-143), "Slice 9 tests (fix 5)" (e0be711):
+
+- `test_SYN_7_signing_key_read_from_key_store_once` (Q-143, no Keychain prompt on every sale)
+- `test_SYN_5_sync_runs_after_sale_and_on_interval` (Q-143)
+- `test_SYN_5_bills_screen_refreshes_after_sync` (Q-143)
+- `test_SYN_2_same_disk_journal_warning_in_sync_popover_not_on_main_screen` (Q-143)
+- `test_SYN_2_settings_show_chosen_journal_folder_with_change_button` (Q-143)
+- `test_SYN_2_sale_saved_shows_toast_and_starts_new_bill` (Q-143)
+- `test_ACC_4_split_payment_remove_icon_beside_amount` (Q-143)
+- rewritten for Q-143 (no Next customer button): `test_SYN_2_sale_screen_shows_receipt_only_after_save_confirmed`, `test_ACC_1_customer_resets_to_walk_in_after_sale`
+
+"Slice 9 tests (fix 6)" (ffba340), after the screens were rebuilt to the design (Q-144, Q-145):
+
+- `test_SYN_5_bills_screen_refreshes_after_sync`: one business date for the shift, the bills and today's sales (Bills Today follows the business date, Q-145)
+- `SYN_6 shift panel closes with counted cash and shows variance`: "Cash counted" typed in rupees (arbiter under Q-144)
+- `SYN_8 shift open asks to confirm the date when the clock looks wrong`: opening float typed in rupees (Q-145)
+
+"Slice 9 tests (fix 7)" (52bd743), after review round 6 (Q-146: store name, shift summary print):
+
+- `test_TEN_3_tenants_create_sets_store_name`
+- `test_TEN_2_owner_changes_store_name_on_store_screen`
+- `test_SYN_5_sync_state_sends_store_name`
+- `test_SYN_5_store_name_kept_from_state`
+- `test_SYN_5_store_name_on_top_bar_and_lock_screen`
+- `test_SYN_6_shift_close_prints_summary`
+- `test_SYN_6_shift_summary_print_failure_shows_toast`
+
+Owner answers this slice: Q-126 to Q-146.
+
+#### Result
+
+- Tests: "Slice 9 tests" (de4234c), "Slice 9 tests (fix 1)" (cd88624, the owner's tweaks) and "(fix 2)" (2131336, clippy doc lint). Earlier sale screen tests rewritten in the first commit (Q-133).
+- Implementer on Sonnet 5.5 (owner choice, 2026-12-13). Implementation in 12 small commits: migration; discount limit service and store screen; `/sync/state` field; printer; lock; Rust discount, bills, reprint, today's sales; shell commands; stylesheet; sale screen; bills and today's sales; menu, top bar and sync status; lock, shift and banners restyled. Contract docs: `sync-api.yaml` (Q-132) and `core-tables.md`.
+- Review round 1: no blocking findings. Minors fixed: avatar initials (missing `current_user_id` command), "bills waiting" counts sales only, a reprint no longer opens the cash drawer, a discount above the bill says so. Not changed: the server value of `max_discount_percent` is clamped to 0 to 100 on the device; no test covers the loose "Unit" option for a product without a single-unit pack.
+- Result: server 255/255; Rust 91; Vitest 20; pint, rules:check (28 required rules), migration checksums, tsc, fmt, clippy clean.
+- Decisions by the implementer, for owner review: the cashier ID field is gone (sales, pay-outs and closings use the unlocked cashier); a product with only multi-unit packs gets a loose "Unit" option priced through its smallest pack (SAF-2); the customer button sits in the sale screen's toolbar; system font fallback, nothing fetched at run time.
+- Owner tweaks after trying the app (2026-12-14): lock screen staff cards, PIN boxes and number pad; Log out in the top bar; popovers anchored and closing on outside click or Esc (Q-139); Bills and Shift right panels (Q-137); split-payment change from the cash part (Q-138); journal folder picker with `tauri-plugin-dialog` (Q-135); pinned medicines, "Medicines on screen" and the form on product cards (Q-136; closes the earlier form gap).
+- Review round 2: one blocking finding, in this log (the fix-1 tests were missing from the list); fixed. Minors fixed: expected cash uses checked maths; the bill detail shows cash rounding. Not changed: the trigger also re-sends a product when its trade price or activation changes (harmless); no tests for `set_medicines_on_screen` gating, `bill_detail`, `shift_summary` or the SQLite v5 re-pull.
+- Owner's third try and design rebuild (2026-12-14; Q-143 to Q-146): subagents moved to Opus; `docs/design/pos/checklist.md` lists every design element; the screens were rebuilt element by element from `docs/design/pos/*.dc.html`. Tests fix 5 (e0be711), fix 6 (ffba340) and fix 7 (52bd743). New: auto-sync, cached signing key, toasts, Bills by business date, rupee inputs on the Shift screen, store name (`tenants.name`, migration 000018), shift summary print.
+- Review rounds 6 and 7: round 6 raised two blocking items for the owner (store name and other design gaps; the open-shift view against Q-137), answered in Q-146, and four minors, fixed. Round 7: no blocking or minor findings; the migration that lifts FORCE row-level security on `tenants` for the slug backfill inside one transaction was judged acceptable.
+- Result: server 262/262; Vitest 34/34; Rust 96; pint, rules:check (29 required rules), migration checksums, tsc, fmt, clippy clean. Implementation in 18 small commits (090dc77 to e9b315c).
+- Deferred by the owner: pack and unit names ("Strip of 10", "Tablet") to a later catalogue slice (Q-146). Demo products have no concept, so their cards show the default form icon.
+- Manual acceptance pending: the new screens in a live Tauri window on Windows 10 or 11; receipt, reprint and shift summary printing; the cash drawer on a sale and not on a reprint or shift summary.

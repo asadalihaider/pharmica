@@ -1,15 +1,30 @@
-// The shell's window: registration, cashier ID, sync, the sale screen and the shift panel, and
-// (slice 7) the lock screen, the journal and lease banners and the journal folder setting.
-// The commands are in src-tauri/src/app.rs.
+// The shell's window in the approved POS design (docs/design/pos; Q-126, Q-142, Q-143, Q-144):
+// the left menu with its hide button, the top bar as Main.dc.html (Register, the shift and branch
+// chips, the customer chip, sync status, today's sales, language, POS settings and the avatar
+// menu) or, on Bills and Shift, as their design files (title and subtitle, sync chip, avatar),
+// and the sale, bills and shift screens filling the window. Registration, the lock screen, the
+// journal and lease banners and the journal folder setting come from slices 4 to 7. The commands
+// are in src-tauri/src/app.rs. Customers, Returns, Rx, Stock and Recalls stay out of the menu
+// until their slices (Q-126).
+//
+// Sync runs by itself (Q-143): right after each saved sale, pay-out and shift close, and every
+// 60 seconds; a failed attempt is silent (the sync popover shows the last error) and is tried
+// again next time. The Bills screen reads its list again after every sync.
 import { invoke } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type CashierItem, type LockApi, LockScreen } from "./LockScreen";
+import { open as chooseDirectory } from "@tauri-apps/plugin-dialog";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Bill, type BillDetail, type BillsApi, BillsScreen } from "./BillsScreen";
+import { backdropClose, useEscape, usePopoverDismiss } from "./dismiss";
+import { ROLE_LABELS, clockLabel, dateLabel, initialsOf, instantDateLabel, localYmd, shortRupees } from "./format";
+import { type CashierItem, type LockApi, LockScreen, displayName } from "./LockScreen";
 import {
   type CatalogPack,
   type Completed,
   type CustomerSummary,
   type SaleApi,
   type SaleDraft,
+  type SaleSlots,
+  DEFAULT_MEDICINES_ON_SCREEN,
   SaleScreen,
 } from "./SaleScreen";
 import {
@@ -20,10 +35,14 @@ import {
   type ShiftApi,
   type ShiftClosing,
   ShiftPanel,
+  type ShiftSummary,
 } from "./ShiftPanel";
 import { type ShellStatus, StatusBanners } from "./StatusBanners";
+import { type TodaySales, TodaySalesModal } from "./TodaySalesModal";
 
 type Identity = { device_id: number; branch_code: string; device_code: string; install_epoch: number };
+
+type View = "sale" | "bills" | "shift";
 
 const utcOffsetMinutes = () => -new Date().getTimezoneOffset();
 
@@ -32,6 +51,12 @@ const api: SaleApi = {
   completeSale: (sale: SaleDraft) => invoke<Completed>("complete_sale", { sale, utcOffsetMinutes: utcOffsetMinutes() }),
   searchCustomers: (query: string) => invoke<CustomerSummary[]>("search_customers", { query }),
   createCustomer: (name: string, phone: string) => invoke<CustomerSummary>("create_customer", { name, phone }),
+};
+
+const billsApi: BillsApi = {
+  bills: () => invoke<Bill[]>("bills"),
+  detail: (docId: string) => invoke<BillDetail>("bill_detail", { docId }),
+  reprint: (docId: string) => invoke<void>("reprint", { docId }),
 };
 
 const shiftApi: ShiftApi = {
@@ -47,6 +72,8 @@ const shiftApi: ShiftApi = {
         }),
   recordPayout: (payout: PayoutDraft) => invoke("record_payout", { payout, utcOffsetMinutes: utcOffsetMinutes() }),
   closeShift: (close: CloseDraft) => invoke<ShiftClosing>("close_shift", { close, utcOffsetMinutes: utcOffsetMinutes() }),
+  summary: () => invoke<ShiftSummary | null>("shift_summary"),
+  todaySales: () => invoke<TodaySales>("today_sales", { utcOffsetMinutes: utcOffsetMinutes() }),
 };
 
 const lockApi: LockApi = {
@@ -57,43 +84,236 @@ const lockApi: LockApi = {
 /** How often the shell is ticked: the lease checkpoint and the inactivity lock (Q-078, Q-079). */
 const TICK_MS = 30_000;
 
+/** How often the counter syncs by itself (Q-143). */
+const SYNC_MS = 60_000;
+
 /** Input is reported to the shell at most this often. */
 const TOUCH_MS = 5_000;
+
+/** The keyboard shortcuts (Main.dc.html; Q-143). */
+const SHORTCUTS: [string, string][] = [
+  ["F2", "Search medicines"],
+  ["F4", "Customer"],
+  ["F9", "Lock the counter"],
+  ["F12", "Pay"],
+  ["Shift + ?", "Show all shortcuts"],
+  ["Esc", "Close a dialog or popover"],
+];
+
+// Styles from the design files, kept as they write them.
+const iconButton: CSSProperties = {
+  height: 40,
+  minWidth: 40,
+  padding: "0 9px",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 6,
+  border: "1px solid #ECEEF4",
+  borderRadius: 11,
+  background: "#FFFFFF",
+  color: "#4A5068",
+  fontSize: 13,
+  fontWeight: 500,
+};
+const railItem: CSSProperties = {
+  width: 64,
+  height: 54,
+  border: 0,
+  borderRadius: 13,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 3,
+  fontSize: 11,
+  fontWeight: 500,
+  background: "transparent",
+  color: "#6B7187",
+  padding: 0,
+};
+const sectionHead: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+  marginTop: 6,
+  fontSize: 12,
+  fontWeight: 600,
+  letterSpacing: ".8px",
+  color: "#4B3A99",
+};
+const settingCard: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 14,
+  padding: "14px 16px",
+  border: "1px solid #ECEEF4",
+  borderRadius: 14,
+  background: "#FFFFFF",
+  textAlign: "left",
+};
+const outlineButton: CSSProperties = {
+  height: 42,
+  padding: "0 16px",
+  border: "1px solid #E3E6EF",
+  borderRadius: 10,
+  background: "#FFFFFF",
+  fontSize: 14,
+  fontWeight: 500,
+};
+
+function Svg({ size, width, children }: { size: number; width?: number; children: ReactNode }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={width ?? 2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+
+function SectionIcon({ path }: { path: string }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6D4AFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={path} />
+    </svg>
+  );
+}
+
+function Avatar({ initials, size = 38 }: { initials: string; size?: number }) {
+  return (
+    <span style={{ width: size, height: size, flex: "none", borderRadius: "50%", background: "linear-gradient(135deg, #8B6CFF, #5B3FE0)", color: "#FFFFFF", fontWeight: 600, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+      {initials}
+    </span>
+  );
+}
+
+/** Focus is in a field the cashier types into, where "?" is just a character. */
+function typingIn(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
+}
+
+function message(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
 
 export function App() {
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [code, setCode] = useState("");
-  const [cashier, setCashier] = useState("");
-  const [status, setStatus] = useState<string | null>(null);
-  const [generation, setGeneration] = useState(0);
+  const [regStatus, setRegStatus] = useState<string | null>(null);
   const [shellStatus, setShellStatus] = useState<ShellStatus | null>(null);
   // The shell opens locked (Q-085).
   const [locked, setLocked] = useState(true);
   // Only an owner or manager who unlocked the POS may change its settings (Q-088).
   const [mayChangeSettings, setMayChangeSettings] = useState(false);
-  const [journalFolder, setJournalFolder] = useState("");
+  // How many medicines the sale screen shows before a search: a setting of this counter (Q-136).
+  const [medicinesOnScreen, setMedicinesOnScreen] = useState(DEFAULT_MEDICINES_ON_SCREEN);
+  const [medicinesDraft, setMedicinesDraft] = useState(String(DEFAULT_MEDICINES_ON_SCREEN));
+  const [view, setView] = useState<View>("sale");
+  const [railOpen, setRailOpen] = useState(true);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [todayOpen, setTodayOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [settingsNote, setSettingsNote] = useState<string | null>(null);
+  const [user, setUser] = useState<{ name: string; role: string } | null>(null);
+  const [shift, setShift] = useState<Shift | null>(null);
+  const [todayTotal, setTodayTotal] = useState<number | null>(null);
+  // The last shift's business date when none is open, from today_sales (Q-145).
+  const [lastBusinessDate, setLastBusinessDate] = useState<string | null>(null);
+  // The last sync attempt's error, shown only in the sync popover (Q-143).
+  const [syncError, setSyncError] = useState<string | null>(null);
+  // Counts finished syncs: screens that list documents read them again (Q-143).
+  const [syncCount, setSyncCount] = useState(0);
+  const [slots, setSlots] = useState<SaleSlots>({ customer: null, addCustomer: null });
   const lastTouch = useRef(0);
+  const syncing = useRef(false);
+  const syncAnchor = useRef<HTMLDivElement>(null);
+  const accountAnchor = useRef<HTMLDivElement>(null);
+  const closeSync = useCallback(() => setSyncOpen(false), []);
+  const closeAccount = useCallback(() => setAccountOpen(false), []);
+  const closeSettings = useCallback(() => {
+    setSettingsOpen(false);
+    setSettingsNote(null);
+  }, []);
+  const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
+  usePopoverDismiss(syncOpen, syncAnchor, closeSync);
+  usePopoverDismiss(accountOpen, accountAnchor, closeAccount);
+  useEscape(settingsOpen, closeSettings);
+  useEscape(shortcutsOpen, closeShortcuts);
+
+  const customerSlot = useCallback((el: HTMLDivElement | null) => setSlots((s) => (s.customer === el ? s : { ...s, customer: el })), []);
+  const addCustomerSlot = useCallback((el: HTMLDivElement | null) => setSlots((s) => (s.addCustomer === el ? s : { ...s, addCustomer: el })), []);
 
   useEffect(() => {
-    invoke<Identity | null>("identity").then(setIdentity, (e) => setStatus(String(e)));
+    invoke<Identity | null>("identity").then(setIdentity, (e) => setRegStatus(String(e)));
   }, []);
 
   const refreshStatus = useCallback(() => {
-    invoke<ShellStatus>("status").then(setShellStatus, (e) => setStatus(String(e)));
-    invoke<boolean>("may_change_settings").then(setMayChangeSettings, (e) => setStatus(String(e)));
+    invoke<ShellStatus>("status").then(
+      (s) => s && setShellStatus(s),
+      () => undefined,
+    );
+    invoke<boolean>("may_change_settings").then(
+      (may) => setMayChangeSettings(may === true),
+      () => undefined,
+    );
   }, []);
+
+  // The shift chip and today's total on the top bar.
+  const refreshCounter = useCallback(() => {
+    invoke<Shift | null>("current_shift").then(
+      (s) => setShift(s ?? null),
+      () => undefined,
+    );
+    invoke<TodaySales | null>("today_sales", { utcOffsetMinutes: utcOffsetMinutes() }).then(
+      (t) => {
+        setTodayTotal(t ? t.total_paisa : null);
+        setLastBusinessDate(t?.business_date ?? null);
+      },
+      () => undefined,
+    );
+  }, []);
+
+  /** One sync; silent when it fails (Q-143). */
+  const runSync = useCallback(async () => {
+    if (syncing.current) return;
+    syncing.current = true;
+    try {
+      await invoke("sync");
+      setSyncError(null);
+    } catch (e) {
+      setSyncError(message(e));
+    } finally {
+      syncing.current = false;
+      setSyncCount((n) => n + 1);
+      refreshStatus();
+      refreshCounter();
+    }
+  }, [refreshStatus, refreshCounter]);
 
   // The tick saves the lease checkpoint and reports the lock state, and who may change settings.
   useEffect(() => {
     if (identity === null) return;
     const tick = () => {
-      invoke<boolean>("tick").then(setLocked, (e) => setStatus(String(e)));
+      invoke<boolean>("tick").then(
+        (l) => setLocked(l === true),
+        () => undefined,
+      );
       refreshStatus();
+      refreshCounter();
     };
     tick();
     const timer = setInterval(tick, TICK_MS);
     return () => clearInterval(timer);
-  }, [identity, refreshStatus]);
+  }, [identity, refreshStatus, refreshCounter]);
+
+  // Sync every 60 seconds while the counter is open (Q-143).
+  useEffect(() => {
+    if (identity === null) return;
+    const timer = setInterval(() => void runSync(), SYNC_MS);
+    return () => clearInterval(timer);
+  }, [identity, runSync]);
 
   // Keys and clicks are input; a locked POS stays locked until a PIN unlocks it.
   useEffect(() => {
@@ -103,8 +323,8 @@ export function App() {
       if (now - lastTouch.current < TOUCH_MS) return;
       lastTouch.current = now;
       invoke("touch").then(
-        () => invoke<boolean>("is_locked").then(setLocked),
-        (e) => setStatus(String(e)),
+        () => invoke<boolean>("is_locked").then((l) => setLocked(l === true)),
+        () => undefined,
       );
     };
     window.addEventListener("keydown", onInput);
@@ -115,118 +335,582 @@ export function App() {
     };
   }, [identity]);
 
-  async function setJournal() {
+  // The name and role on the avatar: whoever unlocked the counter.
+  useEffect(() => {
+    if (identity === null || locked) return;
+    Promise.all([invoke<number | null>("current_user_id"), invoke<CashierItem[] | null>("cashiers")]).then(
+      ([id, list]) => {
+        const me = list?.find((c) => c.user_id === id);
+        setUser(me ? { name: displayName(me.name), role: me.role ? (ROLE_LABELS[me.role] ?? me.role) : "" } : null);
+      },
+      () => setUser(null),
+    );
+  }, [identity, locked]);
+
+  // The medicines-on-screen setting of this counter, read once the counter is unlocked.
+  useEffect(() => {
+    if (identity === null || locked) return;
+    invoke<number | null>("medicines_on_screen").then(
+      (n) => {
+        const value = typeof n === "number" && n >= 1 ? n : DEFAULT_MEDICINES_ON_SCREEN;
+        setMedicinesOnScreen(value);
+        setMedicinesDraft(String(value));
+      },
+      () => undefined,
+    );
+  }, [identity, locked]);
+
+  const logOut = useCallback(async () => {
+    setAccountOpen(false);
     try {
-      await invoke("set_journal_folder", { folder: journalFolder.trim() });
-      setStatus("Journal folder set");
+      await invoke("lock");
+      setLocked(true);
+    } catch {
+      // The tick reports the lock state again.
+    }
+  }, []);
+
+  // F9 locks the counter; Shift + ? shows all shortcuts (Main.dc.html, Q-143).
+  useEffect(() => {
+    if (identity === null || locked) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "F9") {
+        e.preventDefault();
+        void logOut();
+      } else if (e.key === "?" && !typingIn(e.target)) {
+        e.preventDefault();
+        setShortcutsOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [identity, locked, logOut]);
+
+  // The journal folder is picked with the system folder dialog, never typed (SYN-2, Q-135); the
+  // shell checks it. Cancelling sets nothing.
+  async function chooseJournalFolder() {
+    try {
+      const picked = await chooseDirectory({ directory: true, multiple: false, title: "Choose the journal folder" });
+      if (typeof picked !== "string") return;
+      await invoke("set_journal_folder", { folder: picked });
+      setSettingsNote("Journal folder set.");
     } catch (e) {
-      setStatus(`Journal folder not set: ${String(e)}`);
+      setSettingsNote(`Journal folder not set: ${message(e)}`);
     }
     refreshStatus();
   }
 
-  const saleApi = useMemo(() => ({ ...api }), [generation]);
-  // The lease is checked at shift close (SYN-4): refresh the banners after a closing.
+  async function saveSettings() {
+    const text = medicinesDraft.trim();
+    const count = /^[0-9]{1,3}$/.test(text) ? Number(text) : 0;
+    if (count < 1 || count > 500) {
+      setSettingsNote("Medicines on screen must be a whole number from 1 to 500.");
+      return;
+    }
+    try {
+      await invoke("set_medicines_on_screen", { count });
+      setMedicinesOnScreen(count);
+      closeSettings();
+    } catch (e) {
+      setSettingsNote(`Not saved: ${message(e)}`);
+    }
+  }
+
+  // The catalog is read again after every sync.
+  const saleApi = useMemo(() => ({ ...api }), [syncCount]);
+  // Cashiers synced while locked can unlock without losing what is typed (Q-085).
+  const lockScreenApi = useMemo(() => ({ ...lockApi }), [syncCount]);
+  // Shift actions sync straight after (Q-143); the lease is checked at shift close (SYN-4).
   const panelApi = useMemo<ShiftApi>(
     () => ({
       ...shiftApi,
+      openShift: async (float: number, date?: string) => {
+        const opened = await shiftApi.openShift(float, date);
+        refreshCounter();
+        return opened;
+      },
+      recordPayout: async (payout: PayoutDraft) => {
+        const done = await shiftApi.recordPayout(payout);
+        void runSync();
+        return done;
+      },
       closeShift: async (close: CloseDraft) => {
         const done = await shiftApi.closeShift(close);
         refreshStatus();
+        void runSync();
         return done;
       },
     }),
-    [generation, refreshStatus],
+    [refreshStatus, refreshCounter, runSync],
   );
+  const loadToday = useCallback(() => invoke<TodaySales>("today_sales", { utcOffsetMinutes: utcOffsetMinutes() }), [todayOpen]);
+  const onSaved = useCallback(() => {
+    refreshCounter();
+    void runSync();
+  }, [refreshCounter, runSync]);
 
   async function register() {
     try {
       setIdentity(await invoke<Identity>("register", { code: code.trim() }));
-      await sync();
+      await runSync();
     } catch (e) {
-      setStatus(String(e));
+      setRegStatus(String(e));
     }
-  }
-
-  async function sync() {
-    try {
-      await invoke("sync");
-      setStatus("Synced");
-      setGeneration((g) => g + 1);
-    } catch (e) {
-      setStatus(`Not synced: ${String(e)}`);
-    }
-    refreshStatus();
   }
 
   if (identity === null) {
     return (
-      <main>
+      <main className="reg">
+        <h2>Register this counter</h2>
         <label>
           Enrolment code
           <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} />
         </label>
-        <button type="button" onClick={register}>
+        <button type="button" className="primary" onClick={register}>
           Register this counter
         </button>
-        {status && <p role="status">{status}</p>}
+        {regStatus && <p role="status">{regStatus}</p>}
       </main>
     );
   }
 
-  const cashierUserId = /^[1-9][0-9]*$/.test(cashier) ? Number(cashier) : undefined;
+  const counter = identity.device_code;
+  const waiting = shellStatus?.bills_waiting ?? 0;
+  const lastSync = shellStatus?.last_sync_at ?? null;
+  const syncedText = lastSync ? `Synced ${clockLabel(lastSync)}` : "Synced";
+  const journalOk = shellStatus?.journal_status === "ok";
+  const sameDisk = journalOk && shellStatus?.journal_same_volume === true;
+  const journalText = shellStatus?.journal_status === "missing" ? "Folder not set" : shellStatus?.journal_status === "failing" ? "Failing" : sameDisk ? "On this computer's own disk" : "Working";
+  const licenceText = shellStatus?.lease_lapsed
+    ? "Lapsed: sync to sell"
+    : shellStatus?.lease_expires_at
+      ? `Valid to ${instantDateLabel(shellStatus.lease_expires_at)}`
+      : "Valid";
+  const lastSyncToday = lastSync !== null && new Date(lastSync).toDateString() === new Date().toDateString();
+  const myInitials = user ? initialsOf(user.name) : "";
+  const roleLine = `${user?.role || "Cashier"} · Counter ${counter}`;
+
+  const views: { id: View; label: string; icon: ReactNode }[] = [
+    {
+      id: "sale",
+      label: "Sale",
+      icon: (
+        <>
+          <circle cx="9" cy="20" r="1.4" />
+          <circle cx="18" cy="20" r="1.4" />
+          <path d="M2 3h3l2.6 12.2a1.6 1.6 0 0 0 1.6 1.3h8.7a1.6 1.6 0 0 0 1.6-1.2L22 7H6" />
+        </>
+      ),
+    },
+    {
+      id: "bills",
+      label: "Bills",
+      icon: (
+        <>
+          <path d="M6 2h12v20l-3-2-3 2-3-2-3 2z" />
+          <path d="M9 7h6M9 11h6M9 15h4" />
+        </>
+      ),
+    },
+    { id: "shift", label: "Shift", icon: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /> },
+  ];
+
+  const syncChip =
+    view === "sale" ? (
+      <button
+        type="button"
+        aria-label="Sync status"
+        aria-expanded={syncOpen}
+        onClick={() => setSyncOpen((open) => !open)}
+        style={{ height: 40, display: "flex", alignItems: "center", gap: 7, padding: "0 12px", border: `1px solid ${waiting ? "#FFD9B0" : "#CFEFE0"}`, borderRadius: 11, background: waiting ? "#FFF6EA" : "#F0FBF6", color: waiting ? "#B4580C" : "#0E8A5F", fontSize: 13, fontWeight: 500 }}
+      >
+        <Svg size={18}>
+          <path d="M17.5 19a4.5 4.5 0 0 0 .5-9 6 6 0 0 0-11.7 1.5A4 4 0 0 0 7 19z" />
+          <path d="M9.5 14l2 2 3.5-3.5" />
+        </Svg>
+        {waiting ? `${waiting} to upload` : syncedText}
+      </button>
+    ) : (
+      <button
+        type="button"
+        aria-label="Sync status"
+        aria-expanded={syncOpen}
+        onClick={() => setSyncOpen((open) => !open)}
+        style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 500, border: 0, color: waiting ? "#B4580C" : "#0E8A5F", background: waiting ? "#FFF3E6" : "#E6F8F0", padding: view === "bills" ? "7px 12px" : "6px 12px", borderRadius: view === "bills" ? 10 : 999 }}
+      >
+        <span style={{ width: 7, height: 7, borderRadius: "50%", background: waiting ? "#F59E0B" : "#10B981" }} />
+        {waiting ? `${waiting} to upload` : syncedText}
+      </button>
+    );
+
+  const syncPopover = syncOpen && (
+    <div style={{ position: "absolute", top: "calc(100% + 8px)", right: 0, zIndex: 30, width: 340, background: "#FFFFFF", borderRadius: 16, padding: 12, display: "flex", flexDirection: "column", gap: 10, boxShadow: "0 16px 40px rgba(30,34,53,.18)", border: "1px solid #ECEEF4" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: 12, borderRadius: 12, background: waiting ? "#FFF6EA" : "#ECF9F2" }}>
+        <span style={{ width: 40, height: 40, flex: "none", borderRadius: 10, background: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={waiting ? "#B4580C" : "#0E8A5F"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M17.5 19a4.5 4.5 0 0 0 .5-9 6 6 0 0 0-11.7 1.5A4 4 0 0 0 7 19z" />
+          </svg>
+        </span>
+        <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <span style={{ fontSize: 15, fontWeight: 600 }}>{waiting ? `${waiting} ${waiting === 1 ? "bill" : "bills"} waiting to upload` : "All sales are synced"}</span>
+          <span style={{ fontSize: 12, color: "#4A5068" }}>{waiting ? "They upload on their own when the internet is back." : "Nothing is waiting on this counter."}</span>
+        </span>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 }}>
+        <div style={{ padding: "10px 12px", border: "1px solid #ECEEF4", borderRadius: 12, display: "flex", flexDirection: "column" }}>
+          <span style={{ fontSize: 20, fontWeight: 600 }}>{waiting}</span>
+          <span style={{ fontSize: 12, color: "#8A90A6" }}>Bills waiting to upload</span>
+        </div>
+        <div style={{ padding: "10px 12px", border: "1px solid #ECEEF4", borderRadius: 12, display: "flex", flexDirection: "column" }}>
+          <span style={{ fontSize: 20, fontWeight: 600 }}>{lastSync ? clockLabel(lastSync) : "—"}</span>
+          <span style={{ fontSize: 12, color: "#8A90A6" }}>{lastSync ? (lastSyncToday ? "Last sync today" : `Last sync ${instantDateLabel(lastSync)}`) : "Not synced yet"}</span>
+        </div>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", fontSize: 13 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "7px 2px", borderBottom: "1px solid #F0F1F6" }}>
+          <span style={{ color: "#6B7187" }}>Prices and customers</span>
+          <span>{lastSync === null ? "Not synced yet" : syncError === null ? "Up to date" : `As of ${clockLabel(lastSync)}`}</span>
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "7px 2px", borderBottom: "1px solid #F0F1F6" }}>
+          <span style={{ color: "#6B7187" }}>Journal backup</span>
+          <span style={{ color: journalOk && !sameDisk ? undefined : "#B4580C", textAlign: "right" }}>{journalText}</span>
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "7px 2px" }}>
+          <span style={{ color: "#6B7187" }}>Licence</span>
+          <span style={{ color: shellStatus?.lease_lapsed ? "#D6334F" : undefined }}>{licenceText}</span>
+        </div>
+      </div>
+      {syncError !== null && <span style={{ fontSize: 12, color: "#D6334F" }}>Last try did not sync: {syncError}</span>}
+      <button type="button" onClick={() => void runSync()} style={{ height: 44, border: 0, borderRadius: 12, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}>
+        Sync now
+      </button>
+      <span style={{ fontSize: 12, color: "#8A90A6", textAlign: "center" }}>Bills are safe on this counter even when offline.</span>
+    </div>
+  );
+
+  const accountButton = (
+    <div ref={accountAnchor} style={{ position: "relative", ...(view === "sale" ? {} : { paddingLeft: 16, borderLeft: "1px solid #ECEEF4" }) }}>
+      <button type="button" aria-label="Your account" aria-haspopup="menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((open) => !open)} style={{ display: "flex", alignItems: "center", gap: 10, padding: 0, border: 0, background: "transparent" }}>
+        <Avatar initials={myInitials} />
+        <span style={{ display: "flex", flexDirection: "column", textAlign: "left" }}>
+          <span style={{ fontSize: 14, fontWeight: 500, whiteSpace: "nowrap" }}>{user?.name ?? ""}</span>
+          <span style={{ fontSize: 12, color: "#6B7187" }}>{user?.role ?? ""}</span>
+        </span>
+      </button>
+      {accountOpen && (
+        <div role="menu" style={{ position: "absolute", top: "calc(100% + 10px)", right: 0, zIndex: 30, width: 250, background: "#FFFFFF", border: "1px solid #ECEEF4", borderRadius: 14, padding: 8, boxShadow: "0 18px 40px rgba(30,34,53,.16)", display: "flex", flexDirection: "column", gap: 2 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 8px 12px", borderBottom: "1px solid #F0F1F6", marginBottom: 4 }}>
+            <Avatar initials={myInitials} />
+            <span style={{ display: "flex", flexDirection: "column" }}>
+              <span style={{ fontSize: 14, fontWeight: 600 }}>{user?.name ?? ""}</span>
+              <span style={{ fontSize: 12, color: "#6B7187" }}>{roleLine}</span>
+            </span>
+          </div>
+          <button
+            type="button"
+            role="menuitem"
+            aria-disabled="true"
+            disabled
+            title="My profile is coming soon"
+            style={{ width: "100%", height: 40, display: "flex", alignItems: "center", gap: 10, padding: "0 12px", border: 0, borderRadius: 9, background: "transparent", fontSize: 14, fontWeight: 500, textAlign: "left", color: "#A3A8BA" }}
+          >
+            <Svg size={18}>
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 21c1-4 4-6 8-6s7 2 8 6" />
+            </Svg>
+            <span style={{ flex: 1 }}>My profile</span>
+            <span style={{ fontSize: 11, fontWeight: 500, color: "#8A90A6", background: "#F3F4F8", borderRadius: 6, padding: "2px 6px" }}>coming soon</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => void logOut()}
+            style={{ width: "100%", height: 40, display: "flex", alignItems: "center", gap: 10, padding: "0 12px", border: 0, borderRadius: 9, background: "transparent", fontSize: 14, fontWeight: 500, textAlign: "left", color: "#D6334F" }}
+          >
+            <Svg size={18}>
+              <path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h10" />
+            </Svg>
+            Log out
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  // The counter's business date: the open shift's, else the last shift's (Q-145).
+  const businessDate = shift?.business_date ?? lastBusinessDate ?? localYmd();
+  const subtitle =
+    view === "bills"
+      ? `Counter ${counter} · reprint a receipt or start a return`
+      : `Counter ${counter} · business date ${dateLabel(businessDate)}`;
+
+  const lockFooter = `${lastSync ? `Synced ${clockLabel(lastSync)}` : "Not synced yet"} · licence ${shellStatus?.lease_lapsed ? "lapsed" : "valid"}`;
 
   return (
     <>
-      {shellStatus && <StatusBanners status={shellStatus} />}
       {locked && (
-        <>
-          {/* Remounted after a sync, so cashiers synced while locked can unlock (Q-085). */}
+        <div style={{ position: "fixed", inset: 0, zIndex: 100 }}>
           <LockScreen
-            key={generation}
-            api={lockApi}
+            api={lockScreenApi}
+            branchCode={identity.branch_code}
+            deviceCode={identity.device_code}
+            storeName={shellStatus?.store_name}
+            footer={lockFooter}
             onUnlocked={() => {
               setLocked(false);
               refreshStatus();
+              refreshCounter();
             }}
           />
-          <button type="button" onClick={sync}>
-            Sync
-          </button>
-          {status && <p role="status">{status}</p>}
-        </>
+        </div>
       )}
       {/* Kept mounted while locked, so the sale in progress is not lost (SYN-7). */}
-      <div hidden={locked}>
-      <header>
-        {identity.branch_code}-{identity.device_code}-E{identity.install_epoch}{" "}
-        <label>
-          Cashier user ID
-          <input inputMode="numeric" value={cashier} onChange={(e) => setCashier(e.target.value)} />
-        </label>
-        <button type="button" onClick={sync}>
-          Sync
-        </button>
-        {status && <span role="status">{status}</span>}
-      </header>
-      <SaleScreen api={saleApi} cashierUserId={cashierUserId} leaseLapsed={shellStatus?.lease_lapsed ?? false} />
-      <ShiftPanel api={panelApi} cashierUserId={cashierUserId} />
-      <section>
-        <h2>Settings (owner or manager)</h2>
-        {mayChangeSettings ? (
-          <>
-            <label>
-              Journal folder (on a USB stick or second drive)
-              <input value={journalFolder} onChange={(e) => setJournalFolder(e.target.value)} />
-            </label>
-            <button type="button" onClick={setJournal}>
-              Set journal folder
+      <div hidden={locked} style={{ position: "relative", width: "100%", minWidth: 1280, height: "100vh", minHeight: 720, boxSizing: "border-box", display: "flex", color: "#1E2235", background: "#F6F7FB", fontVariantNumeric: "tabular-nums" }}>
+        {railOpen && (
+          <nav aria-label="Main" style={{ width: 84, flex: "none", background: "#FFFFFF", borderRight: "1px solid #ECEEF4", display: "flex", flexDirection: "column", alignItems: "center", padding: "12px 0", gap: 4 }}>
+            <span style={{ width: 42, height: 42, borderRadius: 13, background: "linear-gradient(135deg, #8B6CFF, #5B3FE0)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 12, boxShadow: "0 6px 14px rgba(109,74,255,.35)" }}>
+              <svg width="19" height="19" viewBox="0 0 18 18" aria-hidden="true">
+                <path d="M6 0h6v6h6v6h-6v6H6v-6H0V6h6z" fill="#FFFFFF" />
+              </svg>
+            </span>
+            {views.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                title={v.label}
+                aria-current={view === v.id ? "page" : undefined}
+                onClick={() => {
+                  setView(v.id);
+                  setSyncOpen(false);
+                  setAccountOpen(false);
+                }}
+                style={{ ...railItem, ...(view === v.id ? { background: "#F1EDFF", color: "#6D4AFF" } : {}) }}
+              >
+                <Svg size={21}>{v.icon}</Svg>
+                {v.label}
+              </button>
+            ))}
+            <div style={{ flex: 1 }} />
+            <button type="button" title="Lock" onClick={() => void logOut()} style={railItem}>
+              <Svg size={21}>
+                <rect x="5" y="11" width="14" height="10" rx="2" />
+                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+              </Svg>
+              Lock
             </button>
-          </>
-        ) : (
-          <p>Only an owner or manager who unlocked the POS can change settings.</p>
+          </nav>
         )}
-      </section>
+        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+          <header style={{ height: view === "sale" ? 64 : 68, flex: "none", display: "flex", alignItems: "center", gap: view === "shift" ? 18 : 14, padding: view === "sale" ? "0 20px" : "0 24px", background: "#FFFFFF", borderBottom: "1px solid #ECEEF4" }}>
+            <button
+              type="button"
+              aria-label="Show or hide the menu"
+              aria-expanded={railOpen}
+              onClick={() => setRailOpen((open) => !open)}
+              style={{ width: 40, height: 40, flex: "none", display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid #ECEEF4", borderRadius: 11, background: "#FFFFFF", color: "#4A5068", padding: 0 }}
+            >
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+            {view === "sale" ? (
+              <>
+                <span style={{ fontSize: 17, fontWeight: 600 }}>Register</span>
+                <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 500, color: shift ? "#0E8A5F" : "#6B7187", background: shift ? "#E6F8F0" : "#F3F4F8", padding: "5px 10px", borderRadius: 8, whiteSpace: "nowrap" }}>
+                  <span style={{ width: 6, height: 6, borderRadius: "50%", background: shift ? "#10B981" : "#A3A8BA" }} />
+                  {shift ? "SHIFT OPEN" : "NO SHIFT OPEN"}
+                </span>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, height: 44, padding: "0 14px 0 6px", borderRadius: 12, background: "#F1EDFF", flex: "none" }}>
+                  <span style={{ width: 32, height: 32, borderRadius: 9, background: "#6D4AFF", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M3 21V9l9-6 9 6v12" />
+                      <path d="M9 21v-7h6v7" />
+                    </svg>
+                  </span>
+                  <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.2 }}>
+                    <span style={{ fontSize: 10, fontWeight: 500, letterSpacing: ".6px", color: "#6D4AFF" }}>BRANCH</span>
+                    <span style={{ fontSize: 14, fontWeight: 500, whiteSpace: "nowrap" }}>
+                      {shellStatus?.store_name ? shellStatus.store_name : `Branch ${identity.branch_code}`} · {counter}
+                    </span>
+                  </span>
+                </div>
+                <div ref={customerSlot} style={{ display: "contents" }} />
+              </>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ fontSize: 19, fontWeight: 600 }}>{view === "bills" ? "Bills" : "Shift"}</span>
+                <span style={{ fontSize: 13, color: "#6B7187" }}>{subtitle}</span>
+              </div>
+            )}
+            <div style={{ flex: 1 }} />
+            <div ref={syncAnchor} style={{ position: "relative" }}>
+              {syncChip}
+              {syncPopover}
+            </div>
+            {view === "sale" && (
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <div ref={addCustomerSlot} style={{ display: "contents" }} />
+                <button type="button" onClick={() => setTodayOpen(true)} aria-label="Today's sales" title="Today's sales" style={iconButton}>
+                  <Svg size={19} width={1.9}>
+                    <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+                  </Svg>
+                  {todayTotal === null ? "" : shortRupees(todayTotal)}
+                </button>
+                <button type="button" disabled aria-label="Language" title="Language: English and اردو are coming soon" style={{ ...iconButton, color: "#A3A8BA", cursor: "not-allowed" }}>
+                  <Svg size={19} width={1.9}>
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+                  </Svg>
+                  EN
+                </button>
+                <button type="button" onClick={() => setSettingsOpen(true)} aria-label="POS settings" title="POS settings" style={iconButton}>
+                  <Svg size={19} width={1.9}>
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+                  </Svg>
+                  {shellStatus && !journalOk && <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#F59E0B" }} title="Journal drive not set" />}
+                </button>
+              </div>
+            )}
+            {accountButton}
+          </header>
+          {shellStatus && <StatusBanners status={shellStatus} />}
+          <div className="content" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+            {/* Kept mounted on every screen, so the sale in progress is not lost. */}
+            <div hidden={view !== "sale"} style={{ flex: 1, minHeight: 0, display: view === "sale" ? "flex" : undefined }}>
+              <SaleScreen
+                api={saleApi}
+                leaseLapsed={shellStatus?.lease_lapsed ?? false}
+                maxDiscountPercent={shellStatus?.max_discount_percent ?? 0}
+                medicinesOnScreen={medicinesOnScreen}
+                active={view === "sale" && !locked && !settingsOpen && !todayOpen && !shortcutsOpen}
+                slots={slots}
+                onSaved={onSaved}
+              />
+            </div>
+            {view === "bills" && <BillsScreen api={billsApi} refreshKey={syncCount} businessDate={businessDate} />}
+            {view === "shift" && <ShiftPanel api={panelApi} />}
+          </div>
+        </div>
+
+        {todayOpen && <TodaySalesModal load={loadToday} deviceCode={counter} onClose={() => setTodayOpen(false)} />}
+
+        {shortcutsOpen && (
+          <div style={{ position: "fixed", inset: 0, zIndex: 40, background: "rgba(30,34,53,.40)", display: "flex", alignItems: "center", justifyContent: "center" }} {...backdropClose(closeShortcuts)}>
+            <div role="dialog" aria-label="Keyboard shortcuts" style={{ width: 420, background: "#FFFFFF", borderRadius: 18, padding: 22, display: "flex", flexDirection: "column", gap: 14, boxShadow: "0 30px 70px rgba(0,0,0,.22)" }}>
+              <div style={{ display: "flex", alignItems: "center" }}>
+                <span style={{ flex: 1, fontSize: 18, fontWeight: 600 }}>Keyboard shortcuts</span>
+                <button type="button" onClick={closeShortcuts} aria-label="Close" style={{ width: 34, height: 34, border: 0, borderRadius: 9, background: "#F3F4F8", color: "#6B7187", fontSize: 18 }}>
+                  ×
+                </button>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column" }}>
+                {SHORTCUTS.map(([key, what]) => (
+                  <div key={key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 0", borderBottom: "1px solid #F0F1F6", fontSize: 14 }}>
+                    <span style={{ minWidth: 76 }}>
+                      <span style={{ fontSize: 12, fontWeight: 500, background: "#FFFFFF", border: "1px solid #E3E6EF", borderRadius: 6, padding: "3px 7px" }}>{key}</span>
+                    </span>
+                    <span style={{ color: "#4A5068" }}>{what}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {settingsOpen && (
+          <div style={{ position: "fixed", inset: 0, zIndex: 40, background: "rgba(30,34,53,.40)", display: "flex", alignItems: "center", justifyContent: "center" }} {...backdropClose(closeSettings)}>
+            <div role="dialog" aria-label="POS settings" style={{ width: 720, maxHeight: 700, maxWidth: "94vw", background: "#FFFFFF", borderRadius: 20, overflow: "hidden", display: "flex", flexDirection: "column", boxShadow: "0 30px 70px rgba(0,0,0,.25)" }}>
+              <div style={{ padding: "20px 24px", background: "linear-gradient(120deg, #6D4AFF 0%, #A68BFF 100%)", color: "#FFFFFF", display: "flex", alignItems: "flex-start", gap: 12 }}>
+                <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span style={{ fontSize: 22, fontWeight: 600 }}>POS settings</span>
+                  <span style={{ fontSize: 13, opacity: 0.9 }}>
+                    Counter {counter} · Branch {identity.branch_code} · these apply to this counter only
+                  </span>
+                </div>
+                <button type="button" onClick={closeSettings} aria-label="Close" style={{ width: 36, height: 36, border: 0, borderRadius: 10, background: "rgba(255,255,255,.2)", color: "#FFFFFF", fontSize: 20 }}>
+                  ×
+                </button>
+              </div>
+              <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "18px 24px", display: "flex", flexDirection: "column", gap: 12 }}>
+                {!mayChangeSettings && (
+                  <div style={{ padding: "10px 12px", borderRadius: 10, background: "#F1EDFF", color: "#4B3A99", fontSize: 13 }}>
+                    Only an owner or manager can change these.{user ? ` ${user.name} is signed in as ${user.role ? `a ${user.role.toLowerCase()}` : "staff"}, so they are read-only now.` : ""}
+                  </div>
+                )}
+                <div style={sectionHead}>
+                  <SectionIcon path="M13 2L3 14h9l-1 8 10-12h-9z" />
+                  SELLING
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  <div style={settingCard}>
+                    <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3 }}>
+                      <label htmlFor="medicines-on-screen" style={{ fontSize: 14, fontWeight: 600 }}>
+                        Medicines on screen
+                      </label>
+                      <span style={{ fontSize: 12, color: "#8A90A6", lineHeight: 1.4 }}>How many medicines show before a search. A search lists every match.</span>
+                    </span>
+                    <input
+                      id="medicines-on-screen"
+                      type="number"
+                      min={1}
+                      max={500}
+                      inputMode="numeric"
+                      disabled={!mayChangeSettings}
+                      value={medicinesDraft}
+                      onChange={(e) => setMedicinesDraft(e.target.value)}
+                      style={{ width: 72, height: 40, boxSizing: "border-box", border: "1px solid #E3E6EF", borderRadius: 10, padding: "0 10px", fontSize: 15, background: "#FFFFFF", textAlign: "right" }}
+                    />
+                  </div>
+                  <div style={settingCard}>
+                    <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3 }}>
+                      <span style={{ fontSize: 14, fontWeight: 600 }}>Keyboard shortcuts</span>
+                      <span style={{ fontSize: 12, color: "#8A90A6", lineHeight: 1.4 }}>F2 search, F4 customer, F9 lock, F12 pay. Shift + ? shows all.</span>
+                    </span>
+                  </div>
+                </div>
+                <div style={sectionHead}>
+                  <SectionIcon path="M4 4h16v6H4zM4 14h16v6H4zM8 7h0M8 17h0" />
+                  BACKUP
+                </div>
+                <span style={{ fontSize: 13, color: "#6B7187", marginTop: -4 }}>Every bill is also written to a second drive or USB stick, so sales survive if this PC's disk fails.</span>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <div
+                    style={{ height: 42, boxSizing: "border-box", border: "1px solid #E3E6EF", borderRadius: 10, padding: "0 12px", fontSize: 14, display: "flex", alignItems: "center", flex: 1, minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis", ...(shellStatus?.journal_folder ? { background: "#FFFFFF" } : { color: "#B4580C", background: "#FFF8F0", borderColor: "#FFD9B0" }) }}
+                  >
+                    {shellStatus?.journal_folder ?? "Journal folder not set"}
+                  </div>
+                  <button type="button" disabled={!mayChangeSettings} onClick={() => void chooseJournalFolder()} style={outlineButton}>
+                    {shellStatus?.journal_folder ? "Change" : "Choose folder"}
+                  </button>
+                </div>
+                <div style={sectionHead}>
+                  <SectionIcon path="M7 11h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM8 11V7a4 4 0 0 1 8 0v4" />
+                  SECURITY
+                </div>
+                <span style={{ fontSize: 13, color: "#6B7187", marginTop: -4 }}>The counter locks after 5 minutes without use. Staff unlock with their own PIN.</span>
+                {settingsNote && (
+                  <span role="status" style={{ fontSize: 13, color: "#4A5068" }}>
+                    {settingsNote}
+                  </span>
+                )}
+              </div>
+              <div style={{ padding: "14px 24px", borderTop: "1px solid #ECEEF4", background: "#FAFAFD", display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                <button type="button" onClick={closeSettings} style={{ height: 46, padding: "0 20px", border: "1px solid #E3E6EF", borderRadius: 12, background: "#FFFFFF", fontSize: 15, fontWeight: 500 }}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!mayChangeSettings}
+                  onClick={() => void saveSettings()}
+                  style={{ height: 46, padding: "0 24px", border: 0, borderRadius: 12, background: mayChangeSettings ? "#6D4AFF" : "#C2B6F5", color: "#FFFFFF", fontSize: 15, fontWeight: 600 }}
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </>
   );

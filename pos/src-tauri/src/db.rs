@@ -17,7 +17,7 @@ use crate::Error;
 /// Name of the database key in secure storage.
 pub const DATABASE_KEY: &str = "pharmica-pos-database-key";
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 const SCHEMA: &str = "
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -130,6 +130,13 @@ const SCHEMA_V4: &str = "
     CREATE TABLE cashiers (user_id INTEGER PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, pin_hash TEXT NOT NULL);
 ";
 
+/// Schema version 5 (slice 9; CAT-1; Q-136): the dosage form of each product and when it was
+/// pinned to the counter (Unix milliseconds, so offsets compare as instants).
+const SCHEMA_V5: &str = "
+    ALTER TABLE products ADD COLUMN form TEXT;
+    ALTER TABLE products ADD COLUMN pinned_at_ms INTEGER;
+";
+
 /// A document the shell holds (SYN-5).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeldDocument {
@@ -203,11 +210,12 @@ impl LocalDb {
                 ""
             };
             conn.execute_batch(&format!(
-                "BEGIN IMMEDIATE; {} {} {} {} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;",
+                "BEGIN IMMEDIATE; {} {} {} {} {} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;",
                 step(1, SCHEMA),
                 step(2, SCHEMA_V2),
                 step(3, SCHEMA_V3),
                 step(4, SCHEMA_V4),
+                step(5, SCHEMA_V5),
             ))?;
         }
 

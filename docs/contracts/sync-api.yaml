@@ -308,7 +308,7 @@ components:
         journal_status:
           type: string
           enum: [ok, missing, failing]
-          description: State of the device's journal (second drive or USB stick) when the batch was sent. The server keeps the latest per device for the back office (SYN-2, Q-077).
+          description: State of the device's journal (a second drive, USB stick or cloud-synced folder; the counter's own disk is accepted with a warning, Q-140) when the batch was sent. The server keeps the latest per device for the back office (SYN-2, Q-077).
           x-rule: [SYN-2]
         journal_status_since:
           type: string
@@ -438,8 +438,18 @@ components:
       allOf:
         - $ref: "#/components/schemas/ServerMeta"
         - type: object
-          required: [cursor, full, changes, posted_through, recovery_public_key, lease_public_key, lease]
+          required: [cursor, full, changes, posted_through, recovery_public_key, lease_public_key, lease, max_discount_percent, store_name]
           properties:
+            max_discount_percent:
+              type: integer
+              minimum: 0
+              maximum: 100
+              description: The store's bill discount limit in whole percent (default 0); sent on every response, full or incremental. The counter refuses a bill discount above it (PRM-2, Q-127, Q-132).
+              x-rule: [PRM-2]
+            store_name:
+              type: string
+              description: The store's name (`tenants.name`); sent on every response, full or incremental. The counter shows it in the top bar and on the lock screen (Q-146).
+              x-rule: [SYN-5]
             lease_public_key:
               allOf: [{ $ref: "#/components/schemas/Base64Url" }]
               description: Ed25519 public key that verifies licence leases, also sent here so a device registered before slice 7 gets it at its next pull (SYN-4, Q-086).
@@ -592,6 +602,15 @@ components:
           type: boolean
           description: Controlled register product under the rule version in force; needs a scanned or picked batch. False for a product with no concept or no classification in force (Q-055).
           x-rule: [CAT-2, RX-2, SAF-4, STK-2]
+        form:
+          type: [string, "null"]
+          description: The concept's dosage form (for example tablet, capsule, syrup), shown on the counter's product card; null for a product with no concept (Q-136).
+          x-rule: [CAT-1]
+        pinned_at:
+          type: [string, "null"]
+          format: date-time
+          description: When an owner or manager turned on "Show on counter" for the device's branch; null when not pinned. The counter lists pinned products first, oldest first (Q-136). Re-sent when it changes.
+          x-rule: [CAT-1]
 
     PackItem:
       type: object

@@ -110,6 +110,12 @@ impl LockState {
         }
     }
 
+    /// Locks at once: "Log out" (SYN-7).
+    pub(crate) fn lock(&mut self) {
+        self.locked = true;
+        self.unlocked_by = None;
+    }
+
     /// Unlocked by `user_id` at `now`.
     pub(crate) fn unlocked(&mut self, now: Duration, user_id: i64) {
         self.last_input = now;

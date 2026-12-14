@@ -6,9 +6,10 @@
 // UI: an element with data-testid="journal-banner" when the journal is missing or failing (none
 // when ok), whose text says which; an element with data-testid="lease-banner" when the lease has
 // lapsed (none otherwise), whose text says the counter must sync to sell again.
-// `SaleScreen` (slice 4) gains an optional `leaseLapsed` prop: when true, "Complete sale" is
-// disabled and completeSale is never called.
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+// `SaleScreen` (slice 4) gains an optional `leaseLapsed` prop: when true, "Pay" is disabled and
+// completeSale is never called. Rewritten for the slice 9 sale screen (Q-133): one card per product,
+// a "Payment method" group, a "Payment reference" field and a "Pay" button (SaleScreen.test.tsx).
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SaleScreen } from "./SaleScreen";
 import { StatusBanners } from "./StatusBanners";
@@ -52,12 +53,18 @@ describe("StatusBanners", () => {
 
     expect(screen.getByTestId("lease-banner").textContent).toMatch(/sync/i);
 
-    fireEvent.change(screen.getByLabelText(/quantity/i), { target: { value: "2" } });
-    fireEvent.click(await screen.findByRole("button", { name: /panadol/i }));
-    const complete = screen.getByRole("button", { name: /complete sale/i }) as HTMLButtonElement;
-    expect(complete.disabled).toBe(true);
-    fireEvent.click(complete);
-    await act(async () => {});
+    const payByCard = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: /panadol/i }));
+      fireEvent.click(within(screen.getByRole("group", { name: /payment method/i })).getByRole("button", { name: /^card$/i }));
+      fireEvent.change(screen.getByLabelText(/payment reference/i), { target: { value: "CARD-1" } });
+      const pay = screen.getByRole("button", { name: /^pay(?!ment)/i }) as HTMLButtonElement;
+      fireEvent.click(pay);
+      await act(async () => {});
+      return pay;
+    };
+
+    const pay = await payByCard();
+    expect(pay.disabled).toBe(true);
     expect(api.completeSale).not.toHaveBeenCalled();
 
     // Once a sync renews the lease, selling works again.
@@ -70,10 +77,7 @@ describe("StatusBanners", () => {
     );
     await act(async () => {});
     expect(screen.queryByTestId("lease-banner")).toBeNull();
-    fireEvent.change(screen.getByLabelText(/quantity/i), { target: { value: "2" } });
-    fireEvent.click(await screen.findByRole("button", { name: /panadol/i }));
-    fireEvent.click(screen.getByRole("button", { name: /complete sale/i }));
-    await act(async () => {});
+    await payByCard();
     expect(api.completeSale).toHaveBeenCalledTimes(1);
   });
 });

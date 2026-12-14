@@ -271,3 +271,38 @@ fn test_SYN_5_own_documents_above_posted_through_reapplied_to_stock() {
     rig.pos().sync().unwrap();
     assert_eq!(rig.pos().stock(PRODUCT_ID).unwrap(), 86);
 }
+
+/// Q-146 (owner, 2026-12-14): `/sync/state` carries the store's name at the top level as
+/// `store_name`; the shell keeps it in the device database for the top bar and the lock screen.
+/// `Pos::store_name(&self) -> Result<Option<String>, Error>`: None before any state has carried
+/// it; the latest name after each pull; kept across a reopen (and while offline).
+#[test]
+fn test_SYN_5_store_name_kept_from_state() {
+    let mut rig = Rig::fresh();
+    rig.server
+        .with(|s| s.store_name = Some("Acme Pharmacy".to_string()));
+    assert_eq!(rig.pos().store_name().unwrap(), None, "nothing pulled yet");
+    rig.pos().register("ABCD2345").expect("register");
+    rig.pos().sync().expect("first sync");
+    assert_eq!(
+        rig.pos().store_name().unwrap().as_deref(),
+        Some("Acme Pharmacy")
+    );
+
+    // Renamed on the store screen: the next pull brings the new name.
+    rig.server
+        .with(|s| s.store_name = Some("Acme Pharmacy Gulberg".to_string()));
+    rig.pos().sync().expect("second sync");
+    assert_eq!(
+        rig.pos().store_name().unwrap().as_deref(),
+        Some("Acme Pharmacy Gulberg")
+    );
+
+    // Kept in the device database, offline too.
+    rig.server.with(|s| s.online = false);
+    rig.reopen();
+    assert_eq!(
+        rig.pos().store_name().unwrap().as_deref(),
+        Some("Acme Pharmacy Gulberg")
+    );
+}

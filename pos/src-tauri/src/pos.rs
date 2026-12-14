@@ -21,7 +21,7 @@ use crate::journal::{self, JournalStatus};
 use crate::keystore::KeyStore;
 use crate::lease::Lease;
 use crate::lock::{self, BackOff, Cashier, LockState};
-use crate::printer::{self, Printer, Receipt, ReceiptLine};
+use crate::printer::{self, Printer, Receipt, ReceiptLine, ShiftSummary as PrintedShiftSummary};
 use crate::transport::{HttpRequest, Transport};
 use crate::volumes::{SystemVolumes, Volumes};
 use crate::Error;
@@ -55,6 +55,9 @@ const CLOCK_AFTER_RESTART_MS: i64 = 14 * 86_400 * 1000;
 
 /// Shift closings are sent at shift_close schema_version 2 (shift_close.v2.schema.json, Q-081).
 const SHIFT_CLOSE_SCHEMA_VERSION: i64 = 2;
+
+/// Medicines shown on the counter before a search, until the setting is changed (Q-136).
+const DEFAULT_MEDICINES_ON_SCREEN: i64 = 24;
 
 /// Journal states (sync-api.yaml DocumentBatch journal_status, Q-077).
 const JOURNAL_OK: &str = "ok";
@@ -107,6 +110,58 @@ fn line_amount_paisa(quantity: i64, pack_price_paisa: i64, pack_units: i64) -> R
     i64::try_from(amount).map_err(|_| Error::Invalid("line amount too large".into()))
 }
 
+/// The bill discount in paisa, refused when negative, above the bill, or above the store's limit
+/// (`discount x 100 > subtotal x limit`; a limit of 0 allows none) (PRM-2, Q-127).
+fn bill_discount_paisa(
+    discount: Option<&BillDiscount>,
+    subtotal: i64,
+    max_percent: i64,
+) -> Result<i64, Error> {
+    let paisa = match discount {
+        None => 0,
+        Some(BillDiscount::Amount { amount_paisa }) => *amount_paisa,
+        Some(BillDiscount::Percent { percent }) => {
+            if !(0..=100).contains(percent) {
+                return Err(Error::Invalid("a discount percent is 0 to 100".into()));
+            }
+            i64::try_from(i128::from(subtotal) * i128::from(*percent) / 100)
+                .map_err(|_| Error::Invalid("discount out of range".into()))?
+        }
+    };
+    if paisa < 0 {
+        return Err(Error::Invalid("a discount cannot be negative".into()));
+    }
+    if paisa > subtotal {
+        return Err(Error::Invalid("the discount is more than the bill".into()));
+    }
+    if i128::from(paisa) * 100 > i128::from(subtotal) * i128::from(max_percent) {
+        return Err(Error::Invalid(format!(
+            "the discount is above the store's limit of {max_percent}%"
+        )));
+    }
+    Ok(paisa)
+}
+
+/// Spreads a bill discount over the lines: each gets `floor(discount x line / subtotal)`, and the
+/// paisa left over go one each to the largest lines, the earlier line first on a tie (Q-127).
+fn spread_discount(amounts: &[i64], discount: i64) -> Vec<i64> {
+    let subtotal: i128 = amounts.iter().map(|a| i128::from(*a)).sum();
+    if discount == 0 || subtotal == 0 {
+        return vec![0; amounts.len()];
+    }
+    let mut shares: Vec<i64> = amounts
+        .iter()
+        .map(|a| (i128::from(discount) * i128::from(*a) / subtotal) as i64)
+        .collect();
+    let left = usize::try_from(discount - shares.iter().sum::<i64>()).unwrap_or(0);
+    let mut by_size: Vec<usize> = (0..amounts.len()).collect();
+    by_size.sort_by(|a, b| amounts[*b].cmp(&amounts[*a]).then(a.cmp(b)));
+    for index in by_size.into_iter().take(left) {
+        shares[index] += 1;
+    }
+    shares
+}
+
 /// The device identity issued at registration (sync-api.yaml RegisterResponse).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Identity {
@@ -135,6 +190,18 @@ pub struct SaleInput {
     /// Cash rounding on this bill as entered; the total is the lines plus this (ACC-4).
     #[serde(default)]
     pub cash_rounding_paisa: i64,
+    /// A discount typed once for the whole bill, spread over the lines' `discount_paisa`
+    /// (PRM-2, Q-127).
+    #[serde(default)]
+    pub bill_discount: Option<BillDiscount>,
+}
+
+/// A bill discount as the cashier types it: paisa, or a whole percent of the subtotal (Q-127).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum BillDiscount {
+    Amount { amount_paisa: i64 },
+    Percent { percent: i64 },
 }
 
 /// One tender (sale.schema.json tender): cash, card, jazzcash, easypaisa, raast or udhaar.
@@ -198,6 +265,8 @@ pub struct Shift {
     pub shift_id: String,
     pub opened_at: String,
     pub opening_float_paisa: i64,
+    /// The shift's business date (YYYY-MM-DD), for the Shift screen's subtitle (slice 9).
+    pub business_date: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -220,6 +289,8 @@ pub struct ShiftClosing {
     pub sale_count: i64,
     pub payout_total_paisa: i64,
     pub refund_total_paisa: i64,
+    /// False when the shift summary did not print; the closing stays saved (Q-146).
+    pub printed: bool,
 }
 
 /// A saved sale; `printed` is false when the printer failed (the sale stays saved).
@@ -233,6 +304,73 @@ pub struct CompletedSale {
     pub printed: bool,
 }
 
+/// A sale this counter holds, for the bills list (SYN-5, Q-126): `synced` once the server's inbox
+/// has acknowledged it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Bill {
+    pub doc_id: String,
+    pub receipt_number: String,
+    pub device_sequence: i64,
+    pub occurred_at: String,
+    pub business_date: String,
+    pub total_paisa: i64,
+    pub synced: bool,
+    /// The bill's customer by name, from the document or the cached customers; None for a
+    /// walk-in customer (slice 9, Bills screen).
+    pub customer_name: Option<String>,
+    /// How many lines the bill has.
+    pub item_count: i64,
+    /// The tender methods in the order they were paid, each once.
+    pub methods: Vec<String>,
+    /// The cashier's name from the cached cashiers, when known.
+    pub cashier_name: Option<String>,
+}
+
+/// One line of a held bill, for the Bills screen's detail (Q-137).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct BillDetailLine {
+    pub name: String,
+    pub quantity_base_units: i64,
+    pub pack_units: i64,
+    pub amount_paisa: i64,
+    pub discount_paisa: i64,
+}
+
+/// A held bill read from its stored document: lines, discount, tenders and total (Q-137).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct BillDetail {
+    pub doc_id: String,
+    pub receipt_number: String,
+    pub occurred_at: String,
+    pub business_date: String,
+    pub lines: Vec<BillDetailLine>,
+    pub discount_paisa: i64,
+    pub cash_rounding_paisa: i64,
+    pub tenders: Vec<TenderTotal>,
+    pub total_paisa: i64,
+}
+
+/// The open shift's figures so far, from the device's own documents (Q-137).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ShiftSummary {
+    pub opening_float_paisa: i64,
+    pub sale_count: i64,
+    pub tender_totals: Vec<TenderTotal>,
+    pub payout_total_paisa: i64,
+    pub expected_cash_paisa: i64,
+}
+
+/// The sales made on this counter today, by tender (ACC-4, Q-126).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct TodaySales {
+    /// The counter's business date: the open shift's, else the last shift's, else the local date
+    /// (Q-145); the Bills screen's Today, Yesterday and This week go by it.
+    pub business_date: String,
+    pub bill_count: i64,
+    pub total_paisa: i64,
+    pub tenders: Vec<TenderTotal>,
+}
+
 /// A sellable pack from synced state, priced at the branch price or the MRP.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CatalogPack {
@@ -242,6 +380,8 @@ pub struct CatalogPack {
     pub gtin: Option<String>,
     pub pack_units: i64,
     pub pack_price_paisa: i64,
+    /// The product's dosage form; None for a product with no concept (Q-136).
+    pub form: Option<String>,
 }
 
 struct PricedLine {
@@ -255,6 +395,8 @@ struct PricedLine {
     pack_mrp_paisa: i64,
     pack_price_paisa: i64,
     amount_paisa: i64,
+    /// This line's share of the bill discount (Q-127).
+    discount_paisa: i64,
 }
 
 /// The result of the clock check at shift open (SYN-8, Q-081): whether the PC clock looks wrong,
@@ -282,6 +424,9 @@ pub struct Pos {
     /// later of the saved checkpoint and the last server time (Q-078).
     trusted: Option<(i64, Duration)>,
     lock: LockState,
+    /// The device signing key, read from the key store once per app start and kept in memory so
+    /// a sale does not ask the key store each time (SYN-7, Q-143).
+    signing: std::sync::OnceLock<SigningKey>,
 }
 
 impl Pos {
@@ -327,6 +472,7 @@ impl Pos {
             server_seen: None,
             trusted: None,
             lock: LockState::new(now),
+            signing: std::sync::OnceLock::new(),
         };
         let last_server = pos.meta_i64("last_server_time")?;
         let checkpoint = pos.meta_i64("time_used")?;
@@ -387,6 +533,7 @@ impl Pos {
         self.keys
             .set(SIGNING_KEY, &signing.to_bytes())
             .map_err(Error::KeyStore)?;
+        self.signing = std::sync::OnceLock::from(signing);
         self.db
             .set_meta("identity", &serde_json::to_string(&identity)?)?;
         for key in ["recovery_public_key", "lease_public_key"] {
@@ -403,10 +550,10 @@ impl Pos {
     /// Packs that can be sold, from synced state.
     pub fn catalog(&self) -> Result<Vec<CatalogPack>, Error> {
         let sql = format!(
-            "SELECT k.id, k.product_id, p.name, k.gtin, k.pack_units, {MRP_SQL}, pp.selling_price_paisa
+            "SELECT k.id, k.product_id, p.name, k.gtin, k.pack_units, {MRP_SQL}, pp.selling_price_paisa, p.form
              FROM packs k JOIN products p ON p.id = k.product_id
              LEFT JOIN pack_prices pp ON pp.pack_id = k.id
-             ORDER BY p.name, k.id"
+             ORDER BY p.pinned_at_ms IS NULL, p.pinned_at_ms, p.name, k.product_id, k.id"
         );
         let mut stmt = self.db.conn.prepare(&sql)?;
         let rows = stmt.query_map([], |r| {
@@ -420,6 +567,7 @@ impl Pos {
                 r.get::<_, i64>(6)?,
                 r.get::<_, i64>(7)?,
                 r.get::<_, Option<i64>>(8)?,
+                r.get::<_, Option<String>>(9)?,
             ))
         })?;
         let mut packs = Vec::new();
@@ -434,6 +582,7 @@ impl Pos {
                 largest,
                 reference,
                 branch,
+                form,
             ) = row?;
             let mrp = pack_mrp(batch_mrp, pack_units, largest, reference)?;
             packs.push(CatalogPack {
@@ -443,6 +592,7 @@ impl Pos {
                 gtin,
                 pack_units,
                 pack_price_paisa: pack_price(branch, mrp),
+                form,
             });
         }
         Ok(packs)
@@ -499,14 +649,29 @@ impl Pos {
         if sale.cash_rounding_paisa.abs() > MAX_MONEY {
             return Err(Error::Invalid("cash rounding out of range".into()));
         }
-        let lines = sale
+        let mut lines = sale
             .lines
             .iter()
             .map(|l| self.price(l))
             .collect::<Result<Vec<_>, _>>()?;
-        let total_paisa = lines
+        let subtotal = lines
             .iter()
             .try_fold(0i64, |sum, l| sum.checked_add(l.amount_paisa))
+            .ok_or_else(|| Error::Invalid("bill total out of range".into()))?;
+        let discount = bill_discount_paisa(
+            sale.bill_discount.as_ref(),
+            subtotal,
+            self.max_discount_percent()?,
+        )?;
+        let amounts: Vec<i64> = lines.iter().map(|l| l.amount_paisa).collect();
+        for (line, share) in lines.iter_mut().zip(spread_discount(&amounts, discount)) {
+            line.discount_paisa = share;
+        }
+        let total_paisa = lines
+            .iter()
+            .try_fold(0i64, |sum, l| {
+                sum.checked_add(l.amount_paisa - l.discount_paisa)
+            })
             .and_then(|sum| sum.checked_add(sale.cash_rounding_paisa))
             .filter(|t| (0..=MAX_MONEY).contains(t))
             .ok_or_else(|| Error::Invalid("bill total out of range".into()))?;
@@ -547,7 +712,7 @@ impl Pos {
                     "pack_mrp_paisa": l.pack_mrp_paisa,
                     "pack_price_paisa": l.pack_price_paisa,
                     "line_amount_paisa": l.amount_paisa,
-                    "discount_paisa": 0,
+                    "discount_paisa": l.discount_paisa,
                     "batch_source": "unconfirmed",
                     "tax_treatment": { "profile": "unregistered_retailer", "output_tax_paisa": 0 },
                     "rx": { "capture_level": "none" },
@@ -626,9 +791,10 @@ impl Pos {
                     amount_paisa: l.amount_paisa,
                 })
                 .collect(),
+            discount_paisa: discount,
             total_paisa,
         };
-        let printed = self.printer.print(&printer::escpos(&receipt)).is_ok();
+        let printed = self.printer.print(&printer::escpos(&receipt, true)).is_ok();
 
         Ok(CompletedSale {
             doc_id: saved.doc_id,
@@ -637,6 +803,284 @@ impl Pos {
             device_sequence: saved.device_sequence,
             total_paisa,
             printed,
+        })
+    }
+
+    /// The sale documents held on this device, newest first by device sequence (SYN-5, SYN-8).
+    pub fn bills(&self) -> Result<Vec<Bill>, Error> {
+        let mut bills = Vec::new();
+        for doc in self.db.held_documents()?.into_iter().rev() {
+            if doc.doc_type != "sale" {
+                continue;
+            }
+            let json: Value = serde_json::from_slice(&doc.bytes)?;
+            let body = &json["body"];
+            let mut methods: Vec<String> = Vec::new();
+            for t in list(body, "tenders") {
+                let method = string(t, "method")?;
+                if !methods.contains(&method) {
+                    methods.push(method);
+                }
+            }
+            let cashier_name = match body.get("cashier_user_id").and_then(Value::as_i64) {
+                Some(user_id) => self
+                    .db
+                    .conn
+                    .query_row(
+                        "SELECT name FROM cashiers WHERE user_id = ?1",
+                        params![user_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?,
+                None => None,
+            };
+            bills.push(Bill {
+                doc_id: doc.doc_id,
+                receipt_number: doc.receipt_number,
+                device_sequence: doc.device_sequence,
+                occurred_at: string(&json, "occurred_at")?,
+                business_date: string(&json, "business_date")?,
+                total_paisa: int(body, "total_paisa")?,
+                synced: doc.acknowledged,
+                customer_name: self.bill_customer_name(&body["customer"])?,
+                item_count: list(body, "lines").count() as i64,
+                methods,
+                cashier_name,
+            });
+        }
+        Ok(bills)
+    }
+
+    /// The name of a sale document's customer: inline for one created on a device, else the
+    /// cached customer's (synced, or created here and since linked). None for a walk-in.
+    fn bill_customer_name(&self, customer: &Value) -> Result<Option<String>, Error> {
+        if let Some(name) = customer.get("name").and_then(Value::as_str) {
+            return Ok(Some(name.to_string()));
+        }
+        let Some(customer_id) = customer.get("customer_id").and_then(Value::as_i64) else {
+            return Ok(None);
+        };
+        let synced: Option<String> = self
+            .db
+            .conn
+            .query_row(
+                "SELECT name FROM credit_limits WHERE customer_id = ?1 AND name <> ''",
+                params![customer_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if synced.is_some() {
+            return Ok(synced);
+        }
+        Ok(self
+            .db
+            .conn
+            .query_row(
+                "SELECT name FROM local_customers WHERE customer_id = ?1",
+                params![customer_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// One held bill from its stored document, for the Bills screen (Q-137). Never calls the
+    /// transport.
+    pub fn bill_detail(&self, doc_id: &str) -> Result<BillDetail, Error> {
+        let doc = self
+            .db
+            .held_documents()?
+            .into_iter()
+            .find(|d| d.doc_id == doc_id && d.doc_type == "sale")
+            .ok_or_else(|| Error::Invalid(format!("this counter holds no bill {doc_id}")))?;
+        let json: Value = serde_json::from_slice(&doc.bytes)?;
+        let body = &json["body"];
+        let mut lines = Vec::new();
+        let mut discount_paisa = 0;
+        for l in list(body, "lines") {
+            let product_id = int(&l["item"], "product_id")?;
+            let name: Option<String> = self
+                .db
+                .conn
+                .query_row(
+                    "SELECT name FROM products WHERE id = ?1",
+                    params![product_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let line_discount = int(l, "discount_paisa")?;
+            discount_paisa += line_discount;
+            lines.push(BillDetailLine {
+                name: name.unwrap_or_else(|| format!("Product {product_id}")),
+                quantity_base_units: int(l, "quantity_base_units")?,
+                pack_units: int(l, "pack_units")?,
+                amount_paisa: int(l, "line_amount_paisa")?,
+                discount_paisa: line_discount,
+            });
+        }
+        let mut tenders = Vec::new();
+        for t in list(body, "tenders") {
+            tenders.push(TenderTotal {
+                method: string(t, "method")?,
+                amount_paisa: int(t, "amount_paisa")?,
+            });
+        }
+        Ok(BillDetail {
+            doc_id: doc.doc_id,
+            receipt_number: doc.receipt_number,
+            occurred_at: string(&json, "occurred_at")?,
+            business_date: string(&json, "business_date")?,
+            lines,
+            discount_paisa,
+            cash_rounding_paisa: int(body, "cash_rounding_paisa")?,
+            tenders,
+            total_paisa: int(body, "total_paisa")?,
+        })
+    }
+
+    /// The open shift's sales by method, pay-outs and the cash expected in the drawer so far
+    /// (float + cash tenders - pay-outs, as the closing computes it); None with no open shift
+    /// (Q-137).
+    pub fn shift_summary(&self) -> Result<Option<ShiftSummary>, Error> {
+        let tx = self.db.conn.unchecked_transaction()?;
+        let Some(shift) = open_shift_in(&tx)? else {
+            return Ok(None);
+        };
+        let tender_totals = shift_tender_totals(&tx, &shift.shift_id)?;
+        tx.commit()?;
+        let expected_cash_paisa = shift
+            .opening_float_paisa
+            .checked_add(
+                tender_totals
+                    .iter()
+                    .filter(|t| t.method == "cash")
+                    .map(|t| t.amount_paisa)
+                    .sum::<i64>(),
+            )
+            .and_then(|e| e.checked_sub(shift.payout_total_paisa))
+            .filter(|e| e.abs() <= MAX_MONEY)
+            .ok_or_else(|| Error::Invalid("expected cash out of range".into()))?;
+        Ok(Some(ShiftSummary {
+            opening_float_paisa: shift.opening_float_paisa,
+            sale_count: shift.sale_count,
+            tender_totals,
+            payout_total_paisa: shift.payout_total_paisa,
+            expected_cash_paisa,
+        }))
+    }
+
+    /// The store's bill discount limit from the last sync, a whole percent; 0 until one is synced
+    /// (PRM-2, Q-127).
+    pub fn max_discount_percent(&self) -> Result<i64, Error> {
+        Ok(self.meta_i64("max_discount_percent")?.unwrap_or(0))
+    }
+
+    /// How many sales this counter holds that the server has not acknowledged (SYN-5).
+    pub fn documents_waiting(&self) -> Result<i64, Error> {
+        Ok(self
+            .db
+            .held_documents()?
+            .iter()
+            .filter(|d| d.doc_type == "sale" && !d.acknowledged)
+            .count() as i64)
+    }
+
+    /// Prints a held bill again from its stored document: its own receipt number, date, time,
+    /// lines and total. Saves nothing, uses no sequence and never calls the transport (SYN-5).
+    pub fn reprint(&mut self, doc_id: &str) -> Result<(), Error> {
+        if self.lock.is_locked(self.clock.monotonic()) {
+            return Err(Error::Locked);
+        }
+        let doc = self
+            .db
+            .held_documents()?
+            .into_iter()
+            .find(|d| d.doc_id == doc_id && d.doc_type == "sale")
+            .ok_or_else(|| Error::Invalid(format!("this counter holds no bill {doc_id}")))?;
+        let json: Value = serde_json::from_slice(&doc.bytes)?;
+        let body = &json["body"];
+        let mut lines = Vec::new();
+        let mut discount_paisa = 0;
+        for l in list(body, "lines") {
+            let product_id = int(&l["item"], "product_id")?;
+            let name: Option<String> = self
+                .db
+                .conn
+                .query_row(
+                    "SELECT name FROM products WHERE id = ?1",
+                    params![product_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            discount_paisa += int(l, "discount_paisa")?;
+            lines.push(ReceiptLine {
+                name: name.unwrap_or_else(|| format!("Product {product_id}")),
+                quantity_base_units: int(l, "quantity_base_units")?,
+                amount_paisa: int(l, "line_amount_paisa")?,
+            });
+        }
+        let receipt = Receipt {
+            receipt_number: doc.receipt_number,
+            business_date: string(&json, "business_date")?,
+            time: string(&json, "occurred_at")?
+                .get(11..16)
+                .unwrap_or_default()
+                .to_string(),
+            lines,
+            discount_paisa,
+            total_paisa: int(body, "total_paisa")?,
+        };
+        self.printer
+            .print(&printer::escpos(&receipt, false))
+            .map_err(Error::Invalid)
+    }
+
+    /// Today's sales on this counter, from its own documents whether acknowledged or not: the
+    /// bills of the counter's business date (Q-145), with their tenders by method (ACC-4).
+    pub fn today_sales(&self) -> Result<TodaySales, Error> {
+        let (_, today) = clock::local(self.clock.wall(), self.utc_offset_minutes);
+        // The counter's business date: the open shift's, else the last shift's, else the local
+        // date (Q-145). Bills count by their own business date, as the Bills screen does.
+        let business_date: Option<String> = self
+            .db
+            .conn
+            .query_row(
+                "SELECT business_date FROM shifts ORDER BY closing_doc_id IS NULL DESC, opened_at DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let business_date = business_date.unwrap_or(today);
+        let mut bill_count = 0;
+        let mut total_paisa = 0;
+        let mut by_method: Vec<TenderTotal> = Vec::new();
+        for doc in self.db.held_documents()? {
+            if doc.doc_type != "sale" {
+                continue;
+            }
+            let json: Value = serde_json::from_slice(&doc.bytes)?;
+            if string(&json, "business_date")? != business_date {
+                continue;
+            }
+            let body = &json["body"];
+            bill_count += 1;
+            total_paisa += int(body, "total_paisa")?;
+            for t in list(body, "tenders") {
+                let method = string(t, "method")?;
+                let amount = int(t, "amount_paisa")?;
+                match by_method.iter_mut().find(|m| m.method == method) {
+                    Some(m) => m.amount_paisa += amount,
+                    None => by_method.push(TenderTotal {
+                        method,
+                        amount_paisa: amount,
+                    }),
+                }
+            }
+        }
+        Ok(TodaySales {
+            business_date,
+            bill_count,
+            total_paisa,
+            tenders: by_method,
         })
     }
 
@@ -869,6 +1313,7 @@ impl Pos {
                     sale_count: shift.sale_count,
                     payout_total_paisa: shift.payout_total_paisa,
                     refund_total_paisa,
+                    printed: false,
                 });
                 Ok(body)
             },
@@ -885,6 +1330,28 @@ impl Pos {
             closing.ok_or_else(|| Error::Invalid("the closing was not built".into()))?;
         closing.doc_id = saved.doc_id;
         closing.device_sequence = saved.device_sequence;
+
+        // The shift summary on the receipt printer (Q-146); a failure never undoes the closing.
+        let summary = PrintedShiftSummary {
+            business_date: saved.shift.business_date.clone(),
+            time: closed_at.get(11..16).unwrap_or_default().to_string(),
+            opening_float_paisa: closing.opening_float_paisa,
+            takings: closing
+                .tender_totals
+                .iter()
+                .map(|t| (t.method.clone(), t.amount_paisa))
+                .collect(),
+            sale_count: closing.sale_count,
+            payout_total_paisa: closing.payout_total_paisa,
+            expected_cash_paisa: closing.expected_cash_paisa,
+            counted_cash_paisa: closing.counted_cash_paisa,
+            variance_paisa: closing.variance_paisa,
+        };
+        closing.printed = self
+            .printer
+            .print(&printer::shift_summary_escpos(&summary))
+            .is_ok();
+
         self.check_lease_at_close()?;
         Ok(closing)
     }
@@ -992,6 +1459,9 @@ impl Pos {
     }
 
     fn signing_key(&self) -> Result<SigningKey, Error> {
+        if let Some(key) = self.signing.get() {
+            return Ok(key.clone());
+        }
         let seed = self
             .keys
             .get(SIGNING_KEY)
@@ -1001,7 +1471,10 @@ impl Pos {
             .get(..32)
             .and_then(|s| s.try_into().ok())
             .ok_or_else(|| Error::KeyStore("the device key is not 32 bytes".into()))?;
-        Ok(SigningKey::from_bytes(&seed))
+        Ok(self
+            .signing
+            .get_or_init(|| SigningKey::from_bytes(&seed))
+            .clone())
     }
 
     /// Udhaar is allowed while the cached balance, plus the device's own udhaar not yet posted,
@@ -1200,6 +1673,7 @@ impl Pos {
             pack_mrp_paisa: mrp,
             pack_price_paisa: price,
             amount_paisa: amount,
+            discount_paisa: 0,
         })
     }
 
@@ -1256,7 +1730,13 @@ impl Pos {
         let reached = !matches!(result, Err(Error::Offline(_)));
         self.db
             .set_meta("online", if reached { "1" } else { "0" })?;
-        result.and(backup)
+        let result = result.and(backup);
+        if result.is_ok() {
+            // When the counter last synced in full, for the sync status (slice 9, Q-143).
+            let (at, _) = clock::local(self.clock.wall(), self.utc_offset_minutes);
+            self.db.set_meta("last_sync_at", &at)?;
+        }
+        result
     }
 
     /// Uploads the database key sealed to the tenant recovery public key, once per install
@@ -1408,8 +1888,18 @@ impl Pos {
         }
         for p in list(changes, "products") {
             tx.execute(
-                "INSERT OR REPLACE INTO products (id, name, linked, capture_level, controlled) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![int(p, "id")?, string(p, "name")?, boolean(p, "linked"), string(p, "capture_level")?, boolean(p, "controlled")],
+                "INSERT OR REPLACE INTO products (id, name, linked, capture_level, controlled, form, pinned_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    int(p, "id")?,
+                    string(p, "name")?,
+                    boolean(p, "linked"),
+                    string(p, "capture_level")?,
+                    boolean(p, "controlled"),
+                    p.get("form").and_then(Value::as_str),
+                    p.get("pinned_at")
+                        .and_then(Value::as_str)
+                        .and_then(crate::clock::parse_rfc3339)
+                ],
             )?;
         }
         for k in list(changes, "packs") {
@@ -1509,6 +1999,18 @@ impl Pos {
             )?;
         }
         set_meta_in(&tx, "cursor", &next_cursor)?;
+        // The store's name for the top bar and the lock screen (Q-146).
+        if let Some(name) = reply.get("store_name").and_then(Value::as_str) {
+            set_meta_in(&tx, "store_name", name)?;
+        }
+        // The store's bill discount limit comes with every response (PRM-2, Q-132).
+        if let Some(percent) = reply.get("max_discount_percent").and_then(Value::as_i64) {
+            set_meta_in(
+                &tx,
+                "max_discount_percent",
+                &percent.clamp(0, 100).to_string(),
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -1599,6 +2101,17 @@ impl Pos {
     pub fn touch(&mut self) -> Result<(), Error> {
         self.lock.input(self.clock.monotonic());
         Ok(())
+    }
+
+    /// Locks the POS now, keeping the sale in progress: "Log out" (SYN-7).
+    pub fn lock(&mut self) -> Result<(), Error> {
+        self.lock.lock();
+        Ok(())
+    }
+
+    /// The cashier who unlocked the POS, while it is not locked (SYN-7).
+    pub fn current_user_id(&mut self) -> Result<Option<i64>, Error> {
+        Ok(self.lock.user(self.clock.monotonic()))
     }
 
     /// Whether the POS is locked: after 5 minutes without input (SYN-7, Q-079).
@@ -1725,12 +2238,31 @@ impl Pos {
                 .meta("journal_status")?
                 .unwrap_or_else(|| JOURNAL_MISSING.to_string()),
             since: self.db.meta("journal_status_since")?.unwrap_or_default(),
+            same_volume: self.journal_on_database_volume()?,
         })
     }
 
-    /// Sets the journal folder: a second drive or USB stick. Only while an owner or manager has
-    /// the POS unlocked (Q-088); a folder on the database's own volume is refused. When refused,
-    /// nothing changes (SYN-2, Q-077).
+    /// Whether the set journal folder is on the database's volume (Q-140). False with no folder
+    /// set, or when a volume cannot be told.
+    fn journal_on_database_volume(&self) -> Result<bool, Error> {
+        let Some(folder) = self.db.meta("journal_folder")? else {
+            return Ok(false);
+        };
+        Ok(
+            match (
+                self.volumes.volume_of(Path::new(&folder)),
+                self.volumes.volume_of(&self.db_path),
+            ) {
+                (Ok(journal), Ok(database)) => journal == database,
+                _ => false,
+            },
+        )
+    }
+
+    /// Sets the journal folder: a second drive, USB stick or cloud-synced folder. Only while an
+    /// owner or manager has the POS unlocked (Q-088). A folder on the database's own volume is
+    /// accepted; the status then reports `same_volume` for the warning banner (SYN-2, Q-077,
+    /// Q-140).
     pub fn set_journal_folder(&mut self, folder: &Path) -> Result<(), Error> {
         if !self.may_change_settings()? {
             return Err(Error::Forbidden(
@@ -1746,18 +2278,33 @@ impl Pos {
         let text = folder
             .to_str()
             .ok_or_else(|| Error::Invalid("the folder name is not valid text".into()))?;
-        let journal_volume = self.volumes.volume_of(folder).map_err(Error::Invalid)?;
-        let database_volume = self
-            .volumes
-            .volume_of(&self.db_path)
-            .map_err(Error::Invalid)?;
-        if journal_volume == database_volume {
-            return Err(Error::Invalid(
-                "the journal must be on another drive than the database".into(),
-            ));
-        }
         self.db.set_meta("journal_folder", text)?;
         self.set_journal_status(JOURNAL_OK)
+    }
+
+    /// How many medicines the counter's product panel shows before a search (CAT-1, Q-136);
+    /// 24 until an owner or manager sets it.
+    pub fn medicines_on_screen(&self) -> Result<i64, Error> {
+        Ok(self
+            .db
+            .meta("medicines_on_screen")?
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(DEFAULT_MEDICINES_ON_SCREEN))
+    }
+
+    /// Sets "Medicines on screen" for this counter; an owner or manager only, 1 to 500.
+    pub fn set_medicines_on_screen(&mut self, count: i64) -> Result<(), Error> {
+        if !self.may_change_settings()? {
+            return Err(Error::Forbidden(
+                "only an owner or manager can change medicines on screen".into(),
+            ));
+        }
+        if !(1..=500).contains(&count) {
+            return Err(Error::Invalid(
+                "medicines on screen must be from 1 to 500".into(),
+            ));
+        }
+        self.db.set_meta("medicines_on_screen", &count.to_string())
     }
 
     /// Appends a saved document to the journal. A missing or failing journal only changes the
@@ -1795,6 +2342,23 @@ impl Pos {
         Ok(self
             .meta_key_any("lease_bytes")?
             .and_then(|bytes| Lease::read(&bytes)))
+    }
+
+    /// The store's name from the latest /sync/state carrying it, kept in the device database;
+    /// None before then (Q-146).
+    pub fn store_name(&self) -> Result<Option<String>, Error> {
+        self.db.meta("store_name")
+    }
+
+    /// When the counter last synced in full (device local time, RFC 3339), for the sync status;
+    /// None before the first full sync (slice 9, Q-143).
+    pub fn last_sync_at(&self) -> Result<Option<String>, Error> {
+        self.db.meta("last_sync_at")
+    }
+
+    /// The journal folder set on this counter, or None (Q-143).
+    pub fn journal_folder(&self) -> Result<Option<String>, Error> {
+        self.db.meta("journal_folder")
     }
 
     /// Whether the lease lapsed at a shift close and no sync has renewed it since (SYN-4).
@@ -1919,6 +2483,7 @@ impl ShiftRow {
             shift_id: self.shift_id.clone(),
             opened_at: self.opened_at.clone(),
             opening_float_paisa: self.opening_float_paisa,
+            business_date: self.business_date.clone(),
         }
     }
 }

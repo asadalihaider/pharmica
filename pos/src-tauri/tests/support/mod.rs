@@ -94,9 +94,10 @@
 //!   `Locked` (a sale while the POS is locked), `ClockConfirmationNeeded { device_time: String }`
 //!   (`open_shift` while the clock looks wrong).
 //! - Journal (SYN-2, Q-077): `Pos::set_journal_folder(&mut self, folder: &Path) -> Result<(), Error>`
-//!   (refused, and nothing changed, when `Volumes` puts the folder on the database's volume);
+//!   (a folder on the database's volume, by `Volumes`, is accepted since Q-140);
 //!   `Pos::journal_status(&self) -> Result<JournalStatus, Error>` with
-//!   `JournalStatus { status: String /* ok, missing or failing */, since: String /* RFC 3339, device clock */ }`.
+//!   `JournalStatus { status: String /* ok, missing or failing */, since: String /* RFC 3339, device clock */,
+//!   same_volume: bool /* journal folder on the database's volume, Q-140 */ }`.
 //!   No folder set is `missing`. Each sale is appended, after the SQLite commit and before
 //!   printing, to `<folder>/journal-<business date>.pjl`, one line per entry: base64url (base64 is
 //!   accepted by these tests) of a libsodium sealed box, to the tenant `recovery_public_key`, of
@@ -306,11 +307,12 @@ pub fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 
 // ---------------------------------------------------------------- key store
 
-/// In-memory secure storage; clones share the same entries.
+/// In-memory secure storage; clones share the same entries. Counts reads and writes by name.
 #[derive(Clone, Default)]
 pub struct MemoryKeyStore {
     pub entries: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
     pub writes: Arc<Mutex<Vec<String>>>,
+    pub reads: Arc<Mutex<Vec<String>>>,
 }
 
 impl MemoryKeyStore {
@@ -325,10 +327,25 @@ impl MemoryKeyStore {
     pub fn write_count(&self) -> usize {
         self.writes.lock().unwrap().len()
     }
+
+    /// How many times `name` was read since the last `forget_reads`.
+    pub fn read_count(&self, name: &str) -> usize {
+        self.reads
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|n| *n == name)
+            .count()
+    }
+
+    pub fn forget_reads(&self) {
+        self.reads.lock().unwrap().clear();
+    }
 }
 
 impl KeyStore for MemoryKeyStore {
     fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        self.reads.lock().unwrap().push(name.to_string());
         Ok(self.entries.lock().unwrap().get(name).cloned())
     }
 
@@ -416,6 +433,12 @@ pub struct FakeState {
     pub key_backup_status: u16,
     /// Whether /sync/state carries `lease_public_key` (Q-086).
     pub state_lease_key: bool,
+    /// The store's bill discount limit sent as `max_discount_percent` on every /sync/state
+    /// response (whole percent, 0 to 100; PRM-2, Q-127); not sent when None.
+    pub max_discount_percent: Option<i64>,
+    /// The store's name sent as `store_name` on every /sync/state response (Q-146); not sent
+    /// when None.
+    pub store_name: Option<String>,
 }
 
 /// What the fake server puts in `lease` (sync-api.yaml Lease).
@@ -481,6 +504,8 @@ impl FakeServer {
             },
             key_backup_status: 200,
             state_lease_key: true,
+            max_discount_percent: None,
+            store_name: None,
         })))
     }
 
@@ -646,6 +671,12 @@ impl Transport for FakeServer {
             if state.state_lease_key {
                 body["lease_public_key"] =
                     json!(b64url(&lease_signing_key().verifying_key().to_bytes()));
+            }
+            if let Some(percent) = state.max_discount_percent {
+                body["max_discount_percent"] = json!(percent);
+            }
+            if let Some(name) = &state.store_name {
+                body["store_name"] = json!(name);
             }
             return Ok(Self::reply(200, body, &state));
         }

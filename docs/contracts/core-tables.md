@@ -37,6 +37,8 @@ Not tenant-owned; the application role reads only the row matching `app.tenant_i
 | `id` | bigint | no | TEN-1, TEN-3 |
 | `tax_profile` | text, `CHECK IN ('unregistered','registered')`, default `unregistered` | no | D10 (Q-094) |
 | `paid_through_date` | date | yes | SYN-4, PRM-6 (Q-078; null until billing records a payment, Q-083) |
+| `max_discount_percent` | integer, `CHECK BETWEEN 0 AND 100`, default 0 | no | PRM-2 (Q-127, Q-132; the owner sets it on the store screen, column `UPDATE` for the application role; sent at the top level of `/sync/state`) |
+| `name` | text, not null | no | TEN-2, SYN-5 (Q-146; set by `tenants:create --name`, default the slug; the owner changes it on the store screen, column `UPDATE` for the application role; sent as `store_name` in `/sync/state`) |
 
 `expires_at` of a lease is the earlier of `issued_at` + 14 days and the end of `paid_through_date` + `LICENCE_GRACE_DAYS` (config, default 7), in Asia/Karachi. While `paid_through_date` is null, only the 14-day cap applies (Q-083).
 
@@ -228,10 +230,13 @@ Primary key `id`. Classification is not stored on the concept; it lives per rule
 | `activated_at` | timestamptz | yes | STK-7 |
 | `trade_price_paisa` | bigint | yes | STK-6, STK-7 (last trade price, for `trade_price_units` base units: one pack; updated by each invoice line's billed rate, Q-093) |
 | `trade_price_units` | integer, `CHECK (> 0)` | yes | STK-6, STK-7 (Q-093; set whenever `trade_price_paisa` is set) |
+| `pinned_at` | timestamptz | yes | Q-136 (set when an owner or manager turns on "Show on counter" for the branch, cleared when turned off; the counter shows pinned products first, oldest `pinned_at` first) |
 
 - Primary key `(tenant_id, branch_id, product_id)`; FK `product_id` → `products`.
 - `CHECK (activated_at IS NULL OR trade_price_paisa IS NOT NULL)`: a product needs a trade price when it is activated (STK-7).
 - The application role may update `activated_at`, so a product first received on an invoice can be activated later (Q-121).
+- The application role may insert a row and update `pinned_at`, so a product with no row yet can be pinned (Q-136).
+- `change_xid` (xid8, set by trigger on insert and update, as on `products`) re-sends a product in an incremental `/sync/state` when its pin changes (Q-136).
 
 ### `batches`
 

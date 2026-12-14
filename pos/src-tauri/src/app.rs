@@ -12,8 +12,9 @@ use crate::keystore::SystemKeyStore;
 use crate::printer::Printer;
 use crate::transport::HttpTransport;
 use crate::{
-    Cashier, CatalogPack, ClockCheck, CompletedPayout, CustomerInput, CustomerSummary, Identity,
-    PayoutInput, Pos, SaleInput, SaleLineInput, Shift, ShiftClosing, TenderInput,
+    Bill, BillDetail, BillDiscount, Cashier, CatalogPack, ClockCheck, CompletedPayout,
+    CustomerInput, CustomerSummary, Identity, PayoutInput, Pos, SaleInput, SaleLineInput, Shift,
+    ShiftClosing, ShiftSummary, TenderInput, TodaySales,
 };
 
 type Shell = Arc<Mutex<Pos>>;
@@ -31,6 +32,8 @@ struct SaleDraft {
     customer: Option<CustomerInput>,
     #[serde(default)]
     cash_rounding_paisa: i64,
+    #[serde(default)]
+    bill_discount: Option<BillDiscount>,
 }
 
 #[derive(Deserialize)]
@@ -48,8 +51,14 @@ struct CloseDraft {
     counted_cash_paisa: i64,
 }
 
-fn cashier(id: Option<i64>) -> Result<i64, String> {
-    id.ok_or_else(|| "enter the cashier's user ID first".to_string())
+/// The cashier named by the screen, else the one who unlocked the counter.
+fn cashier(id: Option<i64>, pos: &mut Pos) -> Result<i64, crate::Error> {
+    match id {
+        Some(id) => Ok(id),
+        None => pos
+            .current_user_id()?
+            .ok_or_else(|| crate::Error::Invalid("unlock the counter first".into())),
+    }
 }
 
 #[derive(Serialize)]
@@ -63,7 +72,21 @@ struct Completed {
 struct Status {
     journal_status: String,
     journal_status_since: String,
+    /// The journal is on the counter's own disk (Q-140).
+    journal_same_volume: bool,
     lease_lapsed: bool,
+    /// Documents held that the server has not acknowledged (SYN-5).
+    bills_waiting: i64,
+    /// The store's bill discount limit, a whole percent (PRM-2, Q-127).
+    max_discount_percent: i64,
+    /// The journal folder set, or None (Q-143).
+    journal_folder: Option<String>,
+    /// When the counter last synced in full, RFC 3339; None before the first (Q-143).
+    last_sync_at: Option<String>,
+    /// The licence lease's expiry, RFC 3339, when a lease is held (SYN-4).
+    lease_expires_at: Option<String>,
+    /// The store's name from the last sync, for the top bar and lock screen (Q-146).
+    store_name: Option<String>,
 }
 
 async fn with_shell<T: Send + 'static>(
@@ -91,20 +114,74 @@ async fn complete_sale(
     sale: SaleDraft,
     utc_offset_minutes: i32,
 ) -> Result<Completed, String> {
-    let input = SaleInput {
-        cashier_user_id: cashier(sale.cashier_user_id)?,
-        lines: sale.lines,
-        tenders: sale.tenders,
-        customer: sale.customer,
-        cash_rounding_paisa: sale.cash_rounding_paisa,
-    };
     with_shell(shell.inner().clone(), move |pos| {
         pos.set_utc_offset_minutes(utc_offset_minutes);
+        // The cashier who unlocked the counter, unless the screen names one.
+        let cashier_user_id = cashier(sale.cashier_user_id, pos)?;
+        let input = SaleInput {
+            cashier_user_id,
+            lines: sale.lines,
+            tenders: sale.tenders,
+            customer: sale.customer,
+            cash_rounding_paisa: sale.cash_rounding_paisa,
+            bill_discount: sale.bill_discount,
+        };
         let done = pos.complete_sale(&input)?;
         Ok(Completed {
             receipt_number: done.receipt_number,
             printed: done.printed,
         })
+    })
+    .await
+}
+
+/// The sales this counter holds, newest first (SYN-5, Q-126).
+#[tauri::command]
+async fn bills(shell: tauri::State<'_, Shell>) -> Result<Vec<Bill>, String> {
+    with_shell(shell.inner().clone(), |pos| pos.bills()).await
+}
+
+/// One held bill's lines, discount, tenders and total, from its stored document (Q-137).
+#[tauri::command]
+async fn bill_detail(shell: tauri::State<'_, Shell>, doc_id: String) -> Result<BillDetail, String> {
+    with_shell(shell.inner().clone(), move |pos| pos.bill_detail(&doc_id)).await
+}
+
+/// The open shift's sales by method, pay-outs and expected cash so far (Q-137).
+#[tauri::command]
+async fn shift_summary(shell: tauri::State<'_, Shell>) -> Result<Option<ShiftSummary>, String> {
+    with_shell(shell.inner().clone(), |pos| pos.shift_summary()).await
+}
+
+/// "Medicines on screen" for this counter (Q-136).
+#[tauri::command]
+async fn medicines_on_screen(shell: tauri::State<'_, Shell>) -> Result<i64, String> {
+    with_shell(shell.inner().clone(), |pos| pos.medicines_on_screen()).await
+}
+
+/// Sets "Medicines on screen"; an owner or manager only (Q-088, Q-136).
+#[tauri::command]
+async fn set_medicines_on_screen(shell: tauri::State<'_, Shell>, count: i64) -> Result<(), String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.set_medicines_on_screen(count)
+    })
+    .await
+}
+
+/// Prints a held bill again; no new document and no server call (SYN-5).
+#[tauri::command]
+async fn reprint(shell: tauri::State<'_, Shell>, doc_id: String) -> Result<(), String> {
+    with_shell(shell.inner().clone(), move |pos| pos.reprint(&doc_id)).await
+}
+
+#[tauri::command]
+async fn today_sales(
+    shell: tauri::State<'_, Shell>,
+    utc_offset_minutes: i32,
+) -> Result<TodaySales, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.set_utc_offset_minutes(utc_offset_minutes);
+        pos.today_sales()
     })
     .await
 }
@@ -138,14 +215,14 @@ async fn record_payout(
     payout: PayoutDraft,
     utc_offset_minutes: i32,
 ) -> Result<CompletedPayout, String> {
-    let input = PayoutInput {
-        cashier_user_id: cashier(payout.cashier_user_id)?,
-        amount_paisa: payout.amount_paisa,
-        reason: payout.reason,
-        note: payout.note,
-    };
     with_shell(shell.inner().clone(), move |pos| {
         pos.set_utc_offset_minutes(utc_offset_minutes);
+        let input = PayoutInput {
+            cashier_user_id: cashier(payout.cashier_user_id, pos)?,
+            amount_paisa: payout.amount_paisa,
+            reason: payout.reason,
+            note: payout.note,
+        };
         pos.record_payout(&input)
     })
     .await
@@ -175,9 +252,9 @@ async fn close_shift(
     close: CloseDraft,
     utc_offset_minutes: i32,
 ) -> Result<ShiftClosing, String> {
-    let cashier_user_id = cashier(close.cashier_user_id)?;
     with_shell(shell.inner().clone(), move |pos| {
         pos.set_utc_offset_minutes(utc_offset_minutes);
+        let cashier_user_id = cashier(close.cashier_user_id, pos)?;
         pos.close_shift(cashier_user_id, close.counted_cash_paisa)
     })
     .await
@@ -240,6 +317,18 @@ async fn touch(shell: tauri::State<'_, Shell>) -> Result<(), String> {
     with_shell(shell.inner().clone(), |pos| pos.touch()).await
 }
 
+/// "Log out": locks the counter now, keeping the sale in progress (SYN-7).
+#[tauri::command]
+async fn lock(shell: tauri::State<'_, Shell>) -> Result<(), String> {
+    with_shell(shell.inner().clone(), |pos| pos.lock()).await
+}
+
+/// The cashier who unlocked the counter, for the avatar and name (SYN-7).
+#[tauri::command]
+async fn current_user_id(shell: tauri::State<'_, Shell>) -> Result<Option<i64>, String> {
+    with_shell(shell.inner().clone(), |pos| pos.current_user_id()).await
+}
+
 #[tauri::command]
 async fn is_locked(shell: tauri::State<'_, Shell>) -> Result<bool, String> {
     with_shell(shell.inner().clone(), |pos| pos.is_locked()).await
@@ -262,7 +351,14 @@ async fn status(shell: tauri::State<'_, Shell>) -> Result<Status, String> {
         Ok(Status {
             journal_status: journal.status,
             journal_status_since: journal.since,
+            journal_same_volume: journal.same_volume,
             lease_lapsed: pos.lease_lapsed()?,
+            bills_waiting: pos.documents_waiting()?,
+            max_discount_percent: pos.max_discount_percent()?,
+            journal_folder: pos.journal_folder()?,
+            last_sync_at: pos.last_sync_at()?,
+            lease_expires_at: pos.lease()?.map(|l| l.expires_at),
+            store_name: pos.store_name()?,
         })
     })
     .await
@@ -312,6 +408,7 @@ fn printer() -> Box<dyn Printer> {
 /// Starts the shell. `PHARMICA_API_URL` is the sync API base, e.g. `https://example.com/api/v1`.
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -329,6 +426,15 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             catalog,
             complete_sale,
+            bills,
+            reprint,
+            bill_detail,
+            shift_summary,
+            medicines_on_screen,
+            set_medicines_on_screen,
+            today_sales,
+            lock,
+            current_user_id,
             search_customers,
             create_customer,
             record_payout,

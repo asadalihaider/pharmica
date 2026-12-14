@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "The sale screen window",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:allow-open"]
 }

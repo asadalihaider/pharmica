@@ -12,6 +12,8 @@
 // date. If it looks wrong nothing opens yet: the panel shows the device time it was given, a
 // "Today's date" field (type date) and a "Confirm date" button, which opens the shift with that
 // date as YYYY-MM-DD.
+// Q-145 (owner, 2026-12-14): the "Opening float" field takes whole rupees (with an "Rs" prefix);
+// the panel passes paisa, rupees x 100.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ShiftPanel } from "./ShiftPanel";
@@ -42,7 +44,7 @@ describe("ShiftPanel clock check", () => {
     render(<ShiftPanel api={api} />);
     await act(async () => {});
 
-    fireEvent.change(await screen.findByLabelText(/opening float/i), { target: { value: "5000" } });
+    fireEvent.change(await screen.findByLabelText(/opening float/i), { target: { value: "50" } });
     fireEvent.click(screen.getByRole("button", { name: /open shift/i }));
     await act(async () => {});
 
@@ -65,7 +67,7 @@ describe("ShiftPanel clock check", () => {
     const right = makeApi(false);
     render(<ShiftPanel api={right} />);
     await act(async () => {});
-    fireEvent.change(await screen.findByLabelText(/opening float/i), { target: { value: "7000" } });
+    fireEvent.change(await screen.findByLabelText(/opening float/i), { target: { value: "70" } });
     fireEvent.click(screen.getByRole("button", { name: /open shift/i }));
     await act(async () => {});
 

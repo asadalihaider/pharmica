@@ -1,9 +1,14 @@
-//! SYN-2 (slice 7 part; Q-047, Q-048, Q-077): every bill is also appended to a journal on a
-//! second drive or USB stick, sealed to the tenant recovery key so the counter can write it but
+//! SYN-2 (slice 7 part; Q-047, Q-048, Q-077, Q-140): every bill is also appended to a journal on
+//! a second drive, USB stick or cloud-synced folder, sealed to the tenant recovery key so the counter can write it but
 //! not read it; a missing or failing journal never blocks a sale and is reported with every
 //! batch; the database key is backed up to the server sealed to the same recovery key.
 //!
 //! The test-facing API is described at the top of `support/mod.rs` (slice 7).
+//!
+//! Q-140 (owner, 2026-12-14; SYN-2 amended): a folder on the database's volume is no longer
+//! refused. It is accepted and written to as usual (`status` "ok"), and `JournalStatus` gains
+//! `same_volume: bool`, true while the journal folder is on the database's volume (by `Volumes`),
+//! false otherwise and when no folder is set, so the counter can show its warning banner.
 #![allow(non_snake_case)]
 
 mod support;
@@ -148,42 +153,63 @@ fn test_SYN_2_journal_entry_opens_with_recovery_secret() {
 }
 
 #[test]
-fn test_SYN_2_journal_on_database_volume_refused() {
+fn test_SYN_2_journal_on_database_volume_accepted_with_warning() {
     let mut rig = Rig::at_t0();
     // Only an owner or manager sets the journal folder (Q-088).
     rig.unlock_as(MANAGER_USER_ID, MANAGER_PIN);
-    // A folder next to the database, on its volume ("C:").
+    assert!(
+        !rig.pos().journal_status().unwrap().same_volume,
+        "no folder set: not on the database's volume"
+    );
+    // A folder next to the database, on its volume ("C:"): accepted, with a warning (Q-140).
     let same_volume = rig.dir.0.join("journal-on-c");
     std::fs::create_dir_all(&same_volume).unwrap();
 
-    let refused = rig.pos().set_journal_folder(&same_volume);
+    rig.pos()
+        .set_journal_folder(&same_volume)
+        .expect("a journal on the database's volume is accepted (Q-140)");
 
-    assert!(
-        refused.is_err(),
-        "a journal on the database's volume is refused"
-    );
-    assert_eq!(rig.pos().journal_status().unwrap().status, "missing");
     let sale = rig.sell(1);
     assert!(sale.printed);
-    assert_eq!(
-        std::fs::read_dir(&same_volume).unwrap().count(),
-        0,
-        "nothing is written there"
+    let status = rig.pos().journal_status().unwrap();
+    assert_eq!(status.status, "ok", "written to as usual");
+    assert!(
+        status.same_volume,
+        "the shell reports the journal is on the database's volume"
     );
+    let entries: Vec<Value> = journal_lines(&same_volume, DATE)
+        .iter()
+        .map(|l| open_journal_line(l))
+        .collect();
+    assert!(
+        entries.iter().any(|e| e["doc_id"] == json!(sale.doc_id)),
+        "the bill is journalled there, sealed"
+    );
+    let raw = std::fs::read(journal_file(&same_volume, DATE)).unwrap();
+    assert!(!contains(&raw, sale.doc_id.as_bytes()), "nothing in clear");
 
-    // A folder on another volume is accepted and used.
+    // A folder on another volume is accepted and used, with no warning.
     let stick = rig.plug_stick();
     rig.pos()
         .set_journal_folder(&stick)
         .expect("another volume");
     let next = rig.sell(1);
-    assert_eq!(rig.pos().journal_status().unwrap().status, "ok");
+    let status = rig.pos().journal_status().unwrap();
+    assert_eq!(status.status, "ok");
+    assert!(!status.same_volume, "a stick is not the database's volume");
     let entries: Vec<Value> = journal_lines(&stick, DATE)
         .iter()
         .map(|l| open_journal_line(l))
         .collect();
     assert!(entries.iter().any(|e| e["doc_id"] == json!(next.doc_id)));
-    assert_eq!(std::fs::read_dir(&same_volume).unwrap().count(), 0);
+    let on_c: Vec<Value> = journal_lines(&same_volume, DATE)
+        .iter()
+        .map(|l| open_journal_line(l))
+        .collect();
+    assert!(
+        !on_c.iter().any(|e| e["doc_id"] == json!(next.doc_id)),
+        "the old folder is no longer written to"
+    );
 }
 
 #[test]

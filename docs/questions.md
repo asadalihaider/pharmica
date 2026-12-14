@@ -631,3 +631,116 @@ Question: a PIN set on the screen for a cashier or QP stays after the user becom
 Options seen: (1) changing a user's role to manager or owner clears the PIN; (2) keep it (as built).
 Status: open, not blocking (review round 1, slice 8). Recommended: option 1.
 
+
+## Q-126 POS screens slice: scope
+Question: the approved POS mockup (design canvas "Locked: POS design v2") shows screens the code already supports (sale, lock, shift, sync, settings, today's sales, bills and reprint) and screens that need new documents or endpoints (customers with khata payments, returns, prescriptions, stock, recalls). What does the POS screens slice build?
+Options seen: (1) the supported screens now; the others in their own later slices, hidden from the menu until built; (2) everything in one slice.
+Status: answered 2026-12-13 by the owner: option 1.
+
+## Q-127 PRM-2, Q-007: A discount on the whole bill
+Question: the mockup takes one discount for the whole bill (Rs or %). The sale contract keeps `discount_paisa` per line, and PRM-2 needs a manager above the store's limit.
+Options seen: (1) typed once and spread across the lines in proportion, so the per-line contract stays; above the limit a manager is needed (PRM-2); (2) a later slice.
+Status: answered 2026-12-13 by the owner: option 1, with these details (approved by the owner 2026-12-13): each line gets `floor(discount x line amount / subtotal)`, leftover paisa go one each to the largest lines; the limit is a new store setting `max_discount_percent` (whole percent, default 0, owner sets it on the store screen); a discount above it is refused on the counter until the manager-approval flow is built (Q-007 approvals are online and not built yet).
+
+## Q-128 ACC-1, Q-008, Q-069: One customer per phone number, and a name on the bill
+Question: the owner wants one khata account per phone number, and a different name printed on a bill (a family member buying on the account). Today the phone is optional and not unique, `create_customer` always makes a new customer, and the sale contract has no bill name.
+Status: answered 2026-12-13 by the owner: build it for the pilot, with these details (approved by the owner 2026-12-13): phone stored as digits only and unique per tenant when present (existing duplicates must be merged by hand before the migration runs; the migration lists them and stops); the counter looks the phone up before creating; a customer created offline whose phone already exists on the server posts against that existing customer; the sale contract gets an optional `bill_name` (text, at most 80 characters), printed on the receipt and stored on the sale. This changes `sale.schema.json` and `core-tables.md`.
+
+## Q-129 Promo codes
+Question: the owner wants promo codes at the counter. They are not in the design.
+Status: answered 2026-12-13 by the owner: build it for the pilot, with these details (approved by the owner 2026-12-13): the owner or a manager creates codes in the back office (code, percent off, cap in rupees, valid from and to, active); devices get them in `/sync/state` and apply them offline; the promo amount is added to the bill discount and spread like Q-127; the sale gets an optional `promo_code`; a promo does not count against the store discount limit; no per-customer use limits. This adds a table, a `/sync/state` section and a sale contract field.
+
+## Q-130 Urdu at the counter
+Question: the owner wants the POS in Urdu as well as English. Language is not in the design.
+Status: answered 2026-12-13 by the owner: build it for the pilot, with these details (approved by the owner 2026-12-13): POS screens only, chosen per counter in settings; right-to-left layout in Urdu; medicine names, numbers and receipts stay in English; Claude drafts the Urdu text and the owner checks it before the pilot.
+
+## Q-131 PRM-1: Cashiers editing their own name and photo
+Question: the owner wants each user to change their display name and photo from the POS. Today users are managed only in the back office (slice 8).
+Status: answered 2026-12-13 by the owner: build it for the pilot, with these details (approved by the owner 2026-12-13): changing the name is online only and needs the user's PIN; the new name reaches other counters through `/sync/state` `cashiers`; the photo is a square image up to 200 KB stored on the server and sent with `cashiers`; role and PIN stay back-office only. This adds a POS endpoint and a column for the photo.
+
+## Q-132 PRM-2, Q-127, SYN-5: Where the discount limit goes in /sync/state
+Question: Q-127 sends `max_discount_percent` in `/sync/state`, but `sync-api.yaml` has no field for it.
+Options seen: (1) a top-level integer on every StateResponse, full or incremental, like `lease_public_key`; (2) an entry inside `changes`, with its own change tracking.
+Status: answered 2026-12-13 by the owner: option 1. `sync-api.yaml` amended.
+
+## Q-133 Slice 9: Earlier sale screen tests and the new design
+Question: the approved design replaces the sale screen's controls (one card per product, a quantity per line, a payment method group, Pay, the customer picker). Tests from slices 4, 6, 6b and 7 drive the old controls (`test_SYN_2_sale_screen_shows_receipt_only_after_save_confirmed`, `test_SYN_2_sale_screen_totals_are_integer_paisa`, `test_SAF_2_line_amount_rounds_down`, the ACC-4 split tenders test, both SYN-1 tests in `SaleScreen.test.tsx`, and the SYN-4 lapsed lease banner test).
+Options seen: (1) rewrite them for the new controls, checking the same rules; (2) keep both sets of controls.
+Status: answered 2026-12-13 by the owner: option 1.
+
+## Q-134 ACC-4: Split payments in the new design
+Question: ACC-4 allows several tenders on one bill; the design picks one payment method per bill.
+Options seen: (1) one method by default as designed, and a "Split payment" link that adds another method with its own amount; (2) one method only.
+Status: answered 2026-12-13 by the owner: option 1.
+
+## Q-135 SYN-2: Choosing the journal folder
+Question: the POS settings ask for the journal folder as typed text; the owner cannot pick a folder.
+Options seen: (1) a "Choose folder" button using Tauri's official dialog plugin (`tauri-plugin-dialog`, a new dependency inside the fixed stack); (2) keep the typed path with an explanation.
+Status: answered 2026-12-14 by the owner: option 1. The folder still goes through the existing `set_journal_folder` command and its checks.
+
+## Q-136 CAT-1: Medicines shown on the counter, and the form icon
+Question: the counter should open on the store's regular medicines, and product cards should show the dosage form.
+Answer (owner, 2026-12-14): an owner or manager turns on "Show on counter" per product for their branch in the back office (`tenant_products.pinned_at`; any number; first come, first served). `/sync/state` sends `pinned_at` and the concept's `form` on each product. With no search typed, the counter shows pinned products first (oldest `pinned_at` first), then the rest by name, up to a per-counter "Medicines on screen" number in the POS settings (default 24); the product panel scrolls. A search lists all matches. Added to slice 9 at the owner's request.
+Details (orchestrator, 2026-12-14, within the owner's answer): a pin change is re-sent through the existing change tracking, a `change_xid` on `tenant_products` set by the same trigger pattern as `products` (Q-054); "Medicines on screen" is stored on the counter like its other POS settings and changed by the same people who may change them (`may_change_settings`).
+Status: answered 2026-12-14 by the owner.
+
+## Q-137 Slice 9: Right side of the Bills and Shift screens
+Question: the Bills and Shift screens leave the right side empty.
+Answer (owner, 2026-12-14): Bills shows the selected bill (lines, discount, tenders, total) with Reprint; Shift shows today's sales by payment method, pay-outs and the cash expected in the drawer, from local documents.
+Status: answered 2026-12-14 by the owner.
+
+## Q-138 ACC-4: Change on a split payment
+Question: with Received 1000 and a split of cash 85 and JazzCash 500 on a 585 bill, the counter showed change of 1000.
+Answer: change is Received minus the cash part of the bill only (here 1000 − 85 = 915); Received below the cash part is refused. A bug fix inside ACC-4 and Q-134, no rule change.
+The Received field shows whenever any payment on the bill is cash, not only when cash is the first method.
+Status: answered 2026-12-14 (bug fix).
+
+## Q-139 Slice 9: Screen tweaks after trying the app
+Answer (owner, 2026-12-14, after using the app on the Mac): the lock screen lists the counter's staff as cards (name from the email until slice 13) with the PIN as six boxes and a number pad; a Log out button sits in the top bar (log out and lock both lock the counter, SYN-7); popovers open under their button and close on an outside click or Esc; dialogs close on a backdrop click or Esc. UI only; no rule change.
+Status: answered 2026-12-14 by the owner.
+
+## Q-140 SYN-2, Q-077: Journal folder on the counter's own disk
+Question: the shell refuses a journal folder on the database's volume (Q-077), so on a Mac with no USB stick the owner cannot set one; the owner asked about Google Drive.
+Options seen: (1) accept any folder, including a Google Drive for desktop folder (the journal is sealed, so a cloud copy is safe), with a warning banner when it is on the database's volume; (2) keep the refusal; (3) built-in Google Drive upload (sign-in, API, new dependency).
+Status: answered 2026-12-14 by the owner: option 1. SYN-2 in docs/rules/syn.md amended. A same-volume folder is written to as usual and reports `journal_status` `ok` (no contract change); the counter shows a non-blocking banner saying the journal is on the same disk. The server sync stays the off-site copy.
+
+## Q-141 ACC-4, Q-134, Q-138: Split payment controls
+Question: on the counter an added payment cannot be removed, cash can be chosen twice, and payments larger than the bill left the first method with a negative share, so the change showed negative.
+Answer (orchestrator, 2026-12-14, within ACC-4 and Q-134; owner asked for a fix): each added payment has a Remove button; each method appears once on a bill (a method already used is disabled in the other selects, including the first method); the first method takes the rest, and added payments that reach or pass the bill total are refused ("payments add up to more than the bill"); Received belongs to the one cash payment, change = Received − that cash amount, never negative (Received below it is refused, Q-138).
+Status: answered 2026-12-14; owner to confirm on the Mac.
+
+## Q-142 Slice 9: More screen tweaks after trying the app
+Answer (owner, 2026-12-14): the Bills and Shift screens fill the full width; Log out is an icon-only button at the bottom of the left menu (as in the design) that locks the counter, and the top-bar Log out button goes; a product already on the bill keeps a highlighted border on its card. Amends Q-139.
+Status: answered 2026-12-14 by the owner.
+
+## Q-143 SYN-5, SYN-7, slice 9: Owner's third round on the Mac
+Answers (owner, 2026-12-14, with the orchestrator's details where the owner left the how open):
+- Sync runs by itself: right after each saved sale, pay-out or shift close, and every 60 seconds while the counter is open; a failed or offline attempt is silent and retried next time (the sync popover shows the last error). "Sync now" stays. Screens that list documents (Bills) refresh after every sync.
+- The device signing key is read from the system key store once per app start and kept in memory, so a sale does not ask the Mac Keychain each time (SYN-7).
+- After a sale the counter goes straight to a new bill: no "Next customer" button. Messages (bill saved, printing failed, refusals) show as short toasts at the top of the bill panel that hide after a few seconds; errors stay until closed. This replaces the design's "Bill saved" box.
+- The "journal on this computer's own disk" warning moves from the main screen into the sync popover (Journal backup row in the warning colour); the main screen keeps banners only for a missing or failing journal.
+- An added payment is removed with an icon button beside its amount (label "Remove payment"), not a button under it.
+- POS settings show the chosen journal folder with a "Change" button; "Choose folder" only when none is set.
+- From the design, still missing and now built: the shortcut chips in the search bar (F2 search, F4 customer, F9 lock, F12 pay) working as shortcuts; today's total on the top bar's sales button; the shift and branch labels in the top bar; the sync popover rows (bills waiting, last sync, prices and customers, journal backup, licence valid to).
+Status: answered 2026-12-14 by the owner.
+
+## Q-144 Slice 9: Matching the locked design
+Answer (owner, 2026-12-14): the POS screens must match the locked design (docs/design/pos/*.dc.html) element by element; docs/design/pos/checklist.md lists every element. The PIN shows six round dots, as designed (replaces the boxes in Q-139). The language button and My profile appear now, as in the design, disabled with "coming soon" until slices 12 and 13.
+Status: answered 2026-12-14 by the owner.
+
+## Q-145 SYN-8, Q-144: Bills "Today" and the opening float
+Answer (owner, 2026-12-14, after the arbiter escalated both): the Bills filters Today, Yesterday and This week use the business date (the open shift's business date, or the last shift's when none is open), so a bill after midnight stays with its shift. The opening float is typed in whole rupees with an "Rs" prefix, like Cash counted and pay-outs (converted to paisa as rupees × 100). Cash counted also takes whole rupees, as in Shift.dc.html (arbiter, 2026-12-14, under Q-144).
+Status: answered 2026-12-14 by the owner.
+
+## Q-146 Q-144, Q-137: design gaps found in review round 6
+Answer (owner, 2026-12-14):
+1. Store name: add `tenants.name` (text, not null, set by `tenants:create`, editable by the owner on the back-office store screen; column `UPDATE` for the application role), sent at the top level of `/sync/state` as `store_name`, and shown as designed: "<store name> · <counter>" in the top bar's BRANCH label and the store name on the lock screen.
+2. Pack names ("Strip of 10", "Tablet / Strip / Box", "= 20 tablets"): a later catalogue slice. Until then the POS keeps "Pack of N" and "Unit".
+3. Open shift: as designed. Takings by payment and expected cash show only after the shift closes, so the cashier counts blind. This replaces Q-137 for the Shift screen.
+4. "Close shift and print summary": the POS prints the shift summary on the receipt printer when the shift closes (opening float, takings by payment, pay-outs, expected, counted, variance), using the existing printer code; a print failure does not undo the closing and is shown as a toast.
+5. Stock on the medicine card: the design's cards show none, so the checklist line was wrong and is corrected (the design wins, Q-144).
+Status: answered 2026-12-14 by the owner.
+
+## Q-147 Q-146: Pack and unit names, and the next slice
+Answer (owner, 2026-12-14): the pack name ("Strip", "Box", "Bottle") is a new nullable `pack_name` column on catalogue packs, filled by the CSV import; a blank name keeps "Pack of N". The single-unit name comes from the linked concept's form (Tablet, Capsule, ml for liquids and so on, a fixed map in the POS); unlinked products keep "Unit"; no new column for it. Slice 10 builds Q-128 (one customer per phone, bill name), Q-129 (promo codes), Q-130 (Urdu), Q-131 (own name and photo) and these pack and unit names together, in one branch and one PR, after PR #14 is merged.
+Status: answered 2026-12-14 by the owner.

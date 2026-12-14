@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Products;
 
 use App\Filament\Concerns\OwnerOrManagerOnly;
 use App\Filament\Resources\Products\Pages\ListProducts;
+use App\Modules\Stock\CounterProducts;
 use App\Modules\Stock\Exceptions\ActivationRefused;
 use App\Modules\Stock\Models\Product;
 use App\Modules\Stock\ProductActivation;
@@ -53,9 +54,25 @@ class ProductResource extends Resource
                     )),
                 TextColumn::make('activation')->label('In this branch')
                     ->state(fn (Product $record) => self::activation((int) $record->getKey())),
+                TextColumn::make('counter')->label('On counter')
+                    ->state(fn (Product $record) => self::pinned((int) $record->getKey()) ? 'shown' : ''),
             ])
             ->defaultSort('brand_name')
             ->recordActions([
+                Action::make('showOnCounter')
+                    ->label('Show on counter')
+                    ->visible(fn (Product $record) => ! self::pinned((int) $record->getKey()))
+                    ->action(function (Product $record): void {
+                        app(CounterProducts::class)->pin((int) $record->getKey(), self::actor());
+                        Notification::make()->success()->title("{$record->brand_name} shown on the counter")->send();
+                    }),
+                Action::make('hideFromCounter')
+                    ->label('Hide from counter')
+                    ->visible(fn (Product $record) => self::pinned((int) $record->getKey()))
+                    ->action(function (Product $record): void {
+                        app(CounterProducts::class)->unpin((int) $record->getKey(), self::actor());
+                        Notification::make()->success()->title("{$record->brand_name} hidden from the counter")->send();
+                    }),
                 Action::make('activate')
                     ->label('Activate')
                     ->schema([
@@ -109,6 +126,14 @@ class ProductResource extends Resource
         $user = Filament::auth()->user();
 
         return $user;
+    }
+
+    private static function pinned(int $productId): bool
+    {
+        return DB::selectOne(
+            'select 1 from tenant_products where branch_id = ? and product_id = ? and pinned_at is not null',
+            [(int) self::actor()->branch_id, $productId],
+        ) !== null;
     }
 
     private static function activation(int $productId): string

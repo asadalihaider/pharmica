@@ -183,4 +183,26 @@ class OperatorCommandsTest extends TestCase
         $end = CarbonImmutable::parse($later.' 00:00:00', 'Asia/Karachi')->addDays(8)->utc()->getTimestampMs();
         $this->assertEqualsWithDelta($end, self::instant($lease['expires_at'])->getTimestampMs(), 1000);
     }
+
+    /**
+     * Q-146 (owner, 2026-12-14): the store's name, `tenants.name` (text, not null), is set by
+     * tenants:create through the option `--name=` (for example `--name="City Care Pharmacy"`).
+     * Without the option the command still creates the store (the earlier tests); what name it
+     * then stores is not tested here.
+     */
+    public function test_TEN_3_tenants_create_sets_store_name(): void
+    {
+        [$exit, $output] = $this->runCommand('tenants:create', [
+            'slug' => 'city-care',
+            'branch-code' => 'B1',
+            'owner-email' => 'owner@citycare.example',
+            '--password' => 'Owner-pass-2026',
+            '--name' => 'City Care Pharmacy',
+        ]);
+
+        $this->assertSame(0, $exit, "tenants:create failed: {$output}");
+        $tenant = $this->tenantBySlug('city-care');
+        $this->assertNotNull($tenant, 'the tenant was created');
+        $this->assertSame('City Care Pharmacy', $tenant->name);
+    }
 }

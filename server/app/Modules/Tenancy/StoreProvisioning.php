@@ -33,12 +33,13 @@ final class StoreProvisioning
     }
 
     /**
-     * Creates, in one transaction, the tenant (tax profile unregistered, paid_through_date null),
-     * one legal entity, one branch with the code and the first owner user, and returns the tenant ID.
+     * Creates, in one transaction, the tenant (tax profile unregistered, paid_through_date null,
+     * named `$name`, or its slug without one, Q-146), one legal entity, one branch with the code
+     * and the first owner user, and returns the tenant ID.
      *
-     * @throws InvalidArgumentException a bad or taken slug, an empty branch code, a bad email or an empty password; nothing is written
+     * @throws InvalidArgumentException a bad or taken slug, an empty branch code, a bad email, an empty password or an empty name; nothing is written
      */
-    public function createTenant(string $slug, string $branchCode, string $ownerEmail, string $password): int
+    public function createTenant(string $slug, string $branchCode, string $ownerEmail, string $password, ?string $name = null): int
     {
         if (! self::validSlug($slug)) {
             throw new InvalidArgumentException('The slug must be 3 to 30 characters: lower-case letters, digits and hyphens.');
@@ -52,11 +53,12 @@ final class StoreProvisioning
         if ($password === '') {
             throw new InvalidArgumentException('The owner password must not be empty.');
         }
+        $name = StoreName::checked($name ?? $slug);
 
         $db = $this->connection();
 
         try {
-            return $this->insertStore($db, $slug, $branchCode, $ownerEmail, $password);
+            return $this->insertStore($db, $slug, $name, $branchCode, $ownerEmail, $password);
         } catch (UniqueConstraintViolationException $e) {
             // Another tenants:create took the slug between the check and the insert.
             if (str_contains($e->getMessage(), 'tenants_slug_unique')) {
@@ -67,9 +69,9 @@ final class StoreProvisioning
         }
     }
 
-    private function insertStore(Connection $db, string $slug, string $branchCode, string $ownerEmail, string $password): int
+    private function insertStore(Connection $db, string $slug, string $name, string $branchCode, string $ownerEmail, string $password): int
     {
-        return $db->transaction(function () use ($db, $slug, $branchCode, $ownerEmail, $password): int {
+        return $db->transaction(function () use ($db, $slug, $name, $branchCode, $ownerEmail, $password): int {
             // The owner reads every tenant row through the slug_lookup policy.
             if ($db->selectOne('select 1 from tenants where slug = ?', [$slug]) !== null) {
                 throw new InvalidArgumentException("The slug '{$slug}' is already taken.");
@@ -78,7 +80,7 @@ final class StoreProvisioning
             $tenantId = (int) $db->selectOne("select nextval(pg_get_serial_sequence('tenants', 'id')) as id")->id;
             $this->setTenant($db, $tenantId);
 
-            $db->insert('insert into tenants (id, slug) overriding system value values (?, ?)', [$tenantId, $slug]);
+            $db->insert('insert into tenants (id, slug, name) overriding system value values (?, ?, ?)', [$tenantId, $slug, $name]);
             $legalEntityId = (int) $db->selectOne('insert into legal_entities (tenant_id) values (?) returning id', [$tenantId])->id;
             $branchId = (int) $db->selectOne(
                 'insert into branches (tenant_id, legal_entity_id, code) values (?, ?, ?) returning id',

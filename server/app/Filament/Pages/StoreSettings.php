@@ -2,11 +2,14 @@
 
 namespace App\Filament\Pages;
 
+use App\Modules\Tenancy\DiscountLimit;
 use App\Modules\Tenancy\Models\User;
+use App\Modules\Tenancy\StoreName;
 use App\Modules\Tenancy\TaxProfiles;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Actions;
@@ -16,8 +19,9 @@ use Filament\Schemas\Schema;
 use UnitEnum;
 
 /**
- * The owner's store screen: the tax profile only (D10, STK-3, TEN-2; Q-094, Q-110). Saved through
- * App\Modules\Tenancy\TaxProfiles; it applies to invoices posted afterwards.
+ * The owner's store screen: the store's name (Q-146), the tax profile (D10, STK-3, TEN-2; Q-094,
+ * Q-110) and the bill discount limit (PRM-2, Q-127). Saved through App\Modules\Tenancy\StoreName,
+ * TaxProfiles and DiscountLimit; the tax profile applies to invoices posted afterwards.
  *
  * @property-read Schema $form
  */
@@ -43,13 +47,22 @@ class StoreSettings extends Page
 
     public function mount(): void
     {
-        $this->form->fill(['tax_profile' => app(TaxProfiles::class)->current($this->user())]);
+        $this->form->fill([
+            'name' => app(StoreName::class)->current($this->user()),
+            'tax_profile' => app(TaxProfiles::class)->current($this->user()),
+            'max_discount_percent' => app(DiscountLimit::class)->current($this->user()),
+        ]);
     }
 
     public function form(Schema $schema): Schema
     {
         return $schema
             ->components([
+                TextInput::make('name')
+                    ->label('Store name')
+                    ->helperText('Shown on the counters\' top bar and lock screen.')
+                    ->required()
+                    ->maxLength(StoreName::MAX_LENGTH),
                 Select::make('tax_profile')
                     ->label('Sales tax registration')
                     ->options([
@@ -59,6 +72,13 @@ class StoreSettings extends Page
                     ->helperText('Applies to purchase invoices posted from now on; posted invoices keep theirs.')
                     ->required()
                     ->selectablePlaceholder(false),
+                TextInput::make('max_discount_percent')
+                    ->label('Largest bill discount at the counter (%)')
+                    ->helperText('A whole percent from 0 to 100. 0 means no discount at the counter.')
+                    ->required()
+                    ->integer()
+                    ->minValue(0)
+                    ->maxValue(100),
             ])
             ->statePath('data');
     }
@@ -81,7 +101,9 @@ class StoreSettings extends Page
 
         $data = $this->form->getState();
 
+        app(StoreName::class)->set((string) $data['name'], $this->user());
         app(TaxProfiles::class)->set((string) $data['tax_profile'], $this->user());
+        app(DiscountLimit::class)->set((int) $data['max_discount_percent'], $this->user());
 
         Notification::make()->success()->title('Saved')->send();
     }
