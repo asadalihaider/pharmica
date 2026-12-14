@@ -87,3 +87,4 @@ ENG-4: manual  # capacity load test (H)
 ENG-5: required
 
 LOC-1: required # slice 10 (Q-130, Q-148)
+LOC-2: required # slice 11 (Q-158)
