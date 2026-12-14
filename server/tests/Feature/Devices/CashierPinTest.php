@@ -36,7 +36,7 @@ class CashierPinTest extends TestCase
         foreach ($response->json('changes.cashiers') as $item) {
             $keys = array_keys($item);
             sort($keys);
-            $this->assertSame(['name', 'pin_hash', 'role', 'user_id'], $keys);
+            $this->assertSame(['name', 'photo', 'pin_hash', 'role', 'user_id'], $keys);
             $cashiers[$item['user_id']] = ['name' => $item['name'], 'pin_hash' => $item['pin_hash']];
         }
         ksort($cashiers);
