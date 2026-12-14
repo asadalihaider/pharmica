@@ -8,12 +8,12 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
-use Throwable;
 use Tests\Support\CostingFixtures;
 use Tests\Support\DeviceFixtures;
 use Tests\Support\LedgerFixtures;
 use Tests\Support\StoreSetupFixtures;
 use Tests\TestCase;
+use Throwable;
 
 /**
  * Slice 11: customers on the web back office (ACC-1; Q-157, Q-158; core-tables.md section 19a).
