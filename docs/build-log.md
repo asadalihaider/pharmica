@@ -774,3 +774,17 @@ Owner answers this slice: Q-126 to Q-146.
 - Result: server 262/262; Vitest 34/34; Rust 96; pint, rules:check (29 required rules), migration checksums, tsc, fmt, clippy clean. Implementation in 18 small commits (090dc77 to e9b315c).
 - Deferred by the owner: pack and unit names ("Strip of 10", "Tablet") to a later catalogue slice (Q-146). Demo products have no concept, so their cards show the default form icon.
 - Manual acceptance pending: the new screens in a live Tauri window on Windows 10 or 11; receipt, reprint and shift summary printing; the cash drawer on a sale and not on a reprint or shift summary.
+
+### Slice 10: Customers by phone, promo codes, Urdu, own profile, pack names (Q-128 to Q-131, Q-147, Q-148)
+
+Branch: `slice-10-customers-promo-urdu-profile-packs`, base commit b6504e9 (main after PR #14). One slice and one PR by owner choice (Q-147).
+
+#### Plan
+
+- **Customers by phone (Q-128, ACC-1):** phone digits only, unique per tenant when present (the migration lists duplicates and stops); the counter looks the phone up before creating; an offline customer whose phone exists on the server posts against the existing customer; optional `bill_name` (at most 80 characters) on the sale, stored and printed. Picker as designed (Main.dc.html): phone or name search, "Name on this bill", "Save and use" for a new customer. The Customers screen and khata payments are not in this slice (Q-148).
+- **Promo codes (Q-129, PRM-2):** back-office table and screen for the owner or a manager (code, percent off, cap in rupees, valid from and to, active); `/sync/state` section; applied offline, added to the bill discount and spread as Q-127; optional `promo_code` on the sale; not counted against the store discount limit; no per-customer limits. Promo box with Apply and the "Promo CODE − Rs X" summary row as designed.
+- **Urdu (Q-130, LOC-1):** the language button in the top bar (English / اردو) per counter, kept in local settings; Urdu text drafted by Claude for the owner to check; right to left in Urdu; medicine names, amounts and receipts stay English.
+- **Own name and photo (Q-131, PRM-1):** My profile dialog as designed; a POS endpoint, online only, checked with the user's PIN; photo square, at most 200 KB, stored on the server; name and photo reach counters in `/sync/state` `cashiers`; role and PIN stay back-office only.
+- **Pack and unit names (Q-147, CAT-1):** nullable `pack_name` on catalogue packs from the CSV import, sent in `/sync/state`; "Strip of 10" on cards and the Sell by switch; the unit word from the concept's form; unlinked products keep "Unit", blank pack names keep "Pack of N".
+- **Contracts:** `sale.schema.json` (`bill_name`, `promo_code`), `sync-api.yaml` (promo codes, pack names, cashier name and photo, profile endpoint), `core-tables.md` (customer phone unique, sale `bill_name` and `promo_code`, `promo_codes`, user photo, pack `pack_name`).
+- **Registry:** PRM-1 (own name and photo only) and LOC-1 become `required`.
