@@ -20,7 +20,7 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 8 | Store setup | merged | |
 | 9 | POS screens | merged (asadalihaider/pharmica#14); manual acceptance pending | b6504e9 |
 | 10 | Customers by phone, promo codes, Urdu, own profile, pack names | merged (asadalihaider/pharmica#15); manual acceptance pending on Windows | 0c0680c |
-| 11 | Counter error handling, customers and khata payments | in progress, branch `slice-11-errors-customers-khata` | |
+| 11 | Counter error handling, customers and khata payments | built and checked, waiting for owner test on the dev server; branch `slice-11-errors-customers-khata` | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
@@ -925,3 +925,15 @@ POS (Vitest):
 - `test_LOC_2_error_clears_when_field_edited`
 
 Manual acceptance pending (Windows): khata payment receipt on the thermal printer.
+
+#### Result (2026-12-14)
+
+Built in the main session (Q-157). Tests fixed during the build: "Slice 11 tests (fix 1)" (server flag codes), "(fix 2)" (shell: sync before checking offline capture, the receipt's amount format, the last bill date from the held document), "(fix 3)" (import order).
+
+- Server: migration `2026_12_14_000023` (doc types, `documents.customer_id`, shift closing khata columns, app role UPDATE on customer name, phone and limit); `khata_payment` v1 and `shift_close` v3 decoding; `KhataPaymentPoster` (negative khata entry and tender entry, unknown customer to suspense with `UNKNOWN_CUSTOMER`); shared `CustomerResolver`; `CustomerAdmin` service; Filament Customers list, view (statement with running balance) and edit for owners and managers.
+- Shell: local schema v7; `record_khata_payment` (refused above the balance shown, non-cash needs a reference, signed and queued, receipt with the balance after, drawer kick for cash); `customer_rows`; shift closing v3 with khata payment count and totals, expected cash includes cash khata payments; Tauri commands `customer_rows` and `record_khata_payment`.
+- POS: Customers screen (cards, search, rows, panel, take khata payment, see the customer's bills); Bills filtered by customer with "Show all bills"; shift closing shows khata payments; LOC-2 field marks on the sale screen, picker, shift panel and lock screen, error toasts hide after 6 s or when the field is edited; Urdu text for the new strings.
+
+Checks: server 297 tests pass, pint, `rules:check` (32 required rules have tests) and migration checksums pass; shell `cargo fmt --check`, clippy and all cargo tests pass; POS 68 Vitest tests and `tsc --noEmit` pass.
+
+Next: owner tests on the dev server, then push and open the PR.
