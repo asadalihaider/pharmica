@@ -41,7 +41,7 @@ final class StateFeed
     /**
      * Must run inside the device's tenant transaction.
      *
-     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>, recovery_public_key: string, lease_public_key: string, max_discount_percent: int, lease: array{bytes: string, signature: string}}
+     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>, recovery_public_key: string, lease_public_key: string, max_discount_percent: int, store_name: string, lease: array{bytes: string, signature: string}}
      */
     public function pull(TenantContext $device, ?string $cursor): array
     {
@@ -51,7 +51,7 @@ final class StateFeed
             'cursor' => $next,
             'full' => $cursor === null,
             'changes' => [
-                'products' => $this->products($cursor),
+                'products' => $this->products($device->branchId, $cursor),
                 'packs' => $this->packs($cursor),
                 'pack_prices' => [],
                 'batches' => $this->batches($device->branchId, $cursor),
@@ -64,6 +64,8 @@ final class StateFeed
             'recovery_public_key' => Base64Url::encode($this->recoveryKeys->publicKeyFor($device->tenantId)),
             'lease_public_key' => Base64Url::encode($this->leases->publicKey()),
             'max_discount_percent' => (int) DB::selectOne('select max_discount_percent from tenants where id = ?', [$device->tenantId])->max_discount_percent,
+            // The store's name for the counter's top bar and lock screen (Q-146).
+            'store_name' => (string) DB::selectOne('select name from tenants where id = ?', [$device->tenantId])->name,
             'lease' => $this->leases->issue($device),
         ];
     }
@@ -74,7 +76,7 @@ final class StateFeed
      * (Q-027, Q-055). A product is re-sent when it changed, when its concept's classification
      * under the version in force changed, and every product when any rule version changed.
      */
-    private function products(?string $cursor): array
+    private function products(int $branchId, ?string $cursor): array
     {
         $sql = "with in_force as (
                     select id from rule_versions
@@ -83,17 +85,22 @@ final class StateFeed
                 )
                 select p.id, p.brand_name as name, p.concept_id is not null as linked,
                        coalesce(c.capture_level, 'acknowledgement') as capture_level,
-                       coalesce(c.controlled, false) as controlled
+                       coalesce(c.controlled, false) as controlled,
+                       k.form,
+                       to_char(t.pinned_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') as pinned_at
                 from products p
+                left join concepts k on k.id = p.concept_id
+                left join tenant_products t on t.product_id = p.id and t.branch_id = ?
                 left join concept_classifications c
                     on c.concept_id = p.concept_id and c.rule_version_id = (select id from in_force)";
-        $bindings = [];
+        $bindings = [$branchId];
 
         if ($cursor !== null) {
             $sql .= ' where p.change_xid >= ?::xid8
                          or c.change_xid >= ?::xid8
+                         or t.change_xid >= ?::xid8
                          or exists (select 1 from rule_versions r where r.change_xid >= ?::xid8)';
-            $bindings = [$cursor, $cursor, $cursor];
+            $bindings = [$branchId, $cursor, $cursor, $cursor, $cursor];
         }
 
         return array_map(fn (object $p) => [
@@ -102,6 +109,8 @@ final class StateFeed
             'linked' => (bool) $p->linked,
             'capture_level' => (string) $p->capture_level,
             'controlled' => (bool) $p->controlled,
+            'form' => $p->form,
+            'pinned_at' => $p->pinned_at,
         ], DB::select($sql.' order by p.id', $bindings));
     }
 
