@@ -866,4 +866,5 @@ Manual acceptance pending (Windows): Urdu right-to-left layout and font on a Win
 - Next: owner tries the app once and gives one list of feedback.
 - Owner test (2026-12-14): everything works; one fix, change on split payments (Q-151): Received hidden with split payments, change from payments above the bill out of the cash payment. The three earlier ACC-4 split tests were updated to Q-151 by the orchestrator at the owner's request (no new tests). Review minors left open for later: promo cap float on the Filament edit page, profile name not trimmed on the server, Urdu wording points.
 - Owner request (2026-12-14): amount, quantity, PIN and settings number fields on the counter accept digits only (letters and symbols are dropped as typed); promo code, payment references, names and search stay free text.
+- Owner request (2026-12-14): a new customer's phone must be a mobile number, 11 digits starting 03 (Q-152), checked on the counter.
 - Result: PR open, waiting for the owner's review and merge. Manual acceptance pending on Windows (Urdu right-to-left and font; receipt with a bill name).
