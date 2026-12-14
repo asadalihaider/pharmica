@@ -848,6 +848,22 @@ export function SaleScreen({
   }, [active]);
 
   const short = receivedPaisa !== null && change < 0n;
+  // Still to pay: the cash still to collect. Change: what goes back to the customer (Q-154).
+  const stillToPay =
+    lines.length === 0
+      ? 0n
+      : hasSplits
+        ? method === "cash" && firstAmount > 0n
+          ? firstAmount
+          : 0n
+        : takesCash
+          ? receivedPaisa === null
+            ? cashPart
+            : change < 0n
+              ? -change
+              : 0n
+          : 0n;
+  const changeDue = change > 0n ? change : 0n;
   const blocked = method === "credit" && customer === null;
   const ready = lines.length > 0 && !short && !blocked && !leaseLapsed;
   const methodName = method === "transfer" ? (WALLETS.find((w) => w.value === wallet)?.label ?? "") : method === "credit" ? t("khata") : t(METHODS.find((m) => m.value === method)?.label ?? "");
@@ -1068,11 +1084,12 @@ export function SaleScreen({
           )}
           <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 }}>
             {(takesCash || (hasSplits && (method === "cash" || splits.some((s) => s.method === "cash")))) && (
-              <div style={box}>
+              // Greyed out while split payments are on: Received is not used then (Q-153, Q-154).
+              <div style={hasSplits ? { ...box, background: "#F0F1F6", color: "#A3A8BA", opacity: 0.7 } : box} aria-disabled={hasSplits}>
                 <label htmlFor="received" style={{ whiteSpace: "nowrap" }}>
                   {t("Received Rs")}
                 </label>
-                <input size={4} id="received" inputMode="numeric" disabled={hasSplits} value={hasSplits ? "0" : received} onChange={(e) => setReceived(e.target.value.replace(/\D/g, ""))} style={{ ...boxInput, textAlign: "right", paddingRight: 6 }} />
+                <input size={4} id="received" inputMode="numeric" disabled={hasSplits} value={hasSplits ? "0" : received} onChange={(e) => setReceived(e.target.value.replace(/\D/g, ""))} style={{ ...boxInput, textAlign: "right", paddingRight: 6, color: hasSplits ? "#A3A8BA" : undefined, cursor: hasSplits ? "not-allowed" : undefined }} />
               </div>
             )}
             {(method === "card" || method === "transfer") && (
@@ -1183,38 +1200,33 @@ export function SaleScreen({
               </span>
             </div>
           )}
-          {takesCash && receivedPaisa === null ? (
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>{lines.length > 0 ? t("Still to pay") : t("Change")}</span>
-              <span style={{ fontWeight: 600, color: lines.length > 0 ? "#D6334F" : "#0E8A5F" }}>{rupees(lines.length > 0 ? cashPart : 0n)}</span>
-            </div>
-          ) : hasSplits ? (
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>{t("Change")}</span>
-              <span style={{ fontWeight: 600, color: "#0E8A5F" }} data-testid="change" data-paisa={String(change)}>
-                {rupees(change)}
-              </span>
-            </div>
-          ) : receivedPaisa !== null ? (
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>{short ? t("Still to pay") : t("Change")}</span>
-              <span style={{ fontWeight: 600, color: short ? "#D6334F" : "#0E8A5F" }} data-testid="change" data-paisa={String(change >= 0n ? change : 0n)}>
-                {rupees(change >= 0n ? change : -change)}
-              </span>
-            </div>
-          ) : method === "credit" && customer !== null ? (
+          {/* Still to pay and Change always show (Q-154). */}
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <span>{t("Still to pay")}</span>
+            <span style={{ fontWeight: 600, color: stillToPay > 0n ? "#D6334F" : "#1E2235" }} data-testid="still-to-pay" data-paisa={String(stillToPay)}>
+              {rupees(stillToPay)}
+            </span>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <span>{t("Change")}</span>
+            <span style={{ fontWeight: 600, color: "#0E8A5F" }} data-testid="change" data-paisa={String(changeDue)}>
+              {rupees(changeDue)}
+            </span>
+          </div>
+          {method === "credit" && customer !== null ? (
+
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span>{t("Khata after this bill")}</span>
               <span style={{ fontWeight: 600, color: "#0E8A5F" }}>
                 {t("{amount} of {limit}", { amount: rupees(exact(customer.balance_paisa) + (firstAmount > 0n ? firstAmount : 0n)), limit: rupees(exact(customer.limit_paisa)) })}
               </span>
             </div>
-          ) : (
+          ) : method === "card" || method === "transfer" ? (
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span>{t("Paid by {method}", { method: methodName })}</span>
               <span style={{ fontWeight: 600, color: "#0E8A5F" }}>{rupees(firstAmount > 0n ? firstAmount : 0n)}</span>
             </div>
-          )}
+          ) : null}
         </div>
         <div style={{ padding: "12px 18px 16px" }}>
           <button
