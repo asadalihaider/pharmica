@@ -727,3 +727,7 @@ Status: answered 2026-12-14 by the owner.
 ## Q-144 Slice 9: Matching the locked design
 Answer (owner, 2026-12-14): the POS screens must match the locked design (docs/design/pos/*.dc.html) element by element; docs/design/pos/checklist.md lists every element. The PIN shows six round dots, as designed (replaces the boxes in Q-139). The language button and My profile appear now, as in the design, disabled with "coming soon" until slices 12 and 13.
 Status: answered 2026-12-14 by the owner.
+
+## Q-145 SYN-8, Q-144: Bills "Today" and the opening float
+Answer (owner, 2026-12-14, after the arbiter escalated both): the Bills filters Today, Yesterday and This week use the business date (the open shift's business date, or the last shift's when none is open), so a bill after midnight stays with its shift. The opening float is typed in whole rupees with an "Rs" prefix, like Cash counted and pay-outs (converted to paisa as rupees × 100). Cash counted also takes whole rupees, as in Shift.dc.html (arbiter, 2026-12-14, under Q-144).
+Status: answered 2026-12-14 by the owner.
