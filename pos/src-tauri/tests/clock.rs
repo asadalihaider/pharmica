@@ -210,7 +210,8 @@ fn test_SYN_8_shift_close_sent_as_v2() {
 
     let doc = held_document(rig.pos(), &closing.doc_id);
     assert_eq!(doc["doc_type"], json!("shift_close"));
-    assert_eq!(doc["schema_version"], json!(2));
+    // Version 3 since slice 11 (Q-158); closed_at and clock_confirmation as in version 2.
+    assert_eq!(doc["schema_version"], json!(3));
     assert_eq!(doc["business_date"], json!("2026-12-10"));
     assert_eq!(doc["shift_id"], json!(shift.shift_id));
     let body = doc["body"].as_object().unwrap();
@@ -224,6 +225,8 @@ fn test_SYN_8_shift_close_sent_as_v2() {
             "closed_at",
             "counted_cash_paisa",
             "expected_cash_paisa",
+            "khata_payment_count",
+            "khata_payment_totals",
             "opened_at",
             "opening_float_paisa",
             "payout_total_paisa",
@@ -237,7 +240,7 @@ fn test_SYN_8_shift_close_sent_as_v2() {
     assert_eq!(body["clock_confirmation"], Value::Null);
     assert_eq!(body["opened_at"], json!("2026-12-10T09:00:00+05:00"));
 
-    // Sent with schema_version 2 in clear text; sales stay at 1.
+    // Sent with schema_version 3 in clear text; sales stay at 1.
     rig.pos().sync().unwrap();
     let mut versions = std::collections::BTreeMap::new();
     for batch in document_batch_bodies(&rig.server.requests()) {
@@ -248,7 +251,7 @@ fn test_SYN_8_shift_close_sent_as_v2() {
             );
         }
     }
-    assert_eq!(versions[&closing.doc_id], json!(2));
+    assert_eq!(versions[&closing.doc_id], json!(3));
     assert_eq!(versions[&late_sale.doc_id], json!(1));
     assert!(rig
         .pos()
