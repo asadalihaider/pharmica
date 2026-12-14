@@ -96,6 +96,8 @@ const PHONE_SEARCH_DIGITS = 4;
 const NAME_SEARCH_LETTERS = 2;
 /** A new customer is offered only for a full phone number nobody has (Q-128, Q-150). */
 const NEW_CUSTOMER_DIGITS = 10;
+/** A new customer's phone is a Pakistani mobile number: 11 digits starting 03 (Q-152). */
+export const MOBILE_PHONE = /^03\d{9}$/;
 /** The longest name on a bill (sale.schema.json bill_name). */
 const MAX_BILL_NAME = 80;
 
@@ -662,7 +664,9 @@ export function SaleScreen({
 
   // A new customer only for a full phone number that nobody has (Q-128, Q-150).
   const shownResults = searchable && searchedFor === queryText ? customerResults : [];
-  const creating = phoneSearch && queryDigits.length >= NEW_CUSTOMER_DIGITS && searchedFor === queryText && customerResults.length === 0;
+  const noOneFound = phoneSearch && queryDigits.length >= NEW_CUSTOMER_DIGITS && searchedFor === queryText && customerResults.length === 0;
+  const creating = noOneFound && MOBILE_PHONE.test(queryDigits);
+  const badPhone = noOneFound && !creating;
 
   async function useCustomer() {
     setPickerError(null);
@@ -1289,6 +1293,11 @@ export function SaleScreen({
                   {t("Change it when a family member buys on this account. The bill still goes on {name}'s khata.", { name: picked.name })}
                 </span>
               </>
+            )}
+            {badPhone && (
+              <div role="alert" style={{ padding: "10px 12px", borderRadius: 10, background: "#FFF0F3", fontSize: 13, color: "#D6334F" }}>
+                {t("Enter a mobile number of 11 digits starting with 03, e.g. 0300 1234567.")}
+              </div>
             )}
             {creating && (
               <>

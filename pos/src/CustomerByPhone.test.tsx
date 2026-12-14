@@ -10,7 +10,8 @@
 //   back below the thresholds.
 // - Each result row (a button named with the customer's name) shows the initial, the name, and
 //   "<phone> · khata Rs X" (X: the khata balance).
-// - A new customer is offered only when the phone search has at least 10 digits and finds no one:
+// - A new customer is offered only when the phone search finds no one for a mobile number of 11
+//   digits starting 03 (Q-152; at 10 digits or more in another format the format is asked for):
 //   "No customer with this phone. Add them as new:", the "New customer's name" field, "A new
 //   customer starts with no udhaar limit until a manager sets one." and the button "Save and use".
 //   A known phone is never created again: the picker shows the existing customer (Q-128).
@@ -206,8 +207,16 @@ describe("Customer picker by phone (slice 10)", () => {
     expect(within(picker).queryByLabelText(/new customer's name/i)).toBeNull();
     expect(within(picker).queryByRole("button", { name: /save and use/i })).toBeNull();
 
-    // Ten digits with no match: add them as new.
+    // Ten digits with no match: not a mobile number (Q-152), so the format is asked for instead.
     await typeInPicker(picker, "0333555000");
+    expect(await within(picker).findByRole("alert")).toBeTruthy();
+    expect(within(picker).getByRole("alert").textContent).toMatch(/11 digits starting with 03/);
+    expect(within(picker).queryByRole("button", { name: /save and use/i })).toBeNull();
+    await typeInPicker(picker, "1333555000");
+    expect(within(picker).queryByRole("button", { name: /save and use/i })).toBeNull();
+
+    // A mobile number, 11 digits starting 03, with no match: add them as new.
+    await typeInPicker(picker, "03335550001");
     expect(await within(picker).findByText("No customer with this phone. Add them as new:")).toBeTruthy();
     expect(within(picker).getByLabelText(/new customer's name/i)).toBeTruthy();
     expect(within(picker).getByText("A new customer starts with no udhaar limit until a manager sets one.")).toBeTruthy();
@@ -219,7 +228,7 @@ describe("Customer picker by phone (slice 10)", () => {
     fireEvent.click(within(picker).getByRole("button", { name: /^save and use$/i }));
     await waitFor(() => expect(a.createCustomer).toHaveBeenCalledTimes(1));
     expect(a.createCustomer.mock.calls[0][0]).toBe("Zainab Malik");
-    expect(a.createCustomer.mock.calls[0][1].replace(/\D/g, "")).toBe("0333555000");
+    expect(a.createCustomer.mock.calls[0][1].replace(/\D/g, "")).toBe("03335550001");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: /customer/i })).toBeNull());
     expect(screen.getAllByText(/zainab malik/i).length).toBeGreaterThan(0);
 

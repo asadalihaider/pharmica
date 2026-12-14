@@ -230,6 +230,7 @@ export const UR: Record<string, string> = {
   "Name on this bill": "اس بل پر نام",
   "Change it when a family member buys on this account. The bill still goes on {name}'s khata.":
     "گھر کا کوئی فرد اس کھاتے پر خریدے تو نام بدل دیں۔ بل پھر بھی {name} کے کھاتے میں جائے گا۔",
+  "Enter a mobile number of 11 digits starting with 03, e.g. 0300 1234567.": "03 سے شروع ہونے والا 11 ہندسوں کا موبائل نمبر لکھیں، جیسے 0300 1234567۔",
   "No customer with this phone. Add them as new:": "اس فون نمبر کا کوئی گاہک نہیں۔ نیا گاہک شامل کریں:",
   "New customer's name": "نئے گاہک کا نام",
   "Customer's full name": "گاہک کا پورا نام",
