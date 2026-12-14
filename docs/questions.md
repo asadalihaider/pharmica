@@ -783,3 +783,8 @@ Status: answered 2026-12-14 by the owner.
 Question (owner, 2026-12-14): with split payments the summary shows no Still to pay, and Received does not look disabled.
 Answer (owner, 2026-12-14): the summary always shows Subtotal, Still to pay and Change, in every payment mode (the discount, promo, khata and "Paid by" rows still show when they apply). Still to pay is the cash still to collect (the bill's cash part less Received; with split payments, the rest the first payment takes when it is cash; otherwise 0); Change is what goes back to the customer (Received above the cash part, or the payments above the bill, Q-151), never negative. With split payments the Received box is greyed out.
 Status: answered 2026-12-14 by the owner.
+
+## Q-155 Q-146, Shift.dc.html: Quieter shift screen
+Question (owner, 2026-12-14): the shift screen has too many prominent, very rounded controls.
+Answer (owner, 2026-12-14): on the shift screen the Cash counted and Opening float inputs get a plain grey border (no purple), the Close shift and Open shift buttons are smaller (44 px, less rounded), the pay-out Reason is a drop-down instead of a grid of buttons, and Record pay-out is a small outlined button. Wording, fields and behaviour are unchanged. This changes the look of Shift.dc.html for these controls.
+Status: answered 2026-12-14 by the owner.
