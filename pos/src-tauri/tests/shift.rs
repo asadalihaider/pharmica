@@ -388,3 +388,64 @@ fn test_SYN_6_next_document_after_close_opens_new_shift() {
     assert_eq!(closing.sale_count, 1);
     assert_eq!(closing.expected_cash_paisa, 200);
 }
+
+/// Q-146 (owner, 2026-12-14): closing a shift prints the shift summary on the receipt printer:
+/// opening float, takings by payment method, pay-outs, expected, counted and variance, amounts as
+/// on receipts ("Rs 101.50"). `ShiftClosing` gains `printed: bool`, false when the printer
+/// failed; a print failure never undoes the closing (it stays saved and the shift is closed).
+#[test]
+fn test_SYN_6_shift_close_prints_summary() {
+    let mut rig = Rig::ready();
+    rig.pos().open_shift(10_000).unwrap();
+    rig.pos()
+        .complete_sale(&tendered_sale(3, vec![tender("cash", 300, None)], None))
+        .unwrap();
+    rig.pos()
+        .complete_sale(&tendered_sale(
+            4,
+            vec![tender("card", 400, Some("CARD-1"))],
+            None,
+        ))
+        .unwrap();
+    rig.pos().record_payout(&payout(150)).unwrap();
+    let prints_before = rig.printer.printed().len();
+
+    let closing = rig.pos().close_shift(CASHIER_USER_ID, 10_200).unwrap();
+    assert_eq!(closing.expected_cash_paisa, 10_150);
+    assert_eq!(closing.variance_paisa, 50);
+    assert!(closing.printed, "the summary printed");
+
+    let prints = rig.printer.printed();
+    assert_eq!(prints.len(), prints_before + 1, "one summary printed");
+    let summary = String::from_utf8_lossy(&prints[prints.len() - 1]).to_lowercase();
+    for (what, needle) in [
+        ("opening float label", "opening float"),
+        ("opening float", "rs 100.00"),
+        ("cash takings", "rs 3.00"),
+        ("card label", "card"),
+        ("card takings", "rs 4.00"),
+        ("pay-outs label", "pay"),
+        ("pay-outs", "rs 1.50"),
+        ("expected label", "expected"),
+        ("expected", "rs 101.50"),
+        ("counted label", "counted"),
+        ("counted", "rs 102.00"),
+        ("variance label", "variance"),
+        ("variance", "rs 0.50"),
+    ] {
+        assert!(summary.contains(needle), "{what}: {needle} in\n{summary}");
+    }
+
+    // A printer failure: the closing is saved and the shift closed; printed is false.
+    rig.pos().open_shift(5_000).unwrap();
+    rig.sell(2);
+    rig.printer.fail_with(Some("out of paper"));
+    let closing = rig
+        .pos()
+        .close_shift(CASHIER_USER_ID, 5_200)
+        .expect("a print failure does not undo the closing");
+    assert!(!closing.printed);
+    assert!(rig.pos().current_shift().unwrap().is_none(), "shift closed");
+    let doc = held_document(rig.pos(), &closing.doc_id);
+    assert_eq!(doc["body"]["counted_cash_paisa"], json!(5_200));
+}

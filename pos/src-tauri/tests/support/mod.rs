@@ -436,6 +436,9 @@ pub struct FakeState {
     /// The store's bill discount limit sent as `max_discount_percent` on every /sync/state
     /// response (whole percent, 0 to 100; PRM-2, Q-127); not sent when None.
     pub max_discount_percent: Option<i64>,
+    /// The store's name sent as `store_name` on every /sync/state response (Q-146); not sent
+    /// when None.
+    pub store_name: Option<String>,
 }
 
 /// What the fake server puts in `lease` (sync-api.yaml Lease).
@@ -502,6 +505,7 @@ impl FakeServer {
             key_backup_status: 200,
             state_lease_key: true,
             max_discount_percent: None,
+            store_name: None,
         })))
     }
 
@@ -670,6 +674,9 @@ impl Transport for FakeServer {
             }
             if let Some(percent) = state.max_discount_percent {
                 body["max_discount_percent"] = json!(percent);
+            }
+            if let Some(name) = &state.store_name {
+                body["store_name"] = json!(name);
             }
             return Ok(Self::reply(200, body, &state));
         }

@@ -69,7 +69,10 @@ abstract class TestCase extends BaseTestCase
     protected function makeTenant(string $slug): array
     {
         $db = $this->fixture();
-        $tenantId = $db->selectOne('insert into tenants (slug) values (?) returning id', [$slug])->id;
+        // tenants.name (Q-146) once the column exists: "Acme Pharmacy" for slug "acme".
+        $tenantId = $this->tenantsHaveName()
+            ? $db->selectOne('insert into tenants (slug, name) values (?, ?) returning id', [$slug, self::storeNameFor($slug)])->id
+            : $db->selectOne('insert into tenants (slug) values (?) returning id', [$slug])->id;
         $legalEntityId = $db->selectOne('insert into legal_entities (tenant_id) values (?) returning id', [$tenantId])->id;
         $branchId = $db->selectOne(
             'insert into branches (tenant_id, legal_entity_id, code) values (?, ?, ?) returning id',
@@ -77,6 +80,20 @@ abstract class TestCase extends BaseTestCase
         )->id;
 
         return ['tenant_id' => $tenantId, 'legal_entity_id' => $legalEntityId, 'branch_id' => $branchId, 'slug' => $slug];
+    }
+
+    /** The store name makeTenant gives a tenant (Q-146). */
+    protected static function storeNameFor(string $slug): string
+    {
+        return ucwords(str_replace('-', ' ', $slug)).' Pharmacy';
+    }
+
+    private function tenantsHaveName(): bool
+    {
+        return $this->fixture()->selectOne(
+            "select exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'tenants' and column_name = 'name') as present",
+        )->present;
     }
 
     protected function makeUser(array $tenant, string $role = 'manager', ?string $email = null, string $password = 'correct-horse'): int

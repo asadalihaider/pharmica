@@ -25,6 +25,11 @@ use Throwable;
  * GET /sync/state as `max_discount_percent` (an integer) on every response, full or incremental,
  * so a counter refuses a bill discount above it offline. Read here only through the screen and
  * /sync/state.
+ *
+ * Q-146 (owner, 2026-12-14): the store's name `tenants.name` (text, not null) is a form field
+ * `name` on the same screen, owner only (column UPDATE for the application role); an empty name
+ * is refused. GET /sync/state sends it at the top level as `store_name` on every response, full or
+ * incremental. TestCase::makeTenant names a store storeNameFor($slug) ("Acme Pharmacy").
  */
 class StoreScreenTest extends TestCase
 {
@@ -224,5 +229,58 @@ class StoreScreenTest extends TestCase
 
         // Another store's devices get their own store's limit.
         $this->assertSame(0, $this->state($bravoDevice)->assertOk()->json('max_discount_percent'));
+    }
+
+    private function storeName(array $tenant): string
+    {
+        return $this->fixture()->selectOne('select name from tenants where id = ?', [$tenant['tenant_id']])->name;
+    }
+
+    public function test_TEN_2_owner_changes_store_name_on_store_screen(): void
+    {
+        $bravo = $this->makeTenant('bravo');
+
+        $this->onPanel($this->acme, $this->owner, fn () => Livewire::test(StoreSettings::class)
+            ->assertFormSet(['name' => 'Acme Pharmacy'])
+            ->fillForm(['name' => 'Acme Pharmacy Gulberg'])
+            ->call('save')
+            ->assertHasNoFormErrors());
+        $this->assertSame('Acme Pharmacy Gulberg', $this->storeName($this->acme));
+        $this->assertSame('Bravo Pharmacy', $this->storeName($bravo), 'only the owner\'s own store');
+
+        // An empty name is refused.
+        $this->saveStoreScreen($this->acme, $this->owner, ['name' => ''])
+            ->assertHasFormErrors(['name']);
+        $this->assertSame('Acme Pharmacy Gulberg', $this->storeName($this->acme));
+
+        // A manager cannot change it.
+        $this->assertSame(403, $this->statusFor($this->acme, $this->manager, '/admin/store-settings'));
+        try {
+            $this->onPanel($this->acme, $this->manager, fn () => Livewire::test(StoreSettings::class)
+                ->set('data.name', 'Managers Pharmacy')
+                ->call('save'));
+        } catch (Throwable) {
+            // Refused in any way is fine; the name must not change.
+        }
+        $this->assertSame('Acme Pharmacy Gulberg', $this->storeName($this->acme));
+    }
+
+    public function test_SYN_5_sync_state_sends_store_name(): void
+    {
+        $bravo = $this->makeTenant('bravo');
+        $device = $this->makeDevice($this->acme, 'W1');
+
+        $full = $this->state($device)->assertOk();
+        $this->assertSame('Acme Pharmacy', $full->json('store_name'));
+
+        $this->saveStoreScreen($this->acme, $this->owner, ['name' => 'Acme Pharmacy Gulberg'])
+            ->assertHasNoFormErrors();
+        $incremental = $this->state($device, $full->json('cursor'))->assertOk();
+        $this->assertFalse($incremental->json('full'));
+        $this->assertSame('Acme Pharmacy Gulberg', $incremental->json('store_name'));
+        $this->assertSame('Acme Pharmacy Gulberg', $this->state($device, $incremental->json('cursor'))->assertOk()->json('store_name'), 'sent even when nothing changed');
+
+        // Another store's devices get their own store's name.
+        $this->assertSame('Bravo Pharmacy', $this->state($this->makeDevice($bravo, 'W1'))->assertOk()->json('store_name'));
     }
 }

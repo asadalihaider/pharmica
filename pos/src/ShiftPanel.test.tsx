@@ -31,6 +31,7 @@ type ShiftClosing = {
   sale_count: number;
   payout_total_paisa: number;
   refund_total_paisa: number;
+  printed?: boolean;
 };
 
 const openShift = { shift_id: "0193b1f0-0000-7000-8000-000000000001", opened_at: "2026-12-10T08:00:00+05:00", opening_float_paisa: 10000 };
@@ -83,5 +84,43 @@ describe("ShiftPanel", () => {
 
     expect((await screen.findByTestId("shift-expected")).getAttribute("data-paisa")).toBe("10350");
     expect(screen.getByTestId("shift-variance").getAttribute("data-paisa")).toBe("-50");
+  });
+
+  // Q-146 (owner, 2026-12-14): the shell prints the shift summary when the shift closes;
+  // ShiftClosing gains `printed` (false when the printer failed). A print failure does not undo
+  // the closing: the result shows as usual, with a toast (role="status" or role="alert") that
+  // says the summary did not print.
+  it("test_SYN_6_shift_summary_print_failure_shows_toast", async () => {
+    const api = {
+      currentShift: vi.fn(async () => openShift),
+      openShift: vi.fn(async (_float: number) => openShift),
+      recordPayout: vi.fn(async (_payout: unknown) => ({})),
+      closeShift: vi.fn(
+        async (_close: { counted_cash_paisa: number }): Promise<ShiftClosing> => ({
+          doc_id: "0193b2a4-6c1e-7d2a-9f10-3b4c5d6e7f81",
+          shift_id: openShift.shift_id,
+          opening_float_paisa: 10000,
+          expected_cash_paisa: 10350,
+          counted_cash_paisa: 10300,
+          variance_paisa: -50,
+          tender_totals: [{ method: "cash", amount_paisa: 500 }],
+          sale_count: 1,
+          payout_total_paisa: 150,
+          refund_total_paisa: 0,
+          printed: false,
+        }),
+      ),
+    };
+    render(<ShiftPanel api={api} />);
+    await act(async () => {});
+    fireEvent.change(await screen.findByLabelText(/cash counted/i), { target: { value: "103" } });
+    fireEvent.click(screen.getByRole("button", { name: /close shift/i }));
+    await act(async () => {});
+
+    // The closing stands.
+    expect((await screen.findByTestId("shift-variance")).getAttribute("data-paisa")).toBe("-50");
+    // And a toast says the summary did not print.
+    const toasts = [...screen.queryAllByRole("status"), ...screen.queryAllByRole("alert")];
+    expect(toasts.some((t) => /print/i.test(t.textContent ?? ""))).toBe(true);
   });
 });
