@@ -149,6 +149,17 @@ trait SalesFixtures
         ], $body), $envelope);
     }
 
+    /** A khata payment document (khata_payment.schema.json, Q-158): cash unless a tender is given. */
+    protected function khataPayment(array $device, int $sequence, int $customerId, int $amountPaisa, array $tender = ['method' => 'cash'], array $envelope = []): array
+    {
+        return $this->deviceDocument($device, $sequence, 'khata_payment', [
+            'cashier_user_id' => 1,
+            'customer_id' => $customerId,
+            'amount_paisa' => $amountPaisa,
+            'tender' => $tender,
+        ], $envelope);
+    }
+
     /** A shift closing document (shift_close.schema.json, Q-064, Q-067). */
     protected function shiftClose(array $device, int $sequence, array $body = [], array $envelope = []): array
     {
