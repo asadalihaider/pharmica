@@ -19,11 +19,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 5b | Opening stock and counts | merged (85e369c) | |
 | 8 | Store setup | merged | |
 | 9 | POS screens | merged (asadalihaider/pharmica#14); manual acceptance pending | b6504e9 |
-| 10 | Customers by phone, promo codes, Urdu, own profile, pack names | PR open, branch `slice-10-customers-promo-urdu-profile-packs`; manual acceptance pending on Windows | |
+| 10 | Customers by phone, promo codes, Urdu, own profile, pack names | merged (asadalihaider/pharmica#15); manual acceptance pending on Windows | 0c0680c |
+| 11 | Counter error handling, customers and khata payments | in progress, branch `slice-11-errors-customers-khata` | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 10 (PR open). Next: slices 11 to 13 after the merge.
+Current slice: 11. Order after it (Q-157): returns, then the web back-office slices, then the prescription module. From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -872,3 +873,16 @@ Manual acceptance pending (Windows): Urdu right-to-left layout and font on a Win
 - Owner request (2026-12-14): quieter shift screen, grey-bordered inputs, smaller buttons, Reason as a drop-down (Q-155).
 - Owner request (2026-12-14): styled reason drop-down; Close shift and Open shift buttons beside their inputs (Q-156).
 - Result: PR open, waiting for the owner's review and merge. Manual acceptance pending on Windows (Urdu right-to-left and font; receipt with a bill name).
+
+### Slice 11: Counter error handling, customers and khata payments (Q-148, Q-157)
+
+Branch: `slice-11-errors-customers-khata`, base commit 0c0680c (main after PR #15). Built directly in the main session (Q-157): test-first with rule-ID names, contracts before code, small commits, owner tests on the dev server before the push and PR.
+
+#### Plan (to refine when the slice starts)
+
+- **Error handling (counter only):** each refusal names the field at fault; that field gets a red border and a short message under it, and focus moves to it (Transaction ID, split amounts, Received, discount, promo, phone and name in the picker, PIN, cash counted, opening float, pay-out amount). Error toasts hide by themselves after about 6 seconds or when the field at fault is edited; success toasts as today.
+- **Khata payments at the counter (ACC-1, ACC-4, SYN-1, SYN-6):** a new signed document type (Q-148) for a customer paying their khata balance by cash, card or transfer, offline; it lowers the khata balance at posting and counts in the shift (cash in the drawer). Needs: contract (schema, envelope doc type, core tables, sync), server posting with sub-ledgers, POS screen as the shrunk Customers design (Q-157), receipt.
+- **Customers on the web (back office):** customer list, credit limits (manager), statement of khata movements, using the approved Customers design as the look.
+- Open questions to settle before tests: overpayment of a khata balance, payment by udhaar not allowed, receipt wording, who may set limits, statement contents.
+
+Manual acceptance pending (Windows): khata payment receipt on the thermal printer.
