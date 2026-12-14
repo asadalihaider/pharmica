@@ -22,6 +22,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
  * @property string $email
  * @property string $role
  * @property ?string $pin_hash
+ * @property ?string $name display name, set by the user from the POS (PRM-1, Q-131)
  * @property ?CarbonImmutable $disabled_at
  */
 class User extends Authenticatable implements FilamentUser, HasName
@@ -32,7 +33,7 @@ class User extends Authenticatable implements FilamentUser, HasName
 
     protected $fillable = [];
 
-    protected $hidden = ['password_hash', 'pin_hash'];
+    protected $hidden = ['password_hash', 'pin_hash', 'photo'];
 
     protected $authPasswordName = 'password_hash';
 
