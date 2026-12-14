@@ -868,4 +868,5 @@ Manual acceptance pending (Windows): Urdu right-to-left layout and font on a Win
 - Owner request (2026-12-14): amount, quantity, PIN and settings number fields on the counter accept digits only (letters and symbols are dropped as typed); promo code, payment references, names and search stay free text.
 - Owner request (2026-12-14): a new customer's phone must be a mobile number, 11 digits starting 03 (Q-152), checked on the counter.
 - Owner request (2026-12-14): with split payments Received shows 0 and is disabled; cash can be added as a split payment even when the first payment is cash, merged into one cash tender (Q-153).
+- Owner request (2026-12-14): the summary always shows Subtotal, Still to pay and Change; Received greyed out with split payments (Q-154).
 - Result: PR open, waiting for the owner's review and merge. Manual acceptance pending on Windows (Urdu right-to-left and font; receipt with a bill name).

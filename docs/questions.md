@@ -778,3 +778,8 @@ Status: answered 2026-12-14 by the owner.
 Question (owner, 2026-12-14): with split payments the Received box disappears (Q-151), and cash cannot be added as a split payment when the first payment is cash, though customers often pay a small part in cash and the rest by card.
 Answer (owner, 2026-12-14): with split payments Received stays on screen, shows 0 and is disabled. Cash can always be added as a payment; when the first payment is cash too, the first takes the rest as before and the two cash amounts go out as one cash tender. Every other method is still used once per bill (Q-141). Change on split payments stays as Q-151.
 Status: answered 2026-12-14 by the owner.
+
+## Q-154 ACC-4, Q-151, Q-153: The bill summary rows
+Question (owner, 2026-12-14): with split payments the summary shows no Still to pay, and Received does not look disabled.
+Answer (owner, 2026-12-14): the summary always shows Subtotal, Still to pay and Change, in every payment mode (the discount, promo, khata and "Paid by" rows still show when they apply). Still to pay is the cash still to collect (the bill's cash part less Received; with split payments, the rest the first payment takes when it is cash; otherwise 0); Change is what goes back to the customer (Received above the cash part, or the payments above the bill, Q-151), never negative. With split payments the Received box is greyed out.
+Status: answered 2026-12-14 by the owner.
