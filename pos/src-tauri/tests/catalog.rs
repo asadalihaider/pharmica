@@ -8,6 +8,7 @@
 //!     instants (a date-time may carry any UTC offset), then the unpinned products by name;
 //!   - `CatalogPack` gains `form: Option<String>`: the product's `form` from state (None when the
 //!     state sends null: a product with no concept).
+//!
 //! A later sync that re-sends a product with another `pinned_at` (or null) changes the order.
 //! The screen limits how many products it shows; the shell lists them all.
 #![allow(non_snake_case)]
