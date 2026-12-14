@@ -788,3 +788,8 @@ Status: answered 2026-12-14 by the owner.
 Question (owner, 2026-12-14): the shift screen has too many prominent, very rounded controls.
 Answer (owner, 2026-12-14): on the shift screen the Cash counted and Opening float inputs get a plain grey border (no purple), the Close shift and Open shift buttons are smaller (44 px, less rounded), the pay-out Reason is a drop-down instead of a grid of buttons, and Record pay-out is a small outlined button. Wording, fields and behaviour are unchanged. This changes the look of Shift.dc.html for these controls.
 Status: answered 2026-12-14 by the owner.
+
+## Q-156 Q-155: Shift screen, reason picker and button place
+Question (owner, 2026-12-14): the native drop-down for the pay-out reason looks out of place, and the Close shift button sits far down the card on a big screen.
+Answer (owner, 2026-12-14): the reason is a drop-down drawn in the app's own style (a button like the other inputs, with a list below it), not the native one. "Close shift and print summary" sits beside the Cash counted input, and "Open shift" beside the Opening float, at the same height; the card still fills the panel.
+Status: answered 2026-12-14 by the owner.

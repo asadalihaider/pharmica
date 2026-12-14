@@ -870,4 +870,5 @@ Manual acceptance pending (Windows): Urdu right-to-left layout and font on a Win
 - Owner request (2026-12-14): with split payments Received shows 0 and is disabled; cash can be added as a split payment even when the first payment is cash, merged into one cash tender (Q-153).
 - Owner request (2026-12-14): the summary always shows Subtotal, Still to pay and Change; Received greyed out with split payments (Q-154).
 - Owner request (2026-12-14): quieter shift screen, grey-bordered inputs, smaller buttons, Reason as a drop-down (Q-155).
+- Owner request (2026-12-14): styled reason drop-down; Close shift and Open shift buttons beside their inputs (Q-156).
 - Result: PR open, waiting for the owner's review and merge. Manual acceptance pending on Windows (Urdu right-to-left and font; receipt with a bill name).
