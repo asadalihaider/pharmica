@@ -748,7 +748,17 @@ Added after the owner's third try on the Mac (2026-12-14; Q-143), "Slice 9 tests
 - `SYN_6 shift panel closes with counted cash and shows variance`: "Cash counted" typed in rupees (arbiter under Q-144)
 - `SYN_8 shift open asks to confirm the date when the clock looks wrong`: opening float typed in rupees (Q-145)
 
-Owner answers this slice: Q-126 to Q-145.
+"Slice 9 tests (fix 7)" (52bd743), after review round 6 (Q-146: store name, shift summary print):
+
+- `test_TEN_3_tenants_create_sets_store_name`
+- `test_TEN_2_owner_changes_store_name_on_store_screen`
+- `test_SYN_5_sync_state_sends_store_name`
+- `test_SYN_5_store_name_kept_from_state`
+- `test_SYN_5_store_name_on_top_bar_and_lock_screen`
+- `test_SYN_6_shift_close_prints_summary`
+- `test_SYN_6_shift_summary_print_failure_shows_toast`
+
+Owner answers this slice: Q-126 to Q-146.
 
 #### Result
 
