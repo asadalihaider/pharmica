@@ -147,9 +147,8 @@ final class SalePoster
 
     /**
      * The sale's customer: an existing customer; the tenant's suspense customer for an unknown
-     * one, flagged UNKNOWN_CUSTOMER (TXN-1); or a customer created offline, got or created by
-     * (tenant_id, client_uuid) with the document's legal entity and branch and a limit of 0, and
-     * never updated by later documents (Q-069). Null when the sale names no customer.
+     * one, flagged UNKNOWN_CUSTOMER (TXN-1); or a customer created offline (offlineCustomer: by
+     * client_uuid, else by phone, else created; Q-069, Q-128). Null when the sale names no customer.
      *
      * @param  list<array{0: ?string, 1: string, 2: ?array}>  $flags
      * @return object|null id, legal_entity_id, branch_id, credit_limit_paisa
@@ -161,17 +160,7 @@ final class SalePoster
         }
 
         if ($customer->kind === 'new') {
-            $db->insert(
-                'insert into customers (tenant_id, legal_entity_id, branch_id, client_uuid, name, phone, credit_limit_paisa, is_suspense)
-                 values (?, ?, ?, ?, ?, ?, 0, false)
-                 on conflict (tenant_id, client_uuid) where client_uuid is not null do nothing',
-                [$row->tenant_id, $row->legal_entity_id, $row->branch_id, $customer->client_uuid, $customer->name, $customer->phone],
-            );
-
-            return $db->selectOne(
-                'select id, legal_entity_id, branch_id, credit_limit_paisa from customers where client_uuid = ?',
-                [$customer->client_uuid],
-            );
+            return $this->offlineCustomer($db, $row, $customer);
         }
 
         $known = $db->selectOne(
@@ -187,6 +176,43 @@ final class SalePoster
         $flags[] = [null, 'UNKNOWN_CUSTOMER', ['customer_id' => (int) $customer->customer_id, 'suspense_customer_id' => (int) $suspense->id]];
 
         return $suspense;
+    }
+
+    /**
+     * A customer created offline, in order: the row with the document's client_uuid, else the
+     * tenant's customer with the same phone (digits only), else a new row with the document's
+     * name, its phone as digits (null when it has none), the document's legal entity and branch
+     * and a limit of 0. An existing row's name and phone are never updated (Q-069, Q-128, Q-150).
+     * The insert does nothing on either unique index, so a concurrent posting creates one row.
+     *
+     * @return object id, legal_entity_id, branch_id, credit_limit_paisa
+     */
+    private function offlineCustomer(Connection $db, object $row, object $customer): object
+    {
+        $phone = preg_replace('/[^0-9]/', '', (string) $customer->phone);
+        $phone = $phone === '' ? null : $phone;
+
+        $find = fn (): ?object => $db->selectOne(
+            'select id, legal_entity_id, branch_id, credit_limit_paisa from customers where client_uuid = ?',
+            [$customer->client_uuid],
+        ) ?? ($phone === null ? null : $db->selectOne(
+            'select id, legal_entity_id, branch_id, credit_limit_paisa from customers where phone = ?',
+            [$phone],
+        ));
+
+        $found = $find();
+        if ($found !== null) {
+            return $found;
+        }
+
+        $db->insert(
+            'insert into customers (tenant_id, legal_entity_id, branch_id, client_uuid, name, phone, credit_limit_paisa, is_suspense)
+             values (?, ?, ?, ?, ?, ?, 0, false)
+             on conflict do nothing',
+            [$row->tenant_id, $row->legal_entity_id, $row->branch_id, $customer->client_uuid, $customer->name, $phone],
+        );
+
+        return $find();
     }
 
     /**
