@@ -878,11 +878,49 @@ Manual acceptance pending (Windows): Urdu right-to-left layout and font on a Win
 
 Branch: `slice-11-errors-customers-khata`, base commit 0c0680c (main after PR #15). Built directly in the main session (Q-157): test-first with rule-ID names, contracts before code, small commits, owner tests on the dev server before the push and PR.
 
-#### Plan (to refine when the slice starts)
+#### Plan
 
-- **Error handling (counter only):** each refusal names the field at fault; that field gets a red border and a short message under it, and focus moves to it (Transaction ID, split amounts, Received, discount, promo, phone and name in the picker, PIN, cash counted, opening float, pay-out amount). Error toasts hide by themselves after about 6 seconds or when the field at fault is edited; success toasts as today.
-- **Khata payments at the counter (ACC-1, ACC-4, SYN-1, SYN-6):** a new signed document type (Q-148) for a customer paying their khata balance by cash, card or transfer, offline; it lowers the khata balance at posting and counts in the shift (cash in the drawer). Needs: contract (schema, envelope doc type, core tables, sync), server posting with sub-ledgers, POS screen as the shrunk Customers design (Q-157), receipt.
-- **Customers on the web (back office):** customer list, credit limits (manager), statement of khata movements, using the approved Customers design as the look.
-- Open questions to settle before tests: overpayment of a khata balance, payment by udhaar not allowed, receipt wording, who may set limits, statement contents.
+Owner answers Q-158 (195f896); contracts 9d16803: `khata_payment.schema.json` (version 1), `shift_close.v3.schema.json`, envelope and sync `doc_type` `khata_payment`, `documents.customer_id`, `shift_closings.khata_payment_count` and `khata_payment_totals`, column `UPDATE (name, phone, credit_limit_paisa)` on `customers`, flag `UNKNOWN_CUSTOMER` on khata payments. Rules: SYN-1 and SYN-6 amended for khata payments; LOC-2 (counter messages) added.
+
+- **Server:** decode and post `khata_payment` (negative khata entry, positive tender entry, suspense customer for an unknown one); `documents.customer_id` for sales with a customer and khata payments; shift_close version 3; web Customers resource for owners and managers (list with khata, limit and last bill; edit name, phone and limit in whole rupees; statement with running balance).
+- **Shell (Rust):** `record_khata_payment` (offline, signed, journal, receipt), balance shown = posted + own unposted udhaar − own unposted payments, refusal above it; shift totals and shift_close version 3; customers list for the Customers screen (last bill, alias from this counter's bills).
+- **POS (React):** Customers screen as Customers.dc.html (cards, search, rows, right panel, Take khata payment, Record payment, "See this customer's bills →" filtering Bills); closed shift shows khata payments; LOC-2 field errors across the counter.
+
+#### Approved test list
+
+Server (PHPUnit):
+- `test_ACC_1_khata_payment_accepted_at_stage_1`
+- `test_ACC_1_khata_payment_posts_negative_khata_entry_and_tender_entry` (cash and card with reference; document row `khata_payment` with `customer_id`; one transaction)
+- `test_ACC_1_khata_payment_unknown_customer_posts_against_suspense_flagged`
+- `test_ACC_1_khata_payment_above_balance_posts_as_sent`
+- `test_ACC_1_khata_payment_failing_schema_goes_to_review` (server copy is the contract byte for byte)
+- `test_ACC_1_khata_payment_resends_customer_in_credit_limits`
+- `test_ACC_1_sale_with_customer_records_document_customer_id`
+- `test_SYN_6_shift_close_v3_stored_with_khata_payments` (versions 1 and 2 keep nulls)
+- `test_ACC_1_back_office_customers_owner_and_manager_only`
+- `test_ACC_1_back_office_customer_list_shows_khata_limit_and_last_bill` (suspense not listed)
+- `test_ACC_1_back_office_customer_edit_changes_name_phone_and_limit` (digits only; rupees to paisa; re-sent in `credit_limits`)
+- `test_ACC_1_back_office_customer_phone_stays_unique`
+- `test_ACC_1_customer_app_role_updates_only_name_phone_and_limit`
+- `test_ACC_1_back_office_customer_statement_with_running_balance`
+
+Shell (cargo test):
+- `test_acc_1_khata_payment_saved_signed_and_queued`
+- `test_acc_1_khata_payment_refused_above_shown_balance`
+- `test_acc_1_khata_payment_refused_for_unknown_or_unlinked_customer`
+- `test_acc_4_khata_payment_non_cash_needs_reference`
+- `test_syn_6_shift_close_v3_counts_khata_payments`
+
+POS (Vitest):
+- `test_ACC_1_customers_screen_cards_rows_and_panel`
+- `test_ACC_1_customers_screen_search_by_phone_or_name`
+- `test_ACC_1_take_khata_payment_records_and_shows_received`
+- `test_ACC_1_khata_payment_above_balance_refused_on_amount_field`
+- `test_ACC_4_khata_payment_transfer_needs_reference`
+- `test_ACC_1_see_customer_bills_filters_bills`
+- `test_SYN_6_closed_shift_shows_khata_payments`
+- `test_LOC_2_refusal_marks_field_red_with_message_and_focus` (reference, split amount, received, discount, promo, picker phone and name, PIN, cash counted, opening float, pay-out amount)
+- `test_LOC_2_error_toast_hides_after_six_seconds`
+- `test_LOC_2_error_clears_when_field_edited`
 
 Manual acceptance pending (Windows): khata payment receipt on the thermal printer.
