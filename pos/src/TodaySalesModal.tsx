@@ -1,24 +1,29 @@
 // Today's sales on this counter (docs/design/pos/Main.dc.html; ACC-4, Q-126): from the counter's
-// own documents, acknowledged or not.
+// own documents, acknowledged or not. Laid out as the design's dialog (Q-144).
 import { useEffect, useState } from "react";
+import { backdropClose, useEscape } from "./dismiss";
+import { dateLabel, localYmd } from "./format";
 import { rupees } from "./SaleScreen";
 
 export type TodaySales = {
+  /** The counter's business date (Q-145). */
+  business_date?: string;
   bill_count: number;
   total_paisa: number;
   tenders: { method: string; amount_paisa: number }[];
 };
 
-const LABELS: Record<string, string> = {
-  cash: "Cash",
-  card: "Card",
-  jazzcash: "JazzCash",
-  easypaisa: "Easypaisa",
-  raast: "Raast",
-  udhaar: "Credit (khata)",
-};
+/** The design's rows, in its order. Returns come with the returns slice (Q-126). */
+const ROWS: { method: string; label: string }[] = [
+  { method: "cash", label: "Cash" },
+  { method: "card", label: "Card" },
+  { method: "jazzcash", label: "JazzCash" },
+  { method: "easypaisa", label: "Easypaisa" },
+  { method: "raast", label: "Raast" },
+  { method: "udhaar", label: "Udhaar" },
+];
 
-export function TodaySalesModal({ load, onClose }: { load: () => Promise<TodaySales>; onClose: () => void }) {
+export function TodaySalesModal({ load, onClose, deviceCode }: { load: () => Promise<TodaySales>; onClose: () => void; deviceCode?: string }) {
   const [sales, setSales] = useState<TodaySales | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,45 +38,48 @@ export function TodaySalesModal({ load, onClose }: { load: () => Promise<TodaySa
     };
   }, [load]);
 
+  useEscape(true, onClose);
+
   return (
-    <div className="overlay">
-      <div className="modal" role="dialog" aria-label="Today's sales">
-        <div className="modal-head">
-          <div>
-            <h2>Today's sales</h2>
-            <p>Bills made on this counter today</p>
+    <div style={{ position: "fixed", inset: 0, zIndex: 40, background: "rgba(30,34,53,.40)", display: "flex", alignItems: "center", justifyContent: "center" }} {...backdropClose(onClose)}>
+      <div role="dialog" aria-label="Today's sales" style={{ width: 460, background: "#FFFFFF", borderRadius: 18, padding: 24, display: "flex", flexDirection: "column", gap: 16, boxShadow: "0 30px 70px rgba(0,0,0,.22)" }}>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3 }}>
+            <span style={{ fontSize: 18, fontWeight: 600 }}>Today's sales</span>
+            <span style={{ fontSize: 13, color: "#6B7187" }}>
+              {deviceCode ? `Counter ${deviceCode} · ` : ""}
+              {dateLabel(sales?.business_date ?? localYmd())} · bills made on this counter
+            </span>
           </div>
-          <button type="button" className="close" aria-label="Close" onClick={onClose}>
+          <button type="button" onClick={onClose} aria-label="Close" style={{ width: 34, height: 34, border: 0, borderRadius: 9, background: "#F3F4F8", color: "#6B7187", fontSize: 18 }}>
             ×
           </button>
         </div>
         {sales && (
           <>
-            <div className="tile-row">
-              <div className="tile sales">
-                <span>Sales</span>
-                <b>{rupees(BigInt(sales.total_paisa))}</b>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <div style={{ padding: 14, borderRadius: 14, background: "#F1EDFF", display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ fontSize: 12, color: "#4B3A99" }}>Sales</span>
+                <span style={{ fontSize: 22, fontWeight: 600, color: "#3B2A8C" }}>{rupees(BigInt(sales.total_paisa))}</span>
               </div>
-              <div className="tile bills">
-                <span>Bills</span>
-                <b>{sales.bill_count}</b>
+              <div style={{ padding: 14, borderRadius: 14, background: "#E3F8FC", display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ fontSize: 12, color: "#0B6F82" }}>Bills</span>
+                <span style={{ fontSize: 22, fontWeight: 600, color: "#075E6E" }}>{sales.bill_count}</span>
               </div>
             </div>
-            <div>
-              {sales.tenders
-                .filter((t) => t.amount_paisa !== 0)
-                .map((t) => (
-                  <div className="line-row" key={t.method}>
-                    <span style={{ color: "#4A5068" }}>{LABELS[t.method] ?? t.method}</span>
-                    <span style={{ fontWeight: 500 }}>{rupees(BigInt(t.amount_paisa))}</span>
-                  </div>
-                ))}
+            <div style={{ display: "flex", flexDirection: "column" }}>
+              {ROWS.map((r) => (
+                <div key={r.method} style={{ display: "flex", justifyContent: "space-between", padding: "9px 0", borderBottom: "1px solid #F0F1F6", fontSize: 14 }}>
+                  <span style={{ color: "#4A5068" }}>{r.label}</span>
+                  <span style={{ fontWeight: 500 }}>{rupees(BigInt(sales.tenders.find((t) => t.method === r.method)?.amount_paisa ?? 0))}</span>
+                </div>
+              ))}
             </div>
             <span style={{ fontSize: 12, color: "#8A90A6" }}>Cash in the drawer is counted when the shift closes, on the Shift screen.</span>
           </>
         )}
         {error && (
-          <p role="alert" className="err">
+          <p role="alert" style={{ margin: 0, fontSize: 13, color: "#D6334F" }}>
             {error}
           </p>
         )}
