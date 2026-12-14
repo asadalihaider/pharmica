@@ -4,6 +4,7 @@ use App\Http\Controllers\DeviceKeyBackupController;
 use App\Http\Controllers\DeviceRegistrationController;
 use App\Http\Controllers\SyncDocumentsController;
 use App\Http\Controllers\SyncStateController;
+use App\Http\Controllers\UserProfileController;
 use Illuminate\Support\Facades\Route;
 
 // Device sync API (docs/contracts/sync-api.yaml).
@@ -16,4 +17,6 @@ Route::middleware('tenant.device')->group(function () {
     Route::post('/devices/key-backup', DeviceKeyBackupController::class);
     Route::post('/sync/documents', SyncDocumentsController::class);
     Route::get('/sync/state', SyncStateController::class);
+    // A user's own name and photo, checked with their PIN (PRM-1, Q-131).
+    Route::post('/users/profile', UserProfileController::class);
 });
