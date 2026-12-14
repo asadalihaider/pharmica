@@ -13,7 +13,7 @@
 // Closing shows a "Shift closed" toast and the summary on screen; the shell prints the summary
 // on the receipt printer, and when that fails (`printed` false) the toast says so and the closing
 // stands (Q-146).
-import { type CSSProperties, useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { timeLabel } from "./format";
 import { useT } from "./i18n";
 import { rupees } from "./SaleScreen";
@@ -300,19 +300,21 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
             <label htmlFor="counted" style={{ marginTop: 6, fontSize: 14, fontWeight: 500 }}>
               {t("Cash counted")}
             </label>
-            <div style={{ width: 380, height: 52, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 14px", border: "1px solid #E3E6EF", borderRadius: 10, background: "#FFFFFF" }}>
-              <span style={{ fontSize: 20, fontWeight: 600, color: "#6B7187" }}>Rs</span>
-              <input id="counted" inputMode="numeric" value={counted} onChange={(e) => setCounted(e.target.value.replace(/\D/g, ""))} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
+            {/* The button sits beside the input, not at the bottom of the card (Q-156). */}
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <div style={{ width: 380, height: 52, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 14px", border: "1px solid #E3E6EF", borderRadius: 10, background: "#FFFFFF" }}>
+                <span style={{ fontSize: 20, fontWeight: 600, color: "#6B7187" }}>Rs</span>
+                <input id="counted" inputMode="numeric" value={counted} onChange={(e) => setCounted(e.target.value.replace(/\D/g, ""))} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
+              </div>
+              <button
+                type="button"
+                onClick={close}
+                disabled={busy}
+                style={{ height: 52, padding: "0 20px", borderRadius: 8, border: 0, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}
+              >
+                {t("Close shift and print summary")}
+              </button>
             </div>
-            <div style={{ flex: 1 }} />
-            <button
-              type="button"
-              onClick={close}
-              disabled={busy}
-              style={{ alignSelf: "flex-start", height: 44, padding: "0 20px", borderRadius: 8, border: 0, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}
-            >
-              {t("Close shift and print summary")}
-            </button>
           </div>
         )}
 
@@ -367,9 +369,14 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
             <label htmlFor="float" style={{ marginTop: 6, fontSize: 14, fontWeight: 500 }}>
               {t("Opening float")}
             </label>
-            <div style={{ width: 380, height: 52, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 14px", border: "1px solid #E3E6EF", borderRadius: 10, background: "#FFFFFF" }}>
-              <span style={{ fontSize: 20, fontWeight: 600, color: "#6B7187" }}>Rs</span>
-              <input id="float" inputMode="numeric" placeholder="0" value={float} onChange={(e) => setFloat(e.target.value.replace(/\D/g, ""))} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <div style={{ width: 380, height: 52, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 14px", border: "1px solid #E3E6EF", borderRadius: 10, background: "#FFFFFF" }}>
+                <span style={{ fontSize: 20, fontWeight: 600, color: "#6B7187" }}>Rs</span>
+                <input id="float" inputMode="numeric" placeholder="0" value={float} onChange={(e) => setFloat(e.target.value.replace(/\D/g, ""))} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
+              </div>
+              <button type="button" onClick={open} disabled={busy} style={{ height: 52, padding: "0 20px", borderRadius: 8, border: 0, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}>
+                {t("Open shift")}
+              </button>
             </div>
             {wrongClock && (
               <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 14px", borderRadius: 12, background: "#FFF3E6", color: "#9A4A0A", fontSize: 14 }}>
@@ -383,10 +390,6 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
                 </button>
               </div>
             )}
-            <div style={{ flex: 1 }} />
-            <button type="button" onClick={open} disabled={busy} style={{ alignSelf: "flex-start", height: 44, padding: "0 20px", borderRadius: 8, border: 0, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}>
-              {t("Open shift")}
-            </button>
           </div>
         )}
 
@@ -408,17 +411,11 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
           <span style={{ fontSize: 17, fontWeight: 600, color: "#6B7187" }}>Rs</span>
           <input id="pamount" inputMode="numeric" value={payoutAmount} onChange={(e) => setPayoutAmount(e.target.value.replace(/\D/g, ""))} style={{ width: "100%", minWidth: 0, border: 0, background: "transparent", fontSize: 20, fontWeight: 600 }} />
         </div>
-        {/* A plain drop-down instead of a grid of buttons (Q-155). */}
+        {/* A styled drop-down instead of a grid of buttons (Q-155, Q-156). */}
         <label htmlFor="preason" style={{ marginTop: 4, fontSize: 13, fontWeight: 500 }}>
           {t("Reason")}
         </label>
-        <select id="preason" value={reason} onChange={(e) => setReason(e.target.value)} style={{ height: 44, boxSizing: "border-box", border: "1px solid #E3E6EF", borderRadius: 8, padding: "0 10px", fontSize: 14, background: "#FFFFFF", color: "#1E2235" }}>
-          {PAYOUT_REASONS.map((r) => (
-            <option key={r.value} value={r.value}>
-              {t(r.label)}
-            </option>
-          ))}
-        </select>
+        <ReasonPicker value={reason} onChange={setReason} label={(v) => t(PAYOUT_REASONS.find((r) => r.value === v)?.label ?? v)} />
         <label htmlFor="pnote" style={{ marginTop: 4, fontSize: 13, fontWeight: 500 }}>
           {t("Note")}
         </label>
@@ -433,6 +430,73 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
           {t("Record pay-out")}
         </button>
       </aside>
+    </div>
+  );
+}
+
+/** The pay-out reason as a drop-down drawn like the other inputs, not the native one (Q-156). */
+function ReasonPicker({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: (v: string) => string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  return (
+    <div ref={ref} style={{ position: "relative" }}>
+      <button
+        id="preason"
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        style={{ width: "100%", height: 44, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, border: `1px solid ${open ? "#6D4AFF" : "#E3E6EF"}`, borderRadius: 8, padding: "0 12px", fontSize: 14, background: "#FFFFFF", color: "#1E2235", textAlign: "start" }}
+      >
+        <span>{label(value)}</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6B7187" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ transform: open ? "rotate(180deg)" : undefined }}>
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+      {open && (
+        <div role="listbox" aria-labelledby="preason" style={{ position: "absolute", insetInline: 0, top: 48, zIndex: 20, padding: 4, background: "#FFFFFF", border: "1px solid #E3E6EF", borderRadius: 8, boxShadow: "0 8px 24px rgba(30,34,53,.12)" }}>
+          {PAYOUT_REASONS.map((r) => {
+            const sel = r.value === value;
+            return (
+              <div
+                key={r.value}
+                role="option"
+                aria-selected={sel}
+                tabIndex={0}
+                onClick={() => {
+                  onChange(r.value);
+                  setOpen(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onChange(r.value);
+                    setOpen(false);
+                  }
+                }}
+                style={{ padding: "9px 10px", borderRadius: 6, fontSize: 14, cursor: "pointer", background: sel ? "#F1EDFF" : "transparent", color: sel ? "#5536E0" : "#1E2235", fontWeight: sel ? 600 : 400 }}
+              >
+                {label(r.value)}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
