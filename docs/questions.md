@@ -723,3 +723,7 @@ Answers (owner, 2026-12-14, with the orchestrator's details where the owner left
 - POS settings show the chosen journal folder with a "Change" button; "Choose folder" only when none is set.
 - From the design, still missing and now built: the shortcut chips in the search bar (F2 search, F4 customer, F9 lock, F12 pay) working as shortcuts; today's total on the top bar's sales button; the shift and branch labels in the top bar; the sync popover rows (bills waiting, last sync, prices and customers, journal backup, licence valid to).
 Status: answered 2026-12-14 by the owner.
+
+## Q-144 Slice 9: Matching the locked design
+Answer (owner, 2026-12-14): the POS screens must match the locked design (docs/design/pos/*.dc.html) element by element; docs/design/pos/checklist.md lists every element. The PIN shows six round dots, as designed (replaces the boxes in Q-139). The language button and My profile appear now, as in the design, disabled with "coming soon" until slices 12 and 13.
+Status: answered 2026-12-14 by the owner.
