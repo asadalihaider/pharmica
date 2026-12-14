@@ -731,7 +731,24 @@ Added after the owner's second try on the Mac (2026-12-14; Q-140 to Q-142), "Sli
 - `test_ACC_4_split_payments_reaching_bill_total_refused` (Q-141)
 - fix 4: the second half of `test_ACC_4_split_payment_change_from_cash_part_only` corrected after the arbiter confirmed it contradicted Q-141
 
-Owner answers this slice: Q-126 to Q-142.
+Added after the owner's third try on the Mac (2026-12-14; Q-143), "Slice 9 tests (fix 5)" (e0be711):
+
+- `test_SYN_7_signing_key_read_from_key_store_once` (Q-143, no Keychain prompt on every sale)
+- `test_SYN_5_sync_runs_after_sale_and_on_interval` (Q-143)
+- `test_SYN_5_bills_screen_refreshes_after_sync` (Q-143)
+- `test_SYN_2_same_disk_journal_warning_in_sync_popover_not_on_main_screen` (Q-143)
+- `test_SYN_2_settings_show_chosen_journal_folder_with_change_button` (Q-143)
+- `test_SYN_2_sale_saved_shows_toast_and_starts_new_bill` (Q-143)
+- `test_ACC_4_split_payment_remove_icon_beside_amount` (Q-143)
+- rewritten for Q-143 (no Next customer button): `test_SYN_2_sale_screen_shows_receipt_only_after_save_confirmed`, `test_ACC_1_customer_resets_to_walk_in_after_sale`
+
+"Slice 9 tests (fix 6)" (ffba340), after the screens were rebuilt to the design (Q-144, Q-145):
+
+- `test_SYN_5_bills_screen_refreshes_after_sync`: one business date for the shift, the bills and today's sales (Bills Today follows the business date, Q-145)
+- `SYN_6 shift panel closes with counted cash and shows variance`: "Cash counted" typed in rupees (arbiter under Q-144)
+- `SYN_8 shift open asks to confirm the date when the clock looks wrong`: opening float typed in rupees (Q-145)
+
+Owner answers this slice: Q-126 to Q-145.
 
 #### Result
 
