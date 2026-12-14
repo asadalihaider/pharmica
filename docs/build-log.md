@@ -788,3 +788,70 @@ Branch: `slice-10-customers-promo-urdu-profile-packs`, base commit b6504e9 (main
 - **Pack and unit names (Q-147, CAT-1):** nullable `pack_name` on catalogue packs from the CSV import, sent in `/sync/state`; "Strip of 10" on cards and the Sell by switch; the unit word from the concept's form; unlinked products keep "Unit", blank pack names keep "Pack of N".
 - **Contracts:** `sale.schema.json` (`bill_name`, `promo_code`), `sync-api.yaml` (promo codes, pack names, cashier name and photo, profile endpoint), `core-tables.md` (customer phone unique, sale `bill_name` and `promo_code`, `promo_codes`, user photo, pack `pack_name`).
 - **Registry:** PRM-1 (own name and photo only) and LOC-1 become `required`.
+
+Contracts: e95cb8d (Q-128, Q-129, Q-131, Q-147), plus the Q-149 linking note. Questions: Q-149 (owner), Q-150 (arbiter, pending owner review).
+
+#### Approved test list
+
+Server (PHPUnit):
+- `test_ACC_1_customer_phone_stored_as_digits_only`
+- `test_ACC_1_customer_phone_unique_per_tenant` (same phone allowed in another tenant; null phones not unique)
+- `test_ACC_1_phone_migration_lists_duplicates_and_stops`
+- `test_ACC_1_offline_customer_with_existing_phone_posts_against_existing_customer` (no new customer; khata entry on the existing one)
+- `test_ACC_1_sale_bill_name_accepted_and_kept_in_signed_bytes` (over 80 characters refused by the schema)
+- `test_TXN_1_server_sale_schema_is_the_frozen_contract` (existing; copy updated)
+- `test_PRM_2_promo_code_table_owner_and_manager_only` (cashier refused; RLS by tenant)
+- `test_PRM_2_promo_code_text_never_changes_and_is_never_deleted`
+- `test_PRM_2_promo_code_format_and_positive_cap_enforced`
+- `test_PRM_2_back_office_promo_screen_creates_and_edits_codes` (owner and manager; percent, cap in rupees, valid from and to, active)
+- `test_PRM_2_sync_state_sends_promo_codes_active_or_not`
+- `test_PRM_2_sale_with_promo_code_posts_as_sent` (unknown, inactive or out-of-date code posts with no flag)
+- `test_PRM_1_profile_endpoint_changes_own_name_and_photo_with_pin`
+- `test_PRM_1_profile_endpoint_wrong_pin_refused_and_nothing_changes` (403 `wrong_pin`; other branch's or disabled user the same)
+- `test_PRM_1_profile_endpoint_rate_limited_after_wrong_pins` (429)
+- `test_PRM_1_profile_photo_too_large_not_square_or_not_image_refused` (422 codes)
+- `test_PRM_1_profile_name_invalid_refused` (empty or over 80)
+- `test_PRM_1_profile_endpoint_cannot_change_role_or_pin`
+- `test_PRM_1_profile_null_photo_removes_photo`
+- `test_PRM_1_sync_state_cashiers_send_name_and_photo` (email while no name; base64url photo or null; re-sent after a profile change)
+- `test_CAT_1_catalog_import_fills_pack_name` (blank stays null)
+- `test_CAT_1_sync_state_sends_pack_name`
+
+POS (Vitest, React Testing Library):
+- `test_ACC_1_picker_searches_by_phone_from_four_digits` (digits contained; result shows initial, name, "phone · khata Rs X")
+- `test_ACC_1_picker_searches_by_name_from_two_letters`
+- `test_ACC_1_picker_offers_new_customer_only_from_ten_digits` ("No customer with this phone. Add them as new:", name field, "A new customer starts with no udhaar limit until a manager sets one.", button "Save and use")
+- `test_ACC_1_picked_customer_shows_name_on_this_bill_prefilled` ("Name on this bill", hint text, button "Use customer")
+- `test_ACC_1_bill_name_sent_on_sale_and_printed_on_receipt` (blank falls back to the customer's name; chip shows the bill name and "CUSTOMER · phone")
+- `test_ACC_1_new_customer_with_known_phone_uses_existing_customer` (looked up locally before creating)
+- `test_ACC_1_local_customer_linked_by_phone_from_credit_limits` (Q-149)
+- `test_PRM_2_promo_applied_after_bill_discount_capped` (`min(cap, floor((subtotal − discount) × percent / 100))`, added to the bill discount and spread as Q-127; summary row "Promo CODE" "− Rs X")
+- `test_PRM_2_promo_code_typed_lower_case_is_upper_cased_and_trimmed`
+- `test_PRM_2_invalid_inactive_or_out_of_date_promo_shows_error` ("That code is not valid."; red border; inclusive dates against the business date)
+- `test_PRM_2_promo_not_counted_against_store_discount_limit`
+- `test_PRM_2_promo_code_sent_on_sale_and_cleared_after_sale`
+- `test_LOC_1_language_button_switches_to_urdu_and_back` ("EN" / "اردو" in the top bar; menu "English" / "اردو (Urdu)" with a check mark)
+- `test_LOC_1_language_kept_in_local_settings_per_counter` (survives a restart)
+- `test_LOC_1_urdu_layout_runs_right_to_left` (`dir="rtl"` and `lang="ur"`)
+- `test_LOC_1_medicine_names_amounts_and_receipts_stay_english` (Western digits, "Rs")
+- `test_LOC_1_every_screen_string_has_an_urdu_text` (no missing keys)
+- `test_PRM_1_my_profile_opens_from_avatar_menu` (name, "Cashier · Counter W1", My profile, Log out)
+- `test_PRM_1_my_profile_save_asks_for_pin_and_sends_name_and_photo` (six-dot PIN pad; wrong PIN shows an error; offline shows that it needs a connection)
+- `test_PRM_1_my_profile_photo_cropped_square_and_at_most_200kb` (Q-149)
+- `test_PRM_1_my_profile_remove_photo_sends_null`
+- `test_CAT_1_card_shows_pack_name_of_n` ("Strip of 10"; blank pack name "Pack of 10"; single unit "Each")
+- `test_CAT_1_sell_by_switch_uses_unit_word_and_pack_names` ("Tablet / Strip / Box"; unlinked "Unit")
+- `test_CAT_1_line_detail_shows_base_units_in_unit_word` ("= 20 tablets", "= 60 ml", "= 20 units"; single unit "Rs X each")
+- `test_CAT_1_unit_word_map_from_concept_form` (Q-149 map)
+
+#### Design elements to build (Main.dc.html, checked by the orchestrator)
+
+- Customer picker: title "Customer", "Search by phone number. One phone is one khata account.", search placeholder "Phone number, e.g. 0300 1234567"; result rows (initial, name, "phone · khata Rs X"); "Name on this bill" field with "Change it when a family member buys on this account. The bill still goes on <name>'s khata."; new-customer block; buttons "Walk-in customer", "Cancel", "Use customer" / "Save and use".
+- Promo box under Discount: "Promo code" input (upper case) and "Apply"; error "That code is not valid." with a red border; summary row "Promo <CODE>" with "− Rs X" in green between Discount and the change row; cleared on New sale.
+- Top bar language button (now enabled, no "coming soon"): "EN" / "اردو"; menu "English" / "اردو (Urdu)" with ✓ on the chosen one.
+- Avatar menu: avatar (photo or initials), name, "Cashier · Counter W1", "My profile" (now enabled), "Log out".
+- My profile dialog: title and ×, avatar with photo or initials, "Upload photo" / "Remove photo", "JPG or PNG, shown on every counter" (Q-149), "Display name" field, "Your role and PIN are set by the owner or manager in the back office.", Cancel and Save; Save opens the six-dot PIN pad (Q-149).
+- Pack labels: card "<pack name> of N" or "Each"; Sell by buttons; line detail "= N <unit words>" or "Rs X each".
+- Back office: Promo codes screen (owner and manager): code, percent off, cap in rupees, valid from, valid to, active.
+
+Manual acceptance pending (Windows): Urdu right-to-left layout and font on a Windows 10/11 counter; receipt with a bill name on the thermal printer.

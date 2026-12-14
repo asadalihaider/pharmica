@@ -749,3 +749,17 @@ Status: answered 2026-12-14 by the owner.
 Question (arbiter ESCALATE, 2026-12-14): no rule covers Urdu (Q-130), pack and unit names (Q-147) or users editing their own name and photo (Q-131), and every test must be named by a rule ID.
 Answer (owner, 2026-12-14): add LOC-1 (counter language) in `docs/rules/loc.md`, with its traceability row; pack and unit names are tested under CAT-1; own name and photo under PRM-1, which becomes `required` for that part only. The Customers screen and khata payments are not in slice 10; they come in their own slice with their own document type.
 Status: answered 2026-12-14 by the owner.
+
+## Q-149 Q-128, Q-131, Q-147: slice 10 design gaps (arbiter ESCALATE)
+Questions (arbiter ESCALATE, 2026-12-14): (1) a customer created offline whose phone already exists on the server never arrives in `credit_limits` with its `client_uuid`, so the device cannot link it; (2) the designed My profile dialog has no PIN field, though Q-131 needs the PIN, and its hint says "shown on this counter"; (3) whether the POS crops a picked photo to a square of at most 200 KB or refuses it; (4) the promo error names the sample code PILOT10; (5) Q-147's unit word map names only a few forms.
+Answer (owner, 2026-12-14):
+1. The device also links its local customer to the `credit_limits` item with the same digits-only phone, and sends kind `existing` from then on (note added to `CreditLimitItem.client_uuid` in `sync-api.yaml`).
+2. Save in My profile opens the existing six-dot PIN pad and sends the PIN with the profile; the hint reads "JPG or PNG, shown on every counter".
+3. The POS crops the centre to a square and re-compresses it to at most 204800 bytes before sending.
+4. One message for every bad code: "That code is not valid."
+5. Unit word map (concept `form`, case-insensitive): tablet → Tablet, capsule → Capsule, syrup / suspension / drops → ml (no plural: "= 60 ml"), sachet → Sachet, inhaler → Inhaler, anything else → Unit; plurals add "s" except ml. The owner checks it with the Urdu text before the pilot.
+Status: answered 2026-12-14 by the owner.
+
+## Q-150 Slice 10 details settled from the docs
+Answers (arbiter, 2026-12-14): `bill_name` and `promo_code` live only in the sale's signed bytes (`inbox.raw_bytes`), added to sale version 1 in place (like Q-043); the phone is stored by stripping non-digits only (no +92 rewriting); a sale whose `promo_code` is unknown, inactive or out of date at posting posts as sent with no flag; the values in e95cb8d are confirmed (code `^[A-Z0-9]{1,20}$`, upper-cased and trimmed on the counter; cap above 0; tenant-wide codes; name 1 to 80 characters; photo `bytea` at most 204800 bytes, JPEG or PNG, base64url in `cashiers`; 429 on repeated wrong PINs; cashier name falls back to email); the promo is `min(cap, intdiv((subtotal − bill discount) × percent, 100))`, spread with the bill discount as Q-127, and the store limit checks the manual discount only; `valid_from` and `valid_to` are inclusive dates checked against the bill's business date; the picker searches by phone from 4 digits (digits contained), by name from 2 letters, and offers a new customer only from 10 digits; in Urdu digits stay Western, amounts keep "Rs", toasts are in Urdu, receipts stay English, labels "English", "اردو (Urdu)", "EN", "اردو" as designed; only owners and managers write promo codes, the code text never changes and codes are never deleted.
+Status: answered by arbiter 2026-12-14, pending owner review.

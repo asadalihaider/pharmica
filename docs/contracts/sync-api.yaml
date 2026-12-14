@@ -877,7 +877,9 @@ components:
             `customers.client_uuid`: set when the customer was created offline on a device, null otherwise (Q-075).
             A device that created the customer links its local customer to `customer_id` when this arrives, and
             sends kind `existing` from then on; until then it keeps sending kind `new` with the same `client_uuid`
-            and treats the limit as 0 (Q-008, Q-069).
+            and treats the limit as 0 (Q-008, Q-069). A local customer created offline whose phone already belonged
+            to a customer on the server never arrives with its `client_uuid` (Q-128): the device also links it to the
+            item whose `phone` has the same digits, and sends kind `existing` from then on (Q-149).
           x-rule: [SYN-1, ACC-1]
         limit_paisa:
           type: integer
