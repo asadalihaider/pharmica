@@ -6,17 +6,23 @@
 // and the number pad share one value.
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { ROLE_LABELS } from "./format";
+import { useT } from "./i18n";
+import { photoSrc } from "./photo";
 
-/** role (Q-088): owner, manager, qp or cashier. */
-export type CashierItem = { user_id: number; name: string; role?: string };
+/** role (Q-088): owner, manager, qp or cashier; photo: base64url or null (PRM-1, Q-131). */
+export type CashierItem = { user_id: number; name: string; role?: string; photo?: string | null };
 
 export type LockApi = {
   cashiers(): Promise<CashierItem[]>;
   unlock(user_id: number, pin: string): Promise<void>;
 };
 
-/** Users have no name column yet (slice 13): the part of the email before "@", tidied up. */
+/**
+ * The name to show. A user with no display name yet comes as their email: the part before "@",
+ * tidied up. A display name (PRM-1, Q-131) shows as the user wrote it.
+ */
 export function displayName(name: string): string {
+  if (!name.includes("@")) return name.trim();
   const local = name.split("@")[0].replace(/[._-]+/g, " ").trim();
   const words = (local || name).split(/\s+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1));
   return words.join(" ");
@@ -32,6 +38,7 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+// Labels and aria names are English keys of the i18n table (digits stay as they are).
 const KEYS: { label: string; aria: string; size: number; value: string }[] = [
   ...["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => ({ label: d, aria: d, size: 22, value: d })),
   { label: "Clear", aria: "Clear", size: 14, value: "clear" },
@@ -79,6 +86,7 @@ export function LockScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pinRef = useRef<HTMLInputElement>(null);
+  const t = useT();
 
   useEffect(() => {
     let live = true;
@@ -113,14 +121,14 @@ export function LockScreen({
       onUnlocked();
     } catch (e) {
       setPin("");
-      setError(`Not unlocked: ${message(e)}`);
+      setError(t("Not unlocked: {error}", { error: message(e) }));
     } finally {
       setBusy(false);
     }
   }
 
   const selected = cashiers.find((c) => String(c.user_id) === userId);
-  const place = [branchCode ? `Branch ${branchCode}` : null, deviceCode ? `Counter ${deviceCode}` : null].filter(Boolean).join(" · ");
+  const place = [branchCode ? t("Branch {code}", { code: branchCode }) : null, deviceCode ? t("Counter {code}", { code: deviceCode }) : null].filter(Boolean).join(" · ");
 
   return (
     <main style={{ width: "100%", minWidth: 1280, height: "100vh", minHeight: 720, boxSizing: "border-box", display: "flex", color: "#1E2235", background: "#F6F7FB" }}>
@@ -137,10 +145,10 @@ export function LockScreen({
           </div>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 18 }}>
-          <h1 style={{ margin: 0, fontSize: 34, fontWeight: 600, letterSpacing: "-0.5px" }}>Who's at the counter?</h1>
-          <span style={{ fontSize: 15, color: "#E2DAFF" }}>Choose your name, then enter your PIN.</span>
+          <h1 style={{ margin: 0, fontSize: 34, fontWeight: 600, letterSpacing: "-0.5px" }}>{t("Who's at the counter?")}</h1>
+          <span style={{ fontSize: 15, color: "#E2DAFF" }}>{t("Choose your name, then enter your PIN.")}</span>
         </div>
-        <div role="group" aria-label="Staff at the counter" style={{ display: "flex", flexDirection: "column", gap: 8, minHeight: 0, overflowY: "auto" }}>
+        <div role="group" aria-label={t("Staff at the counter")} style={{ display: "flex", flexDirection: "column", gap: 8, minHeight: 0, overflowY: "auto" }}>
           {cashiers.map((c) => {
             const sel = String(c.user_id) === userId;
             return (
@@ -156,12 +164,12 @@ export function LockScreen({
                 }}
                 style={personStyle(sel)}
               >
-                <span style={{ width: 42, height: 42, flex: "none", borderRadius: "50%", background: sel ? "#6D4AFF" : "rgba(255,255,255,.18)", color: "#FFFFFF", fontSize: 14, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  {lockInitials(c.name)}
+                <span style={{ width: 42, height: 42, flex: "none", borderRadius: "50%", background: sel ? "#6D4AFF" : "rgba(255,255,255,.18)", color: "#FFFFFF", fontSize: 14, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+                  {c.photo ? <img src={photoSrc(c.photo)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : lockInitials(c.name)}
                 </span>
-                <span style={{ flex: 1, display: "flex", flexDirection: "column", textAlign: "left" }}>
+                <span style={{ flex: 1, display: "flex", flexDirection: "column", textAlign: "start" }}>
                   <span style={{ fontSize: 16, fontWeight: 500 }}>{displayName(c.name)}</span>
-                  <span style={{ fontSize: 13, opacity: 0.75 }}>{c.role ? (ROLE_LABELS[c.role] ?? c.role) : ""}</span>
+                  <span style={{ fontSize: 13, opacity: 0.75 }}>{c.role ? t(ROLE_LABELS[c.role] ?? c.role) : ""}</span>
                 </span>
               </button>
             );
@@ -179,14 +187,14 @@ export function LockScreen({
       <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
         <div style={{ width: 400, boxSizing: "border-box", background: "#FFFFFF", borderRadius: 22, border: "1px solid #ECEEF4", boxShadow: "0 20px 50px rgba(15,27,45,.08)", padding: 32, display: "flex", flexDirection: "column", alignItems: "center", gap: 22 }}>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
-            <span style={{ width: 64, height: 64, borderRadius: "50%", background: "#F1EDFF", color: "#6D4AFF", fontSize: 20, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>
-              {selected ? lockInitials(selected.name) : ""}
+            <span style={{ width: 64, height: 64, borderRadius: "50%", background: "#F1EDFF", color: "#6D4AFF", fontSize: 20, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+              {selected?.photo ? <img src={photoSrc(selected.photo)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : selected ? lockInitials(selected.name) : ""}
             </span>
-            <span style={{ fontSize: 20, fontWeight: 600 }}>{selected ? displayName(selected.name) : "Locked"}</span>
-            <span style={{ fontSize: 14, color: "#6B7187" }}>Enter your PIN</span>
+            <span style={{ fontSize: 20, fontWeight: 600 }}>{selected ? displayName(selected.name) : t("Locked")}</span>
+            <span style={{ fontSize: 14, color: "#6B7187" }}>{t("Enter your PIN")}</span>
           </div>
           <label className="sr-only">
-            Cashier
+            {t("Cashier")}
             <select value={userId} onChange={(e) => setUserId(e.target.value)}>
               {cashiers.map((c) => (
                 <option key={c.user_id} value={String(c.user_id)}>
@@ -197,7 +205,7 @@ export function LockScreen({
           </label>
           {/* Six round dots that fill in violet as digits are entered (Q-144), over one real field. */}
           <label style={{ position: "relative", display: "flex", gap: 14, padding: "4px 8px", cursor: "text" }}>
-            <span className="sr-only">PIN</span>
+            <span className="sr-only">{t("PIN")}</span>
             {[0, 1, 2, 3, 4, 5].map((i) => (
               <span key={i} aria-hidden="true" style={{ width: 16, height: 16, borderRadius: "50%", background: i < pin.length ? "#6D4AFF" : "transparent", boxShadow: "inset 0 0 0 2px #6D4AFF" }} />
             ))}
@@ -218,8 +226,8 @@ export function LockScreen({
           </label>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10, width: "100%" }}>
             {KEYS.map((k) => (
-              <button key={k.value} type="button" aria-label={k.aria} onClick={() => press(k.value)} style={{ height: 60, borderRadius: 14, border: 0, background: "#F6F7FB", fontSize: k.size, fontWeight: 500 }}>
-                {k.label}
+              <button key={k.value} type="button" aria-label={/^\d$/.test(k.aria) ? k.aria : t(k.aria)} onClick={() => press(k.value)} style={{ height: 60, borderRadius: 14, border: 0, background: "#F6F7FB", fontSize: k.size, fontWeight: 500 }}>
+                {/^\d$/.test(k.label) ? k.label : t(k.label)}
               </button>
             ))}
           </div>
@@ -229,7 +237,7 @@ export function LockScreen({
             disabled={busy}
             style={{ width: "100%", height: 56, borderRadius: 14, border: 0, background: "#6D4AFF", boxShadow: "0 8px 18px rgba(109,74,255,.35)", color: "#FFFFFF", fontSize: 17, fontWeight: 600 }}
           >
-            Unlock
+            {t("Unlock")}
           </button>
           {error && (
             <p role="alert" style={{ margin: 0, fontSize: 13, color: "#D6334F", textAlign: "center" }}>

@@ -8,6 +8,7 @@
 // shift's), so a bill after midnight stays with its shift (Q-145).
 import { type CSSProperties, useCallback, useEffect, useState } from "react";
 import { METHOD_LABELS, addDays, dateLabel, localYmd, timeLabel, weekStartOf } from "./format";
+import { type Translate, useT } from "./i18n";
 import { rupees } from "./SaleScreen";
 
 export type Bill = {
@@ -49,6 +50,7 @@ export type BillsApi = {
 
 type Day = "today" | "yesterday" | "week";
 
+// Labels and words are English keys of the i18n table.
 const DAYS: { value: Day; label: string; word: string }[] = [
   { value: "today", label: "Today", word: "today" },
   { value: "yesterday", label: "Yesterday", word: "yesterday" },
@@ -62,17 +64,17 @@ function message(e: unknown): string {
 }
 
 /** "2 packs of 10" style quantity of a line. */
-function quantityText(quantity: number, packUnits: number): string {
+function quantityText(quantity: number, packUnits: number, t: Translate): string {
   if (packUnits > 1 && quantity % packUnits === 0) {
     const packs = quantity / packUnits;
-    return `${packs} ${packs === 1 ? "pack" : "packs"} of ${packUnits}`;
+    return t(packs === 1 ? "{n} pack of {size}" : "{n} packs of {size}", { n: packs, size: packUnits });
   }
-  return `${quantity} ${quantity === 1 ? "unit" : "units"}`;
+  return t(quantity === 1 ? "{n} unit" : "{n} units", { n: quantity });
 }
 
-function paidBy(methods: string[] | undefined): string {
+function paidBy(methods: string[] | undefined, t: Translate): string {
   if (!methods || methods.length === 0) return "";
-  return methods.map((m) => METHOD_LABELS[m] ?? m).join(" + ");
+  return methods.map((m) => t(METHOD_LABELS[m] ?? m)).join(" + ");
 }
 
 function seg(on: boolean): CSSProperties {
@@ -122,6 +124,7 @@ export function BillsScreen({
   const [search, setSearch] = useState("");
   const [printed, setPrinted] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
 
   const load = useCallback(() => {
     api.bills().then(
@@ -165,15 +168,15 @@ export function BillsScreen({
       await api.reprint(bill.doc_id);
       setPrinted(bill.doc_id);
     } catch (e) {
-      setError(`Not reprinted: ${message(e)}`);
+      setError(t("Not reprinted: {error}", { error: message(e) }));
     }
   }
 
   const bill = shown.find((b) => b.doc_id === selected) ?? null;
   const shownTotal = shown.reduce((sum, b) => sum + BigInt(b.total_paisa), 0n);
   const waiting = shown.filter((b) => !b.synced).length;
-  const word = DAYS.find((d) => d.value === day)?.word ?? "";
-  const summary = `${shown.length} ${shown.length === 1 ? "bill" : "bills"} ${word} · ${rupees(shownTotal)}${waiting > 0 ? ` · ${waiting} waiting to upload` : ""}`;
+  const word = t(DAYS.find((d) => d.value === day)?.word ?? "");
+  const summary = `${t(shown.length === 1 ? "{n} bill {when}" : "{n} bills {when}", { n: shown.length, when: word })} · ${rupees(shownTotal)}${waiting > 0 ? ` · ${t("{n} waiting to upload", { n: waiting })}` : ""}`;
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: "flex", gap: 20, padding: "20px 24px" }}>
@@ -184,25 +187,25 @@ export function BillsScreen({
               <circle cx="11" cy="11" r="7" />
               <path d="M20 20l-4-4" />
             </svg>
-            <input aria-label="Search bills" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search bill number or customer" style={{ flex: 1, border: 0, padding: 0, fontSize: 14, background: "transparent" }} />
+            <input aria-label={t("Search bills")} value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("Search bill number or customer")} style={{ flex: 1, border: 0, padding: 0, fontSize: 14, background: "transparent" }} />
           </div>
-          <div role="group" aria-label="When" style={{ display: "flex", padding: 3, borderRadius: 12, background: "#ECEEF4" }}>
+          <div role="group" aria-label={t("When")} style={{ display: "flex", padding: 3, borderRadius: 12, background: "#ECEEF4" }}>
             {DAYS.map((d) => (
               <button key={d.value} type="button" aria-pressed={day === d.value} onClick={() => setDay(d.value)} style={seg(day === d.value)}>
-                {d.label}
+                {t(d.label)}
               </button>
             ))}
           </div>
         </div>
         <div style={{ background: "#FFFFFF", border: "1px solid #ECEEF4", borderRadius: 16, boxShadow: "0 1px 2px rgba(30,34,53,.04)", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           <div style={{ display: "grid", gridTemplateColumns: COLUMNS, gap: 10, padding: "12px 18px", borderBottom: "1px solid #ECEEF4", fontSize: 11, fontWeight: 600, letterSpacing: ".5px", color: "#8A90A6" }}>
-            <span>BILL</span>
-            <span>TIME</span>
-            <span>CUSTOMER</span>
-            <span>ITEMS</span>
-            <span>PAID BY</span>
-            <span style={{ textAlign: "right" }}>TOTAL</span>
-            <span>STATUS</span>
+            <span>{t("BILL")}</span>
+            <span>{t("TIME")}</span>
+            <span>{t("CUSTOMER")}</span>
+            <span>{t("ITEMS")}</span>
+            <span>{t("PAID BY")}</span>
+            <span style={{ textAlign: "end" }}>{t("TOTAL")}</span>
+            <span>{t("STATUS")}</span>
           </div>
           <div style={{ flex: 1, overflow: "auto" }}>
             {shown.map((b) => (
@@ -215,23 +218,23 @@ export function BillsScreen({
                   setPrinted(null);
                   setError(null);
                 }}
-                style={{ width: "100%", display: "grid", gridTemplateColumns: COLUMNS, gap: 10, alignItems: "center", padding: "12px 18px", border: 0, borderBottom: "1px solid #F3F4F8", background: b.doc_id === selected ? "#F6F3FF" : "#FFFFFF", textAlign: "left", fontSize: 14 }}
+                style={{ width: "100%", display: "grid", gridTemplateColumns: COLUMNS, gap: 10, alignItems: "center", padding: "12px 18px", border: 0, borderBottom: "1px solid #F3F4F8", background: b.doc_id === selected ? "#F6F3FF" : "#FFFFFF", textAlign: "start", fontSize: 14 }}
               >
                 <span style={{ fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{b.receipt_number}</span>
                 <span style={{ color: "#6B7187" }}>{timeLabel(b.occurred_at)}</span>
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{b.customer_name ?? "Walk-in"}</span>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{b.customer_name ?? t("Walk-in")}</span>
                 <span style={{ color: "#6B7187" }}>{b.item_count ?? ""}</span>
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{paidBy(b.methods)}</span>
-                <span style={{ textAlign: "right", fontWeight: 600 }}>{rupees(BigInt(b.total_paisa))}</span>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{paidBy(b.methods, t)}</span>
+                <span style={{ textAlign: "end", fontWeight: 600 }}>{rupees(BigInt(b.total_paisa))}</span>
                 <span>
-                  <span style={pill(b.synced)}>{b.synced ? "Synced" : "Waiting"}</span>
+                  <span style={pill(b.synced)}>{b.synced ? t("Synced") : t("Waiting")}</span>
                 </span>
               </button>
             ))}
             {bills !== null && shown.length === 0 && (
               <div style={{ padding: "50px 10px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-                <span style={{ fontSize: 15, fontWeight: 500 }}>No bills {word}</span>
-                <span style={{ fontSize: 13, color: "#8A90A6" }}>Bills made on this counter show up here.</span>
+                <span style={{ fontSize: 15, fontWeight: 500 }}>{t("No bills {when}", { when: word })}</span>
+                <span style={{ fontSize: 13, color: "#8A90A6" }}>{t("Bills made on this counter show up here.")}</span>
               </div>
             )}
           </div>
@@ -243,61 +246,61 @@ export function BillsScreen({
           </p>
         )}
       </section>
-      <aside aria-label="Selected bill" style={{ width: 380, flex: "none", boxSizing: "border-box", background: "#FFFFFF", border: "1px solid #ECEEF4", borderRadius: 16, boxShadow: "0 1px 2px rgba(30,34,53,.04)", padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
+      <aside aria-label={t("Selected bill")} style={{ width: 380, flex: "none", boxSizing: "border-box", background: "#FFFFFF", border: "1px solid #ECEEF4", borderRadius: 16, boxShadow: "0 1px 2px rgba(30,34,53,.04)", padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
         {bill === null ? (
           <div style={{ padding: "50px 10px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-            <span style={{ fontSize: 15, fontWeight: 500 }}>No bill selected</span>
-            <span style={{ fontSize: 13, color: "#8A90A6" }}>Pick a bill to see what was sold.</span>
+            <span style={{ fontSize: 15, fontWeight: 500 }}>{t("No bill selected")}</span>
+            <span style={{ fontSize: 13, color: "#8A90A6" }}>{t("Pick a bill to see what was sold.")}</span>
           </div>
         ) : (
           <>
             <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
               <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                <span style={{ fontSize: 12, color: "#8A90A6" }}>BILL</span>
+                <span style={{ fontSize: 12, color: "#8A90A6" }}>{t("BILL")}</span>
                 <span style={{ fontSize: 18, fontWeight: 600 }}>{bill.receipt_number}</span>
                 <span style={{ fontSize: 13, color: "#6B7187" }}>
                   {dateLabel(bill.occurred_at)}, {timeLabel(bill.occurred_at)}
                   {bill.cashier_name ? ` · ${bill.cashier_name}` : ""}
                 </span>
               </div>
-              <span style={pill(bill.synced)}>{bill.synced ? "Synced" : "Waiting"}</span>
+              <span style={pill(bill.synced)}>{bill.synced ? t("Synced") : t("Waiting")}</span>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", padding: "10px 12px", borderRadius: 10, background: "#F8F8FC", fontSize: 13 }}>
-              <span style={{ color: "#6B7187" }}>Customer</span>
-              <span style={{ fontWeight: 500 }}>{bill.customer_name ?? "Walk-in"}</span>
+              <span style={{ color: "#6B7187" }}>{t("Customer")}</span>
+              <span style={{ fontWeight: 500 }}>{bill.customer_name ?? t("Walk-in")}</span>
             </div>
             <div style={{ flex: 1, minHeight: 0, overflow: "auto", display: "flex", flexDirection: "column" }}>
               {(detail?.lines ?? []).map((l, i) => (
                 <div key={i} style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "10px 0", borderBottom: "1px solid #F0F1F6" }}>
                   <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2 }}>
                     <span style={{ fontSize: 14, fontWeight: 500 }}>{l.name}</span>
-                    <span style={{ fontSize: 12, color: "#8A90A6" }}>{quantityText(l.quantity_base_units, l.pack_units)}</span>
+                    <span style={{ fontSize: 12, color: "#8A90A6" }}>{quantityText(l.quantity_base_units, l.pack_units, t)}</span>
                   </span>
                   <span style={{ fontSize: 14, fontWeight: 500 }}>{rupees(BigInt(l.amount_paisa))}</span>
                 </div>
               ))}
               {detail && detail.discount_paisa > 0 && (
                 <div style={{ display: "flex", justifyContent: "space-between", padding: "10px 0", fontSize: 13, color: "#6B7187" }}>
-                  <span>Discount</span>
+                  <span>{t("Discount")}</span>
                   <span style={{ color: "#0E8A5F" }}>− {rupees(BigInt(detail.discount_paisa))}</span>
                 </div>
               )}
               {detail && detail.cash_rounding_paisa !== 0 && (
                 <div style={{ display: "flex", justifyContent: "space-between", padding: "10px 0", fontSize: 13, color: "#6B7187" }}>
-                  <span>Cash rounding</span>
+                  <span>{t("Cash rounding")}</span>
                   <span>{rupees(BigInt(detail.cash_rounding_paisa))}</span>
                 </div>
               )}
               {detail && detail.tenders.length > 1 &&
-                detail.tenders.map((t, i) => (
+                detail.tenders.map((tender, i) => (
                   <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", fontSize: 13, color: "#6B7187" }}>
-                    <span>{METHOD_LABELS[t.method] ?? t.method}</span>
-                    <span>{rupees(BigInt(t.amount_paisa))}</span>
+                    <span>{t(METHOD_LABELS[tender.method] ?? tender.method)}</span>
+                    <span>{rupees(BigInt(tender.amount_paisa))}</span>
                   </div>
                 ))}
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-              <span style={{ fontSize: 14, color: "#6B7187" }}>Paid by {paidBy(bill.methods ?? detail?.tenders.map((t) => t.method))}</span>
+              <span style={{ fontSize: 14, color: "#6B7187" }}>{t("Paid by {method}", { method: paidBy(bill.methods ?? detail?.tenders.map((tender) => tender.method), t) })}</span>
               <span style={{ fontSize: 22, fontWeight: 600 }} data-testid="bill-total" data-paisa={String(bill.total_paisa)}>
                 {rupees(BigInt(bill.total_paisa))}
               </span>
@@ -305,10 +308,10 @@ export function BillsScreen({
             <button
               type="button"
               onClick={() => void reprint(bill)}
-              aria-label={`Reprint ${bill.receipt_number}`}
+              aria-label={t("Reprint {number}", { number: bill.receipt_number })}
               style={{ height: 44, border: "1px solid #E3E6EF", borderRadius: 12, background: "#FFFFFF", color: "#1E2235", fontSize: 14, fontWeight: 500 }}
             >
-              {printed === bill.doc_id ? "Printed ✓" : "Reprint receipt"}
+              {printed === bill.doc_id ? t("Printed ✓") : t("Reprint receipt")}
             </button>
           </>
         )}

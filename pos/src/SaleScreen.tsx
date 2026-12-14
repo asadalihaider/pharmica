@@ -9,9 +9,18 @@
 // panel; refusals stay until closed. F2 search, F4 customer and F12 pay work while the screen is
 // active. In the app the customer chip and the "Add customer" button sit in the top bar (portals
 // into `slots`); on their own (tests) they render above the search box.
+//
+// Slice 10 (ACC-1, PRM-2, LOC-1, CAT-1; Q-128 to Q-131, Q-147, Q-149, Q-150): the customer picker
+// searches by phone from 4 digits or by name from 2 letters, offers a new customer only for a
+// 10-digit phone nobody has, and asks for the name on this bill; the promo box applies the store's
+// codes offline; packs show their catalogue names and lines their unit words; every word on the
+// screen comes from the i18n table (medicine names and amounts stay as they are).
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { backdropClose, useEscape } from "./dismiss";
+import { localYmd } from "./format";
+import { type Translate, useT } from "./i18n";
+import { unitWord, unitWordPlural } from "./units";
 
 export type CatalogPack = {
   pack_id: number;
@@ -22,6 +31,19 @@ export type CatalogPack = {
   pack_price_paisa: number;
   /** The product's form (Tablet, Syrup, ...) when the catalog carries it. */
   form?: string | null;
+  /** The catalogue pack name ("Strip", "Box", "Bottle"); none shows "Pack of N" (CAT-1, Q-147). */
+  pack_name?: string | null;
+};
+
+/** A promo code of the store from /sync/state (sync-api.yaml PromoCodeItem; PRM-2, Q-129). */
+export type PromoCode = {
+  id: number;
+  code: string;
+  percent_off: number;
+  cap_paisa: number;
+  valid_from: string;
+  valid_to: string;
+  active: boolean;
 };
 
 export type TenderMethod = "cash" | "card" | "jazzcash" | "easypaisa" | "raast" | "udhaar";
@@ -52,6 +74,10 @@ export type SaleDraft = {
   tenders?: Tender[];
   customer?: CustomerRef;
   bill_discount?: BillDiscount;
+  /** The name printed on the bill, 1 to 80 characters (ACC-1, Q-128). */
+  bill_name?: string;
+  /** The promo code applied, as stored (PRM-2, Q-129). */
+  promo_code?: string;
 };
 
 export type Completed = { receipt_number: string; printed: boolean };
@@ -61,7 +87,31 @@ export type SaleApi = {
   completeSale(sale: SaleDraft): Promise<Completed>;
   searchCustomers?(query: string): Promise<CustomerSummary[]>;
   createCustomer?(name: string, phone: string): Promise<CustomerSummary>;
+  /** The store's promo codes the shell keeps, active or not (PRM-2). */
+  promoCodes?(): Promise<PromoCode[]>;
 };
+
+/** A phone search lists nothing before this many digits; a name search before this many letters (Q-150). */
+const PHONE_SEARCH_DIGITS = 4;
+const NAME_SEARCH_LETTERS = 2;
+/** A new customer is offered only for a full phone number nobody has (Q-128, Q-150). */
+const NEW_CUSTOMER_DIGITS = 10;
+/** The longest name on a bill (sale.schema.json bill_name). */
+const MAX_BILL_NAME = 80;
+
+/** A Pakistani mobile number as the design writes it, "0300 1234567"; anything else as it is. */
+export function phoneLabel(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return digits.length === 11 && digits.startsWith("0") ? `${digits.slice(0, 4)} ${digits.slice(4)}` : phone;
+}
+
+/** The promo on a bill: min(cap, floor((subtotal - bill discount) x percent / 100)) (Q-150). */
+export function promoPaisa(code: PromoCode, afterDiscount: bigint): bigint {
+  if (afterDiscount <= 0n) return 0n;
+  const share = (afterDiscount * BigInt(code.percent_off)) / 100n;
+  const cap = BigInt(code.cap_paisa);
+  return share < cap ? share : cap;
+}
 
 /** Medicines shown before a search until the counter's setting says otherwise (Q-136). */
 export const DEFAULT_MEDICINES_ON_SCREEN = 24;
@@ -73,6 +123,7 @@ type Method = "cash" | "card" | "transfer" | "credit";
 type Wallet = "jazzcash" | "easypaisa" | "raast";
 type SplitMethod = "cash" | "card" | "jazzcash" | "easypaisa" | "raast";
 
+// The labels below are English keys of the i18n table, translated where they show.
 const METHODS: { value: Method; label: string }[] = [
   { value: "cash", label: "Cash" },
   { value: "card", label: "Card" },
@@ -117,7 +168,7 @@ export function rupees(paisa: bigint): string {
 }
 
 /** How a line is sold: whole packs of `pack`, or (loose) single base units priced through it. */
-type Unit = { key: string; label: string; pack: CatalogPack; loose: boolean };
+type Unit = { key: string; pack: CatalogPack; loose: boolean };
 
 /** The design's FORMS table (docs/design/pos/Main.dc.html): label, colour and icon per dosage form. */
 type Form = { label: string; fg: string; icon: string };
@@ -148,27 +199,32 @@ type Product = { id: number; name: string; form: string | null; packs: CatalogPa
 
 type Line = { productId: number; unitKey: string; quantity: string };
 
-/** The design's pack label: "Each" for a single unit, else the pack size. */
-function packLabel(p: CatalogPack): string {
-  return p.pack_units === 1 ? "Each" : `Pack of ${p.pack_units}`;
+/** A pack of more than one unit: "Strip of 10", or "Pack of 10" when it has no name (CAT-1, Q-147). */
+function namedPack(p: CatalogPack, t: Translate): string {
+  const name = p.pack_name?.trim();
+  return name ? t("{pack} of {n}", { pack: name, n: p.pack_units }) : t("Pack of {n}", { n: p.pack_units });
 }
 
-/** The "Sell by" switch's word for a pack. */
-function unitLabel(p: CatalogPack): string {
-  return p.pack_units === 1 ? "Unit" : `Pack of ${p.pack_units}`;
+/** The design's pack label on a card: "Each" for a single unit, else the named pack size. */
+function packLabel(p: CatalogPack, t: Translate): string {
+  return p.pack_units === 1 ? t("Each") : namedPack(p, t);
 }
 
-/** The units a product is sold in: its packs in catalog order, plus the loose base unit when no pack is one. */
+/**
+ * The "Sell by" switch's word: the unit word for a single unit or a loose sale ("Tablet"; "Unit"
+ * for an unlinked product), else the pack's name ("Strip"), or "Pack of N" when it has none.
+ */
+function unitLabel(u: Unit, form: string | null, t: Translate): string {
+  if (u.loose || u.pack.pack_units === 1) return t(unitWord(form));
+  return u.pack.pack_name?.trim() || t("Pack of {n}", { n: u.pack.pack_units });
+}
+
+/** The units a product is sold in: the single unit first (loose when no pack is one), then its packs. */
 function unitsOf(packs: CatalogPack[]): Unit[] {
-  const units: Unit[] = packs.map((pack) => ({
-    key: `p${pack.pack_id}`,
-    label: unitLabel(pack),
-    pack,
-    loose: false,
-  }));
+  const units: Unit[] = packs.map((pack) => ({ key: `p${pack.pack_id}`, pack, loose: false }));
   if (packs.every((p) => p.pack_units > 1)) {
     const smallest = packs.reduce((a, b) => (b.pack_units < a.pack_units ? b : a));
-    units.unshift({ key: `l${smallest.pack_id}`, label: "Unit", pack: smallest, loose: true });
+    units.unshift({ key: `l${smallest.pack_id}`, pack: smallest, loose: true });
   }
   return units;
 }
@@ -343,6 +399,7 @@ export function SaleScreen({
   active = true,
   slots,
   onSaved,
+  businessDate,
 }: {
   api: SaleApi;
   cashierUserId?: number;
@@ -358,7 +415,11 @@ export function SaleScreen({
   slots?: SaleSlots;
   /** Called after the shell has saved a bill (the app then syncs, Q-143). */
   onSaved?: (done: Completed) => void;
+  /** The bill's business date, YYYY-MM-DD: promo codes apply from their first to their last day. */
+  businessDate?: string;
 }) {
+  const t = useT();
+  const today = businessDate ?? localYmd();
   const [packs, setPacks] = useState<CatalogPack[]>([]);
   const [query, setQuery] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
@@ -377,7 +438,14 @@ export function SaleScreen({
   const [customerResults, setCustomerResults] = useState<CustomerSummary[]>([]);
   const [searchedFor, setSearchedFor] = useState("");
   const [picked, setPicked] = useState<CustomerSummary | null>(null);
+  const [billNameInput, setBillNameInput] = useState("");
+  // The name printed on this bill, when it is not the customer's own (ACC-1, Q-128).
+  const [billName, setBillName] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
+  const [promoCodes, setPromoCodes] = useState<PromoCode[]>([]);
+  const [promoInput, setPromoInput] = useState("");
+  const [promo, setPromo] = useState<PromoCode | null>(null);
+  const [promoError, setPromoError] = useState(false);
   const [pickerError, setPickerError] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -392,6 +460,18 @@ export function SaleScreen({
     };
   }, [api]);
 
+  // The store's promo codes, read again with the catalog after every sync (PRM-2).
+  useEffect(() => {
+    let live = true;
+    api.promoCodes?.().then(
+      (list) => live && setPromoCodes(list ?? []),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api]);
+
   // A saved bill's toast hides by itself after a few seconds; errors stay until closed (Q-143).
   useEffect(() => {
     if (toast === null || toast.kind !== "ok") return;
@@ -399,10 +479,15 @@ export function SaleScreen({
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // Search as the cashier types; nothing is searched for an empty box.
+  // Search as the cashier types (Q-150): with digits it is a phone search from 4 digits, else a
+  // name search from 2 letters; nothing is searched below that.
+  const queryText = customerQuery.trim();
+  const queryDigits = queryText.replace(/\D/g, "");
+  const phoneSearch = queryDigits !== "";
+  const searchable = phoneSearch ? queryDigits.length >= PHONE_SEARCH_DIGITS : queryText.length >= NAME_SEARCH_LETTERS;
   useEffect(() => {
     const text = customerQuery.trim();
-    if (text === "" || !api.searchCustomers) {
+    if (!searchable || !api.searchCustomers) {
       setCustomerResults([]);
       setSearchedFor("");
       return;
@@ -422,7 +507,7 @@ export function SaleScreen({
       live = false;
       clearTimeout(timer);
     };
-  }, [api, customerQuery]);
+  }, [api, customerQuery, searchable]);
 
   const products = useMemo(() => groupProducts(packs), [packs]);
   const shown = useMemo(() => {
@@ -453,7 +538,9 @@ export function SaleScreen({
       ? (subtotal * BigInt(typedDiscount)) / 100n
       : BigInt(typedDiscount) * 100n;
   const discountShown = discountPaisa > subtotal ? subtotal : discountPaisa;
-  const total = subtotal - discountShown;
+  // The promo comes after the typed discount and never counts against the store's limit (Q-150).
+  const promoShown = promo === null ? 0n : promoPaisa(promo, subtotal - discountShown);
+  const total = subtotal - discountShown - promoShown;
 
   const splitTotal = splits.reduce((sum, s) => sum + BigInt(wholeNumber(s.amount) ?? 0) * 100n, 0n);
   const firstAmount = total - splitTotal;
@@ -476,12 +563,35 @@ export function SaleScreen({
     setDiscountInPercent(false);
     setSplits([]);
     setCustomer(null);
+    setBillName(null);
+    clearPromo();
+  }
+
+  function clearPromo() {
+    setPromoInput("");
+    setPromo(null);
+    setPromoError(false);
+  }
+
+  /** Applies the typed code when the store has it, active, on the bill's business date (Q-129, Q-149). */
+  function applyPromo() {
+    const code = promoInput.trim().toUpperCase();
+    const found = promoCodes.find((c) => c.code === code);
+    if (found && found.active && found.valid_from <= today && today <= found.valid_to) {
+      setPromo(found);
+      setPromoInput(found.code);
+      setPromoError(false);
+    } else {
+      setPromo(null);
+      setPromoError(true);
+    }
   }
 
   /** The design's Clear: the lines and the discount go; the customer and payment stay. */
   function clearBill() {
     setLines([]);
     setDiscount("");
+    clearPromo();
     setSplits([]);
     setReceived("");
     if (toast?.kind === "error") setToast(null);
@@ -522,9 +632,15 @@ export function SaleScreen({
     }
   }
 
-  function chooseCustomer(chosen: CustomerSummary) {
+  function chooseCustomer(chosen: CustomerSummary, name: string | null = null) {
     setCustomer(chosen);
+    setBillName(name);
     closePicker();
+  }
+
+  function pick(c: CustomerSummary) {
+    setPicked(c);
+    setBillNameInput(c.name);
   }
 
   function closePicker() {
@@ -533,30 +649,40 @@ export function SaleScreen({
     setCustomerResults([]);
     setSearchedFor("");
     setPicked(null);
+    setBillNameInput("");
     setNewName("");
     setPickerError(null);
   }
 
   useEscape(pickerOpen, closePicker);
 
-  const creating = customerQuery.trim() !== "" && searchedFor === customerQuery.trim() && customerResults.length === 0;
+  // A new customer only for a full phone number that nobody has (Q-128, Q-150).
+  const shownResults = searchable && searchedFor === queryText ? customerResults : [];
+  const creating = phoneSearch && queryDigits.length >= NEW_CUSTOMER_DIGITS && searchedFor === queryText && customerResults.length === 0;
 
   async function useCustomer() {
     setPickerError(null);
     if (creating) {
       if (!api.createCustomer) return;
       if (newName.trim() === "") {
-        setPickerError("Enter the new customer's name.");
+        setPickerError(t("Enter the new customer's name."));
         return;
       }
       try {
-        chooseCustomer(await api.createCustomer(newName.trim(), customerQuery.trim()));
+        chooseCustomer(await api.createCustomer(newName.trim(), queryDigits));
       } catch (e) {
-        setPickerError(`The customer was not created: ${message(e)}`);
+        setPickerError(t("The customer was not created: {error}", { error: message(e) }));
       }
       return;
     }
-    if (picked) chooseCustomer(picked);
+    if (picked) {
+      const name = billNameInput.trim();
+      if (name.length > MAX_BILL_NAME) {
+        setPickerError(t("The name on the bill can be at most {n} characters.", { n: MAX_BILL_NAME }));
+        return;
+      }
+      chooseCustomer(picked, name === "" || name === picked.name ? null : name);
+    }
   }
 
   /** The method the first payment uses, as an added payment's method names it (credit has none). */
@@ -595,14 +721,14 @@ export function SaleScreen({
 
   /** The draft, or why the bill cannot be paid yet. Nothing is sent when it is refused. */
   function buildDraft(): SaleDraft | string {
-    if (priced.some((l) => l.base === null)) return "Enter a whole quantity of 1 or more for every medicine.";
-    if (!discountValid) return "Enter the discount as a whole number.";
+    if (priced.some((l) => l.base === null)) return t("Enter a whole quantity of 1 or more for every medicine.");
+    if (!discountValid) return t("Enter the discount as a whole number.");
     let billDiscount: BillDiscount | undefined;
     if (typedDiscount !== null && typedDiscount > 0) {
-      if (discountInPercent && typedDiscount > 100) return "A discount above 100% is not possible.";
+      if (discountInPercent && typedDiscount > 100) return t("A discount above 100% is not possible.");
       // discount x 100 > subtotal x limit (PRM-2): refused on the counter, as the shell does.
       if (discountPaisa > subtotal || discountPaisa * 100n > subtotal * BigInt(maxDiscountPercent)) {
-        return `The discount is above the store's limit of ${maxDiscountPercent}%. A manager must approve more.`;
+        return t("The discount is above the store's limit of {n}%. A manager must approve more.", { n: maxDiscountPercent });
       }
       billDiscount = discountInPercent
         ? { kind: "percent", percent: typedDiscount }
@@ -610,34 +736,34 @@ export function SaleScreen({
     }
 
     const tenders: Tender[] = [];
-    if (splits.length > 0 && firstAmount <= 0n) return "The added payments add up to more than the bill.";
+    if (splits.length > 0 && firstAmount <= 0n) return t("The added payments add up to more than the bill.");
     if (firstAmount > 0n) {
       const amount_paisa = Number(firstAmount);
       if (method === "credit") {
-        if (customer === null) return "Credit needs a customer. Pick one at the top.";
+        if (customer === null) return t("Credit needs a customer. Pick one at the top.");
         tenders.push({ method: "udhaar", amount_paisa });
       } else if (method === "cash") {
         tenders.push({ method: "cash", amount_paisa });
       } else {
         const ref = reference.trim();
-        if (ref === "") return "A card or transfer needs its payment reference.";
+        if (ref === "") return t("A card or transfer needs its payment reference.");
         tenders.push({ method: method === "card" ? "card" : wallet, amount_paisa, reference: ref });
       }
     }
-    if (receivedPaisa !== null && receivedPaisa < cashPart) return "The cash received is less than the cash due.";
+    if (receivedPaisa !== null && receivedPaisa < cashPart) return t("The cash received is less than the cash due.");
     for (const [i, s] of splits.entries()) {
       const rupeesTyped = wholeNumber(s.amount);
-      if (rupeesTyped === null || rupeesTyped < 1) return `Enter the amount of payment ${i + 2} in whole rupees.`;
+      if (rupeesTyped === null || rupeesTyped < 1) return t("Enter the amount of payment {n} in whole rupees.", { n: i + 2 });
       const tender: Tender = { method: s.method, amount_paisa: rupeesTyped * 100 };
       if (s.method !== "cash") {
-        if (s.reference.trim() === "") return `Payment ${i + 2} needs its payment reference.`;
+        if (s.reference.trim() === "") return t("Payment {n} needs its payment reference.", { n: i + 2 });
         tender.reference = s.reference.trim();
       }
       tenders.push(tender);
     }
 
     const methodsUsed = tenders.map((t) => t.method);
-    if (new Set(methodsUsed).size !== methodsUsed.length) return "Each payment method can be used only once on a bill. Remove the repeated payment.";
+    if (new Set(methodsUsed).size !== methodsUsed.length) return t("Each payment method can be used only once on a bill. Remove the repeated payment.");
 
     const draft: SaleDraft = {
       lines: priced.map((l) => ({ pack_id: l.unit!.pack.pack_id, quantity_base_units: l.base! })),
@@ -645,7 +771,13 @@ export function SaleScreen({
     if (tenders.length > 0) draft.tenders = tenders;
     if (billDiscount) draft.bill_discount = billDiscount;
     if (cashierUserId !== undefined) draft.cashier_user_id = cashierUserId;
-    if (customer !== null) draft.customer = customer.customer;
+    if (customer !== null) {
+      draft.customer = customer.customer;
+      // The name on the bill, or the customer's own (ACC-1, Q-128); a walk-in bill has none.
+      draft.bill_name = (billName ?? customer.name).trim().slice(0, MAX_BILL_NAME);
+      if (draft.bill_name === "") delete draft.bill_name;
+    }
+    if (promo !== null) draft.promo_code = promo.code;
     return draft;
   }
 
@@ -664,12 +796,12 @@ export function SaleScreen({
       resetBill();
       setToast(
         done.printed
-          ? { kind: "ok", text: `Bill ${done.receipt_number} saved` }
-          : { kind: "warn", text: `Bill ${done.receipt_number} saved. The receipt did not print.` },
+          ? { kind: "ok", text: t("Bill {number} saved", { number: done.receipt_number }) }
+          : { kind: "warn", text: t("Bill {number} saved. The receipt did not print.", { number: done.receipt_number }) },
       );
       onSaved?.(done);
     } catch (e) {
-      setToast({ kind: "error", text: `The bill was not saved: ${message(e)}` });
+      setToast({ kind: "error", text: t("The bill was not saved: {error}", { error: message(e) }) });
     } finally {
       setSaving(false);
     }
@@ -699,21 +831,22 @@ export function SaleScreen({
   const short = receivedPaisa !== null && change < 0n;
   const blocked = method === "credit" && customer === null;
   const ready = lines.length > 0 && !short && !blocked && !leaseLapsed;
-  const methodName = method === "transfer" ? (WALLETS.find((w) => w.value === wallet)?.label ?? "") : method === "credit" ? "khata" : (METHODS.find((m) => m.value === method)?.label ?? "");
-  const customerTag = customer ? `CUSTOMER${customer.phone ? ` · ${customer.phone}` : ""}` : "CUSTOMER";
+  const methodName = method === "transfer" ? (WALLETS.find((w) => w.value === wallet)?.label ?? "") : method === "credit" ? t("khata") : t(METHODS.find((m) => m.value === method)?.label ?? "");
+  const customerTag = customer?.phone ? `${t("CUSTOMER")} · ${phoneLabel(customer.phone)}` : t("CUSTOMER");
+  const customerShown = customer ? (billName ?? customer.name) : t("Walk-in");
 
   const customerChip = (
     <button
       type="button"
       onClick={() => setPickerOpen(true)}
-      style={{ display: "flex", alignItems: "center", gap: 10, height: 44, padding: "0 14px 0 6px", border: 0, borderRadius: 12, background: customer ? "#F1EDFF" : "#E6F8F0", textAlign: "left", flex: "none" }}
+      style={{ display: "flex", alignItems: "center", gap: 10, height: 44, padding: "0 14px 0 6px", border: 0, borderRadius: 12, background: customer ? "#F1EDFF" : "#E6F8F0", textAlign: "start", flex: "none" }}
     >
       <span style={{ width: 32, height: 32, borderRadius: "50%", background: customer ? "#6D4AFF" : "#10B981", color: "#FFFFFF", fontSize: 13, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        {customer ? customer.name.trim().charAt(0).toUpperCase() : "W"}
+        {customer ? customerShown.trim().charAt(0).toUpperCase() : "W"}
       </span>
       <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.2 }}>
         <span style={{ fontSize: 10, fontWeight: 500, letterSpacing: ".6px", color: customer ? "#6D4AFF" : "#0E8A5F" }}>{customerTag}</span>
-        <span style={{ fontSize: 14, fontWeight: 500 }}>{customer ? customer.name : "Walk-in"}</span>
+        <span style={{ fontSize: 14, fontWeight: 500 }}>{customerShown}</span>
       </span>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
         <path d="M6 9l6 6 6-6" />
@@ -725,8 +858,8 @@ export function SaleScreen({
     <button
       type="button"
       onClick={() => setPickerOpen(true)}
-      aria-label="Add customer"
-      title="Add customer"
+      aria-label={t("Add customer")}
+      title={t("Add customer")}
       style={{ height: 40, minWidth: 40, padding: "0 9px", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, border: "1px solid #ECEEF4", borderRadius: 11, background: "#FFFFFF", color: "#4A5068", fontSize: 13, fontWeight: 500 }}
     >
       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -753,7 +886,7 @@ export function SaleScreen({
         )}
         <div style={{ display: "flex", gap: 10 }}>
           <label htmlFor="find" style={{ position: "absolute", left: -9999 }}>
-            Scan a barcode or search medicines
+            {t("Scan a barcode or search medicines")}
           </label>
           <div style={{ flex: 1, height: 50, display: "flex", alignItems: "center", gap: 12, padding: "0 16px", background: "#FFFFFF", borderRadius: 12, border: "1px solid #E3E6EF", boxSizing: "border-box" }}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8A90A6" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -765,7 +898,7 @@ export function SaleScreen({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => onSearchKey(e.key)}
-              placeholder="Scan barcode or search medicine by name"
+              placeholder={t("Scan barcode or search medicine by name")}
               style={{ flex: 1, border: 0, background: "transparent", fontSize: 16 }}
             />
             <span style={{ fontSize: 12, fontWeight: 500, color: "#6B7187", background: "#F3F4F8", borderRadius: 6, padding: "4px 8px" }}>F2</span>
@@ -782,30 +915,31 @@ export function SaleScreen({
                 type="button"
                 className="product-card"
                 onClick={() => addProduct(p)}
-                style={{ display: "flex", flexDirection: "column", gap: 6, padding: 14, borderRadius: 14, border: `1.5px solid ${inBill ? "#B9A8FF" : "#ECEEF4"}`, background: inBill ? "#FAF8FF" : "#FFFFFF", textAlign: "left", boxShadow: "0 1px 2px rgba(30,34,53,.04)" }}
+                style={{ display: "flex", flexDirection: "column", gap: 6, padding: 14, borderRadius: 14, border: `1.5px solid ${inBill ? "#B9A8FF" : "#ECEEF4"}`, background: inBill ? "#FAF8FF" : "#FFFFFF", textAlign: "start", boxShadow: "0 1px 2px rgba(30,34,53,.04)" }}
               >
                 <span style={{ display: "flex", alignItems: "center", gap: 6, padding: "2px 0", color: form.fg, fontSize: 12, fontWeight: 500 }}>
                   <FormIcon form={form} size={16} />
-                  {form.label}
+                  {t(form.label)}
                 </span>
                 <span style={{ flex: "none", minHeight: 36, fontSize: 14, fontWeight: 600, lineHeight: 1.3, color: "#1E2235", overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{p.name}</span>
                 <div style={{ flex: 1 }} />
                 <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", width: "100%" }}>
                   <span style={{ fontSize: 16, fontWeight: 600, color: "#6D4AFF" }}>{rupees(exact(first.pack_price_paisa))}</span>
-                  <span style={{ fontSize: 12, color: "#8A90A6" }}>{packLabel(first)}</span>
+                  <span style={{ fontSize: 12, color: "#8A90A6" }}>{packLabel(first, t)}</span>
                 </div>
               </button>
             );
           })}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: "#6B7187" }}>
-          <span>
-            {shown.length} of {products.length} medicines
-          </span>
+          <span>{t("{shown} of {total} medicines", { shown: shown.length, total: products.length })}</span>
           <div style={{ flex: 1 }} />
-          <span style={kbd}>F4</span>customer
-          <span style={kbd}>F9</span>lock
-          <span style={kbd}>F12</span>pay
+          <span style={kbd}>F4</span>
+          {t("customer")}
+          <span style={kbd}>F9</span>
+          {t("lock")}
+          <span style={kbd}>F12</span>
+          {t("pay")}
         </div>
       </section>
 
@@ -817,25 +951,29 @@ export function SaleScreen({
           >
             <span style={{ flex: 1 }}>{toast.text}</span>
             {toast.kind !== "ok" && (
-              <button type="button" aria-label="Close message" onClick={() => setToast(null)} style={{ border: 0, background: "transparent", color: "inherit", fontSize: 16, padding: "0 2px" }}>
+              <button type="button" aria-label={t("Close message")} onClick={() => setToast(null)} style={{ border: 0, background: "transparent", color: "inherit", fontSize: 16, padding: "0 2px" }}>
                 ×
               </button>
             )}
           </div>
         )}
         <div style={{ display: "flex", alignItems: "baseline", gap: 8, padding: "18px 18px 10px" }}>
-          <span style={{ fontSize: 16, fontWeight: 600 }}>Current bill</span>
-          <span style={{ fontSize: 13, color: "#8A90A6" }}>{lines.length === 1 ? "1 item" : `${lines.length} items`}</span>
+          <span style={{ fontSize: 16, fontWeight: 600 }}>{t("Current bill")}</span>
+          <span style={{ fontSize: 13, color: "#8A90A6" }}>{lines.length === 1 ? t("1 item") : t("{n} items", { n: lines.length })}</span>
           <div style={{ flex: 1 }} />
           <button type="button" onClick={clearBill} style={{ border: 0, background: "transparent", padding: "4px 0", fontSize: 13, fontWeight: 500, color: "#D6334F" }}>
-            Clear
+            {t("Clear")}
           </button>
         </div>
         <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "4px 18px" }}>
           {priced.map(({ line, product, unit, amount, base }) => {
             if (!product || !unit) return null;
             const form = formOf(product.form, product.name);
-            const detail = !unit.loose && unit.pack.pack_units > 1 ? `= ${base ?? 0} units` : `${rupees(exact(unit.loose ? Math.floor(unit.pack.pack_price_paisa / unit.pack.pack_units) : unit.pack.pack_price_paisa))} each`;
+            // "= 20 tablets" for packs, "Rs 3.00 each" for single units (CAT-1, Q-147).
+            const detail =
+              !unit.loose && unit.pack.pack_units > 1
+                ? `= ${base ?? 0} ${t(unitWordPlural(product.form))}`
+                : t("{amount} each", { amount: rupees(exact(unit.loose ? Math.floor(unit.pack.pack_price_paisa / unit.pack.pack_units) : unit.pack.pack_price_paisa)) });
             return (
               <div key={product.id} role="group" aria-label={product.name} style={{ borderBottom: "1px solid #F0F1F6" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0" }}>
@@ -851,27 +989,27 @@ export function SaleScreen({
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       {product.units.length > 1 && (
-                        <div role="group" aria-label="Sell by" style={{ display: "flex", padding: 2, borderRadius: 7, background: "#F1F2F7" }}>
+                        <div role="group" aria-label={t("Sell by")} style={{ display: "flex", padding: 2, borderRadius: 7, background: "#F1F2F7" }}>
                           {product.units.map((u) => (
                             <button key={u.key} type="button" aria-pressed={u.key === unit.key} onClick={() => updateLine(line, { unitKey: u.key })} style={unitStyle(u.key === unit.key)}>
-                              {u.label}
+                              {unitLabel(u, product.form, t)}
                             </button>
                           ))}
                         </div>
                       )}
                       <span style={{ flex: 1, minWidth: 0, fontSize: 11, color: "#8A90A6", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{detail}</span>
                       <div style={{ display: "flex", alignItems: "center", gap: 2, borderRadius: 8, padding: 2, boxShadow: "0 0 0 1px #ECEEF4" }}>
-                        <button type="button" aria-label="One less" onClick={() => step(line, -1)} style={{ width: 24, height: 24, border: 0, borderRadius: 6, background: "#F3F4F8", fontSize: 14 }}>
+                        <button type="button" aria-label={t("One less")} onClick={() => step(line, -1)} style={{ width: 24, height: 24, border: 0, borderRadius: 6, background: "#F3F4F8", fontSize: 14 }}>
                           −
                         </button>
                         <input
-                          aria-label="Quantity"
+                          aria-label={t("Quantity")}
                           inputMode="numeric"
                           value={line.quantity}
                           onChange={(e) => updateLine(line, { quantity: e.target.value })}
                           style={{ width: 34, height: 24, border: 0, padding: 0, textAlign: "center", fontSize: 14, fontWeight: 600, color: "#1E2235", background: "transparent" }}
                         />
-                        <button type="button" aria-label="One more" onClick={() => step(line, 1)} style={{ width: 24, height: 24, border: 0, borderRadius: 6, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14 }}>
+                        <button type="button" aria-label={t("One more")} onClick={() => step(line, 1)} style={{ width: 24, height: 24, border: 0, borderRadius: 6, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14 }}>
                           +
                         </button>
                       </div>
@@ -883,25 +1021,25 @@ export function SaleScreen({
           })}
           {lines.length === 0 && (
             <div style={{ padding: "50px 10px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-              <span style={{ fontSize: 15, fontWeight: 500 }}>No medicines yet</span>
-              <span style={{ fontSize: 13, color: "#8A90A6" }}>Scan a barcode or tap a medicine on the left.</span>
+              <span style={{ fontSize: 15, fontWeight: 500 }}>{t("No medicines yet")}</span>
+              <span style={{ fontSize: 13, color: "#8A90A6" }}>{t("Scan a barcode or tap a medicine on the left.")}</span>
             </div>
           )}
         </div>
 
         <div style={{ padding: "12px 18px", borderTop: "1px solid #ECEEF4", display: "flex", flexDirection: "column", gap: 8 }}>
-          <div role="group" aria-label="Payment method" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 2, padding: 3, borderRadius: 12, background: "#F1F2F7" }}>
+          <div role="group" aria-label={t("Payment method")} style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 2, padding: 3, borderRadius: 12, background: "#F1F2F7" }}>
             {METHODS.map((m) => {
               const disabled = firstMethodTaken(m.value);
               return (
                 <button key={m.value} type="button" aria-pressed={method === m.value} disabled={disabled} onClick={() => setMethod(m.value)} style={methodStyle(method === m.value, disabled)}>
-                  {m.label}
+                  {t(m.label)}
                 </button>
               );
             })}
           </div>
           {method === "transfer" && (
-            <div role="group" aria-label="Transfer by" style={{ display: "flex", gap: 6 }}>
+            <div role="group" aria-label={t("Transfer by")} style={{ display: "flex", gap: 6 }}>
               {WALLETS.map((w) => (
                 <button key={w.value} type="button" aria-pressed={wallet === w.value} disabled={splits.some((s) => s.method === w.value)} onClick={() => setWallet(w.value)} style={walletStyle(wallet === w.value)}>
                   {w.label}
@@ -913,19 +1051,19 @@ export function SaleScreen({
             {takesCash && (
               <div style={box}>
                 <label htmlFor="received" style={{ whiteSpace: "nowrap" }}>
-                  Received Rs
+                  {t("Received Rs")}
                 </label>
                 <input size={4} id="received" inputMode="numeric" value={received} onChange={(e) => setReceived(e.target.value)} style={{ ...boxInput, textAlign: "right", paddingRight: 6 }} />
               </div>
             )}
             {(method === "card" || method === "transfer") && (
               <div style={box}>
-                <input size={4} aria-label="Payment reference" placeholder="Transaction ID" value={reference} onChange={(e) => setReference(e.target.value)} style={boxInput} />
+                <input size={4} aria-label={t("Payment reference")} placeholder={t("Transaction ID")} value={reference} onChange={(e) => setReference(e.target.value)} style={boxInput} />
               </div>
             )}
-            {method === "credit" && <div style={{ ...box, background: "#F8F8FC" }}>On khata</div>}
+            {method === "credit" && <div style={{ ...box, background: "#F8F8FC" }}>{t("On khata")}</div>}
             <div style={box}>
-              <label htmlFor="disc">Discount</label>
+              <label htmlFor="disc">{t("Discount")}</label>
               <input size={4} id="disc" inputMode="numeric" placeholder="0" value={discount} onChange={(e) => setDiscount(e.target.value)} style={{ ...boxInput, textAlign: "right" }} />
               <div style={{ display: "flex", background: "#F1F2F7", borderRadius: 7, padding: 2 }}>
                 <button type="button" aria-pressed={!discountInPercent} onClick={() => setDiscountInPercent(false)} style={seg(!discountInPercent)}>
@@ -937,28 +1075,49 @@ export function SaleScreen({
               </div>
             </div>
           </div>
+          <div style={{ ...box, borderColor: promoError ? "#F3A3B3" : promo !== null ? "#9FE0C4" : "#E3E6EF" }}>
+            <input
+              size={4}
+              aria-label={t("Promo code")}
+              aria-invalid={promoError}
+              placeholder={t("Promo code")}
+              value={promoInput}
+              onChange={(e) => {
+                setPromoInput(e.target.value);
+                setPromoError(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") applyPromo();
+              }}
+              style={{ ...boxInput, textTransform: "uppercase" }}
+            />
+            <button type="button" onClick={applyPromo} style={{ height: 30, padding: "0 12px", border: 0, borderRadius: 7, background: "#F1EDFF", color: "#5536E0", fontSize: 12, fontWeight: 600 }}>
+              {t("Apply")}
+            </button>
+          </div>
+          {promoError && <span style={{ fontSize: 12, color: "#D6334F" }}>{t("That code is not valid.")}</span>}
           {splits.map((s, i) => (
-            <div key={s.id} role="group" aria-label={`Payment ${i + 2}`} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div key={s.id} role="group" aria-label={t("Payment {n}", { n: i + 2 })} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 }}>
                 <div style={box}>
-                  <label htmlFor={`method-${s.id}`}>Method</label>
+                  <label htmlFor={`method-${s.id}`}>{t("Method")}</label>
                   <select id={`method-${s.id}`} value={s.method} onChange={(e) => updateSplit(s.id, { method: e.target.value as SplitMethod })} style={boxInput}>
                     {SPLIT_METHODS.map((m) => (
                       <option key={m.value} value={m.value} disabled={usedElsewhere(s.id).has(m.value)}>
-                        {m.label}
+                        {t(m.label)}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div style={box}>
                   <label htmlFor={`amount-${s.id}`} style={{ whiteSpace: "nowrap" }}>
-                    Amount Rs
+                    {t("Amount Rs")}
                   </label>
                   <input size={4} id={`amount-${s.id}`} inputMode="numeric" value={s.amount} onChange={(e) => updateSplit(s.id, { amount: e.target.value })} style={{ ...boxInput, textAlign: "right" }} />
                   <button
                     type="button"
-                    aria-label="Remove payment"
-                    title="Remove payment"
+                    aria-label={t("Remove payment")}
+                    title={t("Remove payment")}
                     onClick={() => removeSplit(s.id)}
                     style={{ width: 30, height: 30, flex: "none", border: 0, borderRadius: 7, background: "#FFF0F3", color: "#D6334F", display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}
                   >
@@ -970,7 +1129,7 @@ export function SaleScreen({
               </div>
               {s.method !== "cash" && (
                 <div style={box}>
-                  <input size={4} aria-label="Payment reference" placeholder="Transaction ID" value={s.reference} onChange={(e) => updateSplit(s.id, { reference: e.target.value })} style={boxInput} />
+                  <input size={4} aria-label={t("Payment reference")} placeholder={t("Transaction ID")} value={s.reference} onChange={(e) => updateSplit(s.id, { reference: e.target.value })} style={boxInput} />
                 </div>
               )}
             </div>
@@ -981,44 +1140,52 @@ export function SaleScreen({
             disabled={freeMethods.length === 0}
             style={{ alignSelf: "flex-start", border: 0, background: "transparent", padding: 0, fontSize: 13, fontWeight: 500, color: freeMethods.length === 0 ? "#A3A8BA" : "#6D4AFF" }}
           >
-            Split payment
+            {t("Split payment")}
           </button>
-          {blocked && <span style={{ fontSize: 12, color: "#9A4A0A" }}>Pick a customer at the top to put this bill on their khata.</span>}
+          {blocked && <span style={{ fontSize: 12, color: "#9A4A0A" }}>{t("Pick a customer at the top to put this bill on their khata.")}</span>}
         </div>
 
         <div style={{ margin: "0 18px", padding: "10px 14px", borderRadius: 12, background: "#F8F8FC", display: "flex", flexDirection: "column", gap: 5, fontSize: 13, color: "#6B7187" }}>
           <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span>Subtotal</span>
+            <span>{t("Subtotal")}</span>
             <span style={{ color: "#1E2235" }}>{rupees(subtotal)}</span>
           </div>
           {discountShown > 0n && (
             <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>{discountInPercent ? `Discount (${Math.min(typedDiscount ?? 0, 100)}%)` : "Discount"}</span>
+              <span>{discountInPercent ? t("Discount ({n}%)", { n: Math.min(typedDiscount ?? 0, 100) }) : t("Discount")}</span>
               <span style={{ color: "#0E8A5F" }}>− {rupees(discountShown)}</span>
+            </div>
+          )}
+          {promo !== null && (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{t("Promo {code}", { code: promo.code })}</span>
+              <span style={{ color: "#0E8A5F" }} data-testid="promo-amount" data-paisa={String(promoShown)}>
+                − {rupees(promoShown)}
+              </span>
             </div>
           )}
           {takesCash && receivedPaisa === null ? (
             <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>{lines.length > 0 ? "Still to pay" : "Change"}</span>
+              <span>{lines.length > 0 ? t("Still to pay") : t("Change")}</span>
               <span style={{ fontWeight: 600, color: lines.length > 0 ? "#D6334F" : "#0E8A5F" }}>{rupees(lines.length > 0 ? cashPart : 0n)}</span>
             </div>
           ) : receivedPaisa !== null ? (
             <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>{short ? "Still to pay" : "Change"}</span>
+              <span>{short ? t("Still to pay") : t("Change")}</span>
               <span style={{ fontWeight: 600, color: short ? "#D6334F" : "#0E8A5F" }} data-testid="change" data-paisa={String(change >= 0n ? change : 0n)}>
                 {rupees(change >= 0n ? change : -change)}
               </span>
             </div>
           ) : method === "credit" && customer !== null ? (
             <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>Khata after this bill</span>
+              <span>{t("Khata after this bill")}</span>
               <span style={{ fontWeight: 600, color: "#0E8A5F" }}>
-                {rupees(exact(customer.balance_paisa) + (firstAmount > 0n ? firstAmount : 0n))} of {rupees(exact(customer.limit_paisa))}
+                {t("{amount} of {limit}", { amount: rupees(exact(customer.balance_paisa) + (firstAmount > 0n ? firstAmount : 0n)), limit: rupees(exact(customer.limit_paisa)) })}
               </span>
             </div>
           ) : (
             <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>{`Paid by ${methodName}`}</span>
+              <span>{t("Paid by {method}", { method: methodName })}</span>
               <span style={{ fontWeight: 600, color: "#0E8A5F" }}>{rupees(firstAmount > 0n ? firstAmount : 0n)}</span>
             </div>
           )}
@@ -1030,7 +1197,7 @@ export function SaleScreen({
             disabled={saving || lines.length === 0 || leaseLapsed}
             style={{ width: "100%", height: 54, padding: "0 20px", display: "flex", alignItems: "center", justifyContent: "space-between", borderRadius: 14, border: 0, background: ready && !saving ? "#6D4AFF" : "#C2B6F5", color: "#FFFFFF", fontSize: 17, fontWeight: 600, boxShadow: ready && !saving ? "0 8px 18px rgba(109,74,255,.35)" : "none" }}
           >
-            <span>{saving ? "Saving…" : "Pay"}</span>
+            <span>{saving ? t("Saving…") : t("Pay")}</span>
             <span data-testid="sale-total" data-paisa={String(total)}>
               {lines.length > 0 ? rupees(total) : ""}
             </span>
@@ -1051,21 +1218,21 @@ export function SaleScreen({
 
       {pickerOpen && (
         <div style={{ position: "fixed", inset: 0, zIndex: 40, background: "rgba(30,34,53,.40)", display: "flex", alignItems: "center", justifyContent: "center" }} {...backdropClose(closePicker)}>
-          <div role="dialog" aria-label="Customer" style={modalCard}>
+          <div role="dialog" aria-label={t("Customer")} style={modalCard}>
             <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3 }}>
-                <span style={{ fontSize: 18, fontWeight: 600 }}>Customer</span>
-                <span style={{ fontSize: 13, color: "#6B7187" }}>Search by phone number. One phone is one khata account.</span>
+                <span style={{ fontSize: 18, fontWeight: 600 }}>{t("Customer")}</span>
+                <span style={{ fontSize: 13, color: "#6B7187" }}>{t("Search by phone number. One phone is one khata account.")}</span>
               </div>
-              <button type="button" onClick={closePicker} aria-label="Close" style={closeX}>
+              <button type="button" onClick={closePicker} aria-label={t("Close")} style={closeX}>
                 ×
               </button>
             </div>
             <input
-              aria-label="Phone number or name"
+              aria-label={t("Phone number or name")}
               inputMode="tel"
               autoFocus
-              placeholder="Phone number, e.g. 0300 1234567"
+              placeholder={t("Phone number, e.g. 0300 1234567")}
               value={customerQuery}
               onChange={(e) => {
                 setCustomerQuery(e.target.value);
@@ -1073,23 +1240,24 @@ export function SaleScreen({
               }}
               style={textField}
             />
-            {customerResults.length > 0 && (
+            {shownResults.length > 0 && (
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {customerResults.map((c) => {
+                {shownResults.map((c) => {
                   const on = picked === c;
                   return (
                     <button
                       key={c.customer.kind === "existing" ? `e${c.customer.customer_id}` : `n${c.customer.client_uuid}`}
                       type="button"
                       aria-pressed={on}
-                      onClick={() => setPicked(c)}
-                      style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 12, border: `1.5px solid ${on ? "#6D4AFF" : "#ECEEF4"}`, background: on ? "#F6F3FF" : "#FFFFFF", textAlign: "left" }}
+                      onClick={() => pick(c)}
+                      style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 12, border: `1.5px solid ${on ? "#6D4AFF" : "#ECEEF4"}`, background: on ? "#F6F3FF" : "#FFFFFF", textAlign: "start" }}
                     >
                       <span style={{ width: 36, height: 36, flex: "none", borderRadius: "50%", background: "#6D4AFF", color: "#FFFFFF", fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>{c.name.trim().charAt(0).toUpperCase()}</span>
                       <span style={{ flex: 1, display: "flex", flexDirection: "column" }}>
                         <span style={{ fontSize: 14, fontWeight: 600 }}>{c.name}</span>
                         <span style={{ fontSize: 12, color: "#6B7187" }}>
-                          {c.phone ?? "no phone"} · khata {rupees(exact(c.balance_paisa))} of {rupees(exact(c.limit_paisa))} · {rupees(exact(c.credit_remaining_paisa))} left
+                          {c.phone ? phoneLabel(c.phone) : t("no phone")} · {t("khata {amount}", { amount: rupees(exact(c.balance_paisa)) })} ·{" "}
+                          {t("{amount} left", { amount: rupees(exact(c.credit_remaining_paisa)) })}
                         </span>
                       </span>
                     </button>
@@ -1097,11 +1265,22 @@ export function SaleScreen({
                 })}
               </div>
             )}
+            {picked !== null && (
+              <>
+                <label htmlFor="billname" style={{ fontSize: 13, fontWeight: 500, color: "#4A5068" }}>
+                  {t("Name on this bill")}
+                </label>
+                <input id="billname" value={billNameInput} maxLength={MAX_BILL_NAME} onChange={(e) => setBillNameInput(e.target.value)} style={{ ...textField, marginTop: -8 }} />
+                <span style={{ fontSize: 12, color: "#8A90A6", marginTop: -6 }}>
+                  {t("Change it when a family member buys on this account. The bill still goes on {name}'s khata.", { name: picked.name })}
+                </span>
+              </>
+            )}
             {creating && (
               <>
-                <div style={{ padding: "10px 12px", borderRadius: 10, background: "#F8F8FC", fontSize: 13, color: "#4A5068" }}>No customer with this phone. Add them as new:</div>
-                <input aria-label="New customer's name" placeholder="Customer's full name" value={newName} onChange={(e) => setNewName(e.target.value)} style={textField} />
-                <span style={{ fontSize: 12, color: "#8A90A6", marginTop: -6 }}>A new customer starts with no udhaar limit until a manager sets one.</span>
+                <div style={{ padding: "10px 12px", borderRadius: 10, background: "#F8F8FC", fontSize: 13, color: "#4A5068" }}>{t("No customer with this phone. Add them as new:")}</div>
+                <input aria-label={t("New customer's name")} placeholder={t("Customer's full name")} value={newName} onChange={(e) => setNewName(e.target.value)} style={textField} />
+                <span style={{ fontSize: 12, color: "#8A90A6", marginTop: -6 }}>{t("A new customer starts with no udhaar limit until a manager sets one.")}</span>
               </>
             )}
             {pickerError && (
@@ -1114,15 +1293,16 @@ export function SaleScreen({
                 type="button"
                 onClick={() => {
                   setCustomer(null);
+                  setBillName(null);
                   closePicker();
                 }}
                 style={{ border: 0, background: "transparent", padding: 0, fontSize: 14, color: "#6D4AFF" }}
               >
-                Walk-in customer
+                {t("Walk-in customer")}
               </button>
               <div style={{ flex: 1 }} />
               <button type="button" onClick={closePicker} style={{ height: 46, padding: "0 18px", border: "1px solid #E3E6EF", borderRadius: 12, background: "#FFFFFF", fontSize: 15, fontWeight: 500 }}>
-                Cancel
+                {t("Cancel")}
               </button>
               <button
                 type="button"
@@ -1130,7 +1310,7 @@ export function SaleScreen({
                 disabled={!creating && picked === null}
                 style={{ height: 46, padding: "0 22px", border: 0, borderRadius: 12, background: !creating && picked === null ? "#C2B6F5" : "#6D4AFF", color: "#FFFFFF", fontSize: 15, fontWeight: 600 }}
               >
-                {creating ? "Save and use" : "Use customer"}
+                {creating ? t("Save and use") : t("Use customer")}
               </button>
             </div>
           </div>
