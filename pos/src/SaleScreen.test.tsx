@@ -679,7 +679,7 @@ describe("SaleScreen (slice 9)", () => {
 //
 // ACC-4 (Q-138): change on a split payment. With Cash as the first method the "Received" field
 // shows; the change is Received less the cash part of the bill only: the cash the first method
-// takes plus every added payment whose method is cash. It shows in an element with
+// takes (each method appears once on a bill, Q-141). It shows in an element with
 // data-testid="change" whose data-paisa is the change in paisa. Received below the cash part is
 // refused: a role="alert" message and nothing is sent.
 
@@ -804,32 +804,22 @@ describe("SaleScreen (slice 9, added round)", () => {
     for (const n of numbersIn(lastDraft(api))) expect(Number.isInteger(n)).toBe(true);
     cleanup();
 
-    // The same bill with the cash part typed as an added payment: Cash first takes nothing, then
-    // Rs 85 cash and Rs 500 by JazzCash. Change is still Rs 915, never the whole Rs 1000.
+    // The owner's case as typed: Rs 1000 received for the Rs 85 cash part, change Rs 915, and the
+    // sale goes through (each method once, Q-141; the first half covers Received below 85).
     const again = { ...counterApi(), catalog: vi.fn(async () => bill) };
     render(<SaleScreen api={again} />);
     await addProduct(/augmentin/i);
 
     chooseMethod(/^cash$/i);
-    addSplitPayment(2, "cash", "85");
-    addSplitPayment(3, "jazzcash", "500", "JC-2");
+    addSplitPayment(2, "jazzcash", "500", "JC-2");
     typeReceived("1000");
     await waitFor(() => expect(changeShown()).toBe("91500"));
-
-    // Rs 80 received against Rs 85 of cash: refused, nothing sent.
-    typeReceived("80");
-    await pay();
-    expect(again.completeSale).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toBeTruthy();
-
-    typeReceived("85");
-    await waitFor(() => expect(changeShown()).toBe("0"));
     await pay();
     expect(again.completeSale).toHaveBeenCalledTimes(1);
-    const tenders = lastDraft(again).tenders ?? [];
-    expect(tenders.filter((t) => t.method === "cash").reduce((s, t) => s + t.amount_paisa, 0)).toBe(8500);
-    expect(tenders.filter((t) => t.method === "jazzcash")).toEqual([{ method: "jazzcash", amount_paisa: 50000, reference: "JC-2" }]);
-    expect(tenders.reduce((s, t) => s + t.amount_paisa, 0)).toBe(58500);
+    expect(lastDraft(again).tenders).toEqual([
+      { method: "cash", amount_paisa: 8500 },
+      { method: "jazzcash", amount_paisa: 50000, reference: "JC-2" },
+    ]);
   });
 });
 
