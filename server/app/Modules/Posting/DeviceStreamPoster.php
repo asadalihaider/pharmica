@@ -16,7 +16,7 @@ use Throwable;
 /**
  * Stage 2 for one (device, install epoch): posts its pending documents one at a time in
  * device-sequence order, each in its own tenant transaction (TXN-1, TXN-5, Q-004), whatever
- * their doc_type: sales, pay-outs and shift closings share one sequence (Q-063, Q-064).
+ * their doc_type: sales, pay-outs, shift closings and khata payments share one sequence (Q-063, Q-064, Q-158).
  *
  * A gap in the sequence is waited on until the timeout (Q-035), counted from the earliest
  * document waiting behind it; then the next document posts with SEQUENCE_GAP. A document
@@ -46,6 +46,7 @@ final class DeviceStreamPoster
         private readonly SalePoster $sales,
         private readonly PayoutPoster $payouts,
         private readonly ShiftClosePoster $closings,
+        private readonly KhataPaymentPoster $khataPayments,
     ) {}
 
     public function run(int $tenantId, int $deviceId, int $installEpoch): void
@@ -195,6 +196,7 @@ final class DeviceStreamPoster
                 'sale' => $this->sales->post($db, $next, $document, $flags),
                 'payout' => $this->payouts->post($db, $next, $document, $flags),
                 'shift_close' => $this->closings->post($db, $next, $document, $flags),
+                'khata_payment' => $this->khataPayments->post($db, $next, $document, $flags),
             };
         }
 
