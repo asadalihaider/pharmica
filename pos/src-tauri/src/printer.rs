@@ -65,6 +65,68 @@ pub fn escpos(receipt: &Receipt, kick_drawer: bool) -> Vec<u8> {
     out
 }
 
+/// The shift summary printed when a shift closes (SYN-6, Q-146): opening float, takings by
+/// payment method, pay-outs, expected cash, counted cash and the variance.
+pub struct ShiftSummary {
+    pub business_date: String,
+    /// `HH:MM`, local, when the shift closed.
+    pub time: String,
+    pub opening_float_paisa: i64,
+    /// (method, amount) in the order the shell keeps them.
+    pub takings: Vec<(String, i64)>,
+    pub sale_count: i64,
+    pub payout_total_paisa: i64,
+    pub expected_cash_paisa: i64,
+    pub counted_cash_paisa: i64,
+    pub variance_paisa: i64,
+}
+
+/// A payment method as the counter labels it.
+fn method_label(method: &str) -> String {
+    match method {
+        "cash" => "Cash".into(),
+        "card" => "Card".into(),
+        "jazzcash" => "JazzCash".into(),
+        "easypaisa" => "Easypaisa".into(),
+        "raast" => "Raast".into(),
+        "udhaar" => "Udhaar".into(),
+        other => ascii(other),
+    }
+}
+
+/// ESC/POS bytes for the shift summary: initialise, heading, the figures, cut (no drawer kick).
+pub fn shift_summary_escpos(summary: &ShiftSummary) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"\x1b@"); // initialise
+    out.extend_from_slice(b"\x1ba\x01"); // centre
+    out.extend_from_slice(b"SHIFT SUMMARY\n");
+    out.extend_from_slice(format!("{} {}\n", summary.business_date, summary.time).as_bytes());
+    out.extend_from_slice(b"\x1ba\x00"); // left
+    let mut lines = vec![
+        format!("Opening float  {}", rupees(summary.opening_float_paisa)),
+        format!("Takings ({} bills)", summary.sale_count),
+    ];
+    for (method, amount) in &summary.takings {
+        lines.push(format!("  {}  {}", method_label(method), rupees(*amount)));
+    }
+    lines.push(format!("Pay-outs  {}", rupees(summary.payout_total_paisa)));
+    lines.push(format!(
+        "Expected cash  {}",
+        rupees(summary.expected_cash_paisa)
+    ));
+    lines.push(format!(
+        "Counted cash  {}",
+        rupees(summary.counted_cash_paisa)
+    ));
+    lines.push(format!("Variance  {}", rupees(summary.variance_paisa)));
+    for line in lines {
+        out.extend_from_slice(line.as_bytes());
+        out.push(b'\n');
+    }
+    out.extend_from_slice(b"\n\n\x1dV\x42\x00"); // feed and cut
+    out
+}
+
 fn ascii(text: &str) -> String {
     text.chars()
         .map(|c| {
