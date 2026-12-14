@@ -14,13 +14,20 @@
 //   it; the sync popover (opened by the "Sync status" button) shows it in its Journal backup row,
 //   in words that say the journal is on this computer's own (or same) disk.
 //
+// Q-145: the Bills filters (Today first) go by the business date: the open shift's business
+// date, or the last shift's when none is open. The fake shift and the fake bills carry the same
+// business date, BUSINESS_DATE, which is not the calendar date the test runs on.
+//
 // The fake shell answers: identity, tick and is_locked (unlocked), touch, status,
-// may_change_settings (true), catalog (Panadol, one pack), current_shift (null), cashiers (a
-// manager), current_user_id, complete_sale (a receipt), bills (the bills made, `synced` once a
+// may_change_settings (true), catalog (Panadol, one pack), current_shift (an open shift whose
+// business_date is BUSINESS_DATE), today_sales (the bills made, business_date BUSINESS_DATE),
+// cashiers (a manager), current_user_id, complete_sale (a receipt), bills (the bills made, `synced` once a
 // sync has run after them), sync (fails with "network down" while `syncFails`); any other
 // command resolves to null.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { BUSINESS_DATE } = vi.hoisted(() => ({ BUSINESS_DATE: "2026-12-10" }));
 
 const shell = vi.hoisted(() => ({
   commands: [] as string[],
@@ -53,6 +60,20 @@ vi.mock("@tauri-apps/api/core", () => ({
         return true;
       case "catalog":
         return [{ pack_id: 21, product_id: 11, name: "Panadol 500mg", gtin: "08901234567890", pack_units: 10, pack_price_paisa: 1000, form: "tablet", pinned_at: null }];
+      case "current_shift":
+        return {
+          shift_id: "0193b1f0-0000-7000-8000-000000000009",
+          opened_at: `${BUSINESS_DATE}T08:00:00+05:00`,
+          opening_float_paisa: 500000,
+          business_date: BUSINESS_DATE,
+        };
+      case "today_sales":
+        return {
+          business_date: BUSINESS_DATE,
+          bill_count: shell.bills.length,
+          total_paisa: shell.bills.reduce((sum, b) => sum + b.total_paisa, 0),
+          tenders: shell.bills.length === 0 ? [] : [{ method: "cash", amount_paisa: shell.bills.length * 1000 }],
+        };
       case "cashiers":
         return [{ user_id: 8, name: "Bilal Manager", role: "manager" }];
       case "current_user_id":
@@ -64,8 +85,8 @@ vi.mock("@tauri-apps/api/core", () => ({
           doc_id: `doc-${n}`,
           receipt_number,
           device_sequence: n,
-          occurred_at: "2026-12-14T10:00:00+05:00",
-          business_date: "2026-12-14",
+          occurred_at: `${BUSINESS_DATE}T10:00:00+05:00`,
+          business_date: BUSINESS_DATE,
           total_paisa: 1000,
           synced: false,
         });

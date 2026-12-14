@@ -12,7 +12,8 @@
 // ShiftClosing: { doc_id, shift_id, opening_float_paisa, expected_cash_paisa, counted_cash_paisa,
 //   variance_paisa, tender_totals: { method, amount_paisa }[], sale_count, payout_total_paisa,
 //   refund_total_paisa }, all money integer paisa.
-// UI: a "Counted cash" field in integer paisa and a "Close shift" button; once closed, elements
+// UI: a "Cash counted" field in whole rupees (Shift.dc.html; arbiter under Q-144, Q-145), passed
+// to the shell as paisa (rupees x 100), and a "Close shift" button; once closed, elements
 // with data-testid="shift-expected" and data-testid="shift-variance" whose data-paisa attributes
 // are the expected cash and the variance in paisa.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -53,7 +54,7 @@ describe("ShiftPanel", () => {
     render(<ShiftPanel api={api} />);
     await act(async () => {});
 
-    fireEvent.change(await screen.findByLabelText(/counted cash/i), { target: { value: "10300" } });
+    fireEvent.change(await screen.findByLabelText(/cash counted/i), { target: { value: "103" } });
     fireEvent.click(screen.getByRole("button", { name: /close shift/i }));
     await act(async () => {});
 
