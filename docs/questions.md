@@ -712,3 +712,14 @@ Status: answered 2026-12-14; owner to confirm on the Mac.
 ## Q-142 Slice 9: More screen tweaks after trying the app
 Answer (owner, 2026-12-14): the Bills and Shift screens fill the full width; Log out is an icon-only button at the bottom of the left menu (as in the design) that locks the counter, and the top-bar Log out button goes; a product already on the bill keeps a highlighted border on its card. Amends Q-139.
 Status: answered 2026-12-14 by the owner.
+
+## Q-143 SYN-5, SYN-7, slice 9: Owner's third round on the Mac
+Answers (owner, 2026-12-14, with the orchestrator's details where the owner left the how open):
+- Sync runs by itself: right after each saved sale, pay-out or shift close, and every 60 seconds while the counter is open; a failed or offline attempt is silent and retried next time (the sync popover shows the last error). "Sync now" stays. Screens that list documents (Bills) refresh after every sync.
+- The device signing key is read from the system key store once per app start and kept in memory, so a sale does not ask the Mac Keychain each time (SYN-7).
+- After a sale the counter goes straight to a new bill: no "Next customer" button. Messages (bill saved, printing failed, refusals) show as short toasts at the top of the bill panel that hide after a few seconds; errors stay until closed. This replaces the design's "Bill saved" box.
+- The "journal on this computer's own disk" warning moves from the main screen into the sync popover (Journal backup row in the warning colour); the main screen keeps banners only for a missing or failing journal.
+- An added payment is removed with an icon button beside its amount (label "Remove payment"), not a button under it.
+- POS settings show the chosen journal folder with a "Change" button; "Choose folder" only when none is set.
+- From the design, still missing and now built: the shortcut chips in the search bar (F2 search, F4 customer, F9 lock, F12 pay) working as shortcuts; today's total on the top bar's sales button; the shift and branch labels in the top bar; the sync popover rows (bills waiting, last sync, prices and customers, journal backup, licence valid to).
+Status: answered 2026-12-14 by the owner.
