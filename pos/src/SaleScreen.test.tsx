@@ -832,3 +832,112 @@ describe("SaleScreen (slice 9, added round)", () => {
     expect(tenders.reduce((s, t) => s + t.amount_paisa, 0)).toBe(58500);
   });
 });
+
+// ACC-4 (Q-141, 2026-12-14): split payment controls.
+// - Each added payment ("Payment n" group) has a "Remove payment" button; removing it gives its
+//   amount back to the first method (which takes the rest of the total).
+// - Each method appears once on a bill: in every added payment's "Method" select, the option of
+//   a method already used (by the first method or another added payment) is disabled.
+// - Added payments that reach or pass the bill total are refused with a role="alert" message
+//   (payments add up to more than the bill) and nothing is sent. Change (data-testid="change")
+//   is never shown negative.
+
+/** A Rs 585.00 bill on the screen. */
+async function bill585() {
+  const bill = [{ pack_id: 41, product_id: 51, name: "Augmentin 625mg", gtin: null, pack_units: 1, pack_price_paisa: 58500 }];
+  const api = { ...counterApi(), catalog: vi.fn(async () => bill) };
+  render(<SaleScreen api={api} />);
+  await addProduct(/augmentin/i);
+  expect(total()).toBe("58500");
+  return api;
+}
+
+function methodOption(n: number, label: RegExp): HTMLOptionElement {
+  return within(within(splitPayment(n)).getByLabelText(/^method/i)).getByRole("option", { name: label }) as HTMLOptionElement;
+}
+
+describe("SaleScreen split payment controls (Q-141)", () => {
+  it("test_ACC_4_split_payment_can_be_removed", async () => {
+    const api = await bill585();
+    chooseMethod(/^cash$/i);
+    addSplitPayment(2, "card", "400", "CARD-1");
+    typeReceived("1000");
+    await waitFor(() => expect(changeShown()).toBe("81500"));
+
+    fireEvent.click(within(splitPayment(2)).getByRole("button", { name: /remove payment/i }));
+    await act(async () => {});
+    expect(screen.queryByRole("group", { name: /^payment 2$/i })).toBeNull();
+
+    // The Rs 400 goes back to cash: change from Rs 1000 on Rs 585 is Rs 415.
+    await waitFor(() => expect(changeShown()).toBe("41500"));
+    await pay();
+    expect(api.completeSale).toHaveBeenCalledTimes(1);
+    expect(lastDraft(api).tenders).toEqual([{ method: "cash", amount_paisa: 58500 }]);
+  });
+
+  it("test_ACC_4_split_payment_method_used_once", async () => {
+    await bill585();
+
+    // Cash first: cash cannot be chosen again.
+    chooseMethod(/^cash$/i);
+    addSplitPayment(2, "card", "100", "CARD-2");
+    expect(methodOption(2, /^cash$/i).disabled).toBe(true);
+    expect(methodOption(2, /^card$/i).disabled).toBe(false);
+
+    // A third payment: neither cash (first) nor card (payment 2).
+    addSplitPayment(3, "jazzcash", "100", "JC-3");
+    expect(methodOption(3, /^cash$/i).disabled).toBe(true);
+    expect(methodOption(3, /^card$/i).disabled).toBe(true);
+    expect(methodOption(3, /^jazzcash$/i).disabled).toBe(false);
+    expect(methodOption(3, /^easypaisa$/i).disabled).toBe(false);
+    // Payment 2 cannot take JazzCash, used by payment 3.
+    expect(methodOption(2, /^jazzcash$/i).disabled).toBe(true);
+    cleanup();
+
+    // A transfer first: its provider is the used method.
+    await bill585();
+    chooseMethod(/^transfer$/i);
+    fireEvent.click(within(screen.getByRole("group", { name: /transfer by/i })).getByRole("button", { name: /easypaisa/i }));
+    fireEvent.change(screen.getByLabelText(/payment reference/i), { target: { value: "EP-4" } });
+    addSplitPayment(2, "cash", "100");
+    expect(methodOption(2, /^easypaisa$/i).disabled).toBe(true);
+    expect(methodOption(2, /^jazzcash$/i).disabled).toBe(false);
+    expect(methodOption(2, /^cash$/i).disabled).toBe(false);
+  });
+
+  it("test_ACC_4_split_payments_reaching_bill_total_refused", async () => {
+    // The owner's case: Rs 585 bill, cash first with Rs 1000 received, card Rs 700 added.
+    let api = await bill585();
+    chooseMethod(/^cash$/i);
+    addSplitPayment(2, "card", "700", "CARD-7");
+    typeReceived("1000");
+    await act(async () => {});
+    const shown = screen.queryByTestId("change");
+    if (shown !== null) {
+      const change = Number(paisa(shown));
+      expect(change).toBeGreaterThanOrEqual(0);
+      expect(change).toBeLessThanOrEqual(100000);
+    }
+    await pay();
+    expect(api.completeSale).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toMatch(/more than the bill/i);
+    cleanup();
+
+    // Exactly the total is refused too: the first method would take nothing.
+    api = await bill585();
+    chooseMethod(/^cash$/i);
+    addSplitPayment(2, "card", "585", "CARD-8");
+    await pay();
+    expect(api.completeSale).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toMatch(/more than the bill/i);
+
+    // Below the total it goes through.
+    fireEvent.change(within(splitPayment(2)).getByLabelText(/^amount/i), { target: { value: "584" } });
+    await pay();
+    expect(api.completeSale).toHaveBeenCalledTimes(1);
+    expect(lastDraft(api).tenders).toEqual([
+      { method: "cash", amount_paisa: 100 },
+      { method: "card", amount_paisa: 58400, reference: "CARD-8" },
+    ]);
+  });
+});

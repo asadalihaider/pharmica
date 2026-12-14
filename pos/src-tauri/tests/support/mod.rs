@@ -94,9 +94,10 @@
 //!   `Locked` (a sale while the POS is locked), `ClockConfirmationNeeded { device_time: String }`
 //!   (`open_shift` while the clock looks wrong).
 //! - Journal (SYN-2, Q-077): `Pos::set_journal_folder(&mut self, folder: &Path) -> Result<(), Error>`
-//!   (refused, and nothing changed, when `Volumes` puts the folder on the database's volume);
+//!   (a folder on the database's volume, by `Volumes`, is accepted since Q-140);
 //!   `Pos::journal_status(&self) -> Result<JournalStatus, Error>` with
-//!   `JournalStatus { status: String /* ok, missing or failing */, since: String /* RFC 3339, device clock */ }`.
+//!   `JournalStatus { status: String /* ok, missing or failing */, since: String /* RFC 3339, device clock */,
+//!   same_volume: bool /* journal folder on the database's volume, Q-140 */ }`.
 //!   No folder set is `missing`. Each sale is appended, after the SQLite commit and before
 //!   printing, to `<folder>/journal-<business date>.pjl`, one line per entry: base64url (base64 is
 //!   accepted by these tests) of a libsodium sealed box, to the tenant `recovery_public_key`, of
