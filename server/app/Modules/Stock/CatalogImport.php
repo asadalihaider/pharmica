@@ -25,19 +25,26 @@ final class CatalogImport
 {
     public const HEADER = 'gtin,brand_name,manufacturer,registration_number,pack_units,reference_mrp_paisa,catalog_trade_price_paisa';
 
+    /** The header with the pack's catalogue name ("Strip", "Box", "Bottle"; Q-147) as an eighth column. */
+    public const HEADER_WITH_PACK_NAME = self::HEADER.',pack_name';
+
     private const INT_MAX = 2147483647;
 
     public function __construct(private readonly DatabaseManager $db) {}
 
     /**
-     * @throws InvalidArgumentException a first line that is not exactly the header; nothing is written
+     * The first line is HEADER, or HEADER_WITH_PACK_NAME when the file names its packs (CAT-1,
+     * Q-147); a blank pack name, or a file without the column, stores null.
+     *
+     * @throws InvalidArgumentException a first line that is not exactly one of the headers; nothing is written
      */
     public function import(string $csv): CatalogImportResult
     {
         $lines = CsvLines::split($csv);
+        $withPackName = ($lines[1] ?? null) === self::HEADER_WITH_PACK_NAME;
 
-        if (($lines[1] ?? null) !== self::HEADER) {
-            throw new InvalidArgumentException('The first line must be exactly: '.self::HEADER);
+        if (($lines[1] ?? null) !== self::HEADER && ! $withPackName) {
+            throw new InvalidArgumentException('The first line must be exactly: '.self::HEADER.' (optionally followed by ,pack_name)');
         }
 
         $rejected = [];
@@ -49,7 +56,7 @@ final class CatalogImport
                 continue;
             }
 
-            $row = $this->parse($line);
+            $row = $this->parse($line, $withPackName);
 
             if (is_string($row)) {
                 $rejected[$number] = $row;
@@ -102,8 +109,8 @@ final class CatalogImport
 
                 foreach ($group as $row) {
                     $db->insert(
-                        'insert into packs (product_id, gtin, pack_units, conversion_version, reference_mrp_paisa, catalog_trade_price_paisa) values (?, ?, ?, 1, ?, ?)',
-                        [$productId, $row['gtin'], $row['pack_units'], $row['reference_mrp_paisa'], $row['catalog_trade_price_paisa']],
+                        'insert into packs (product_id, gtin, pack_units, conversion_version, reference_mrp_paisa, catalog_trade_price_paisa, pack_name) values (?, ?, ?, 1, ?, ?, ?)',
+                        [$productId, $row['gtin'], $row['pack_units'], $row['reference_mrp_paisa'], $row['catalog_trade_price_paisa'], $row['pack_name']],
                     );
                     $packs++;
                 }
@@ -120,17 +127,19 @@ final class CatalogImport
     /**
      * The row, or why the line is bad.
      *
-     * @return array{gtin: string, brand_name: string, manufacturer: string, registration_number: ?string, pack_units: int, reference_mrp_paisa: int, catalog_trade_price_paisa: ?int}|string
+     * @return array{gtin: string, brand_name: string, manufacturer: string, registration_number: ?string, pack_units: int, reference_mrp_paisa: int, catalog_trade_price_paisa: ?int, pack_name: ?string}|string
      */
-    private function parse(string $line): array|string
+    private function parse(string $line, bool $withPackName): array|string
     {
         $fields = array_map('trim', str_getcsv($line, ',', '"', ''));
+        $expected = $withPackName ? 8 : 7;
 
-        if (count($fields) !== 7) {
-            return 'expected 7 fields, found '.count($fields);
+        if (count($fields) !== $expected) {
+            return "expected {$expected} fields, found ".count($fields);
         }
 
         [$gtin, $brand, $manufacturer, $registration, $units, $mrp, $tradePrice] = $fields;
+        $packName = $withPackName ? $fields[7] : '';
 
         return match (true) {
             preg_match('/\A[0-9]+\z/', $gtin) !== 1 => 'gtin must be digits',
@@ -147,6 +156,7 @@ final class CatalogImport
                 'pack_units' => (int) $units,
                 'reference_mrp_paisa' => (int) $mrp,
                 'catalog_trade_price_paisa' => $tradePrice === '' ? null : (int) $tradePrice,
+                'pack_name' => $packName === '' ? null : $packName,
             ],
         };
     }

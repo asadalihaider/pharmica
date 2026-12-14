@@ -14,7 +14,7 @@ use InvalidArgumentException;
 final class ImportCatalog extends Command
 {
     protected $signature = 'catalog:import
-        {file : CSV with the header '.CatalogImport::HEADER.'}';
+        {file : CSV with the header '.CatalogImport::HEADER.', optionally followed by ,pack_name}';
 
     protected $description = 'Import products and packs into the global catalog by GTIN, as the owner role';
 
