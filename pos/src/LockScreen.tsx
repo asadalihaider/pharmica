@@ -5,6 +5,7 @@
 // wrong PINs. The PIN shows as six round dots drawn over one real PIN field, so typing, paste
 // and the number pad share one value.
 import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { ERROR_TOAST_MS } from "./fieldError";
 import { ROLE_LABELS } from "./format";
 import { useT } from "./i18n";
 import { photoSrc } from "./photo";
@@ -85,8 +86,27 @@ export function LockScreen({
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A refused PIN marks the PIN field until it is typed in again (LOC-2).
+  const [pinRefused, setPinRefused] = useState(false);
   const pinRef = useRef<HTMLInputElement>(null);
   const t = useT();
+
+  // An error hides by itself (LOC-2).
+  useEffect(() => {
+    if (error === null) return;
+    const timer = setTimeout(() => setError(null), ERROR_TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [error]);
+
+  useEffect(() => {
+    if (pinRefused) pinRef.current?.focus();
+  }, [pinRefused]);
+
+  function pinEdited() {
+    if (!pinRefused) return;
+    setPinRefused(false);
+    setError(null);
+  }
 
   useEffect(() => {
     let live = true;
@@ -104,6 +124,7 @@ export function LockScreen({
   }, [api]);
 
   function press(value: string) {
+    pinEdited();
     if (value === "clear") setPin("");
     else if (value === "back") setPin((p) => p.slice(0, -1));
     else setPin((p) => (p.length < 6 ? p + value : p));
@@ -122,6 +143,8 @@ export function LockScreen({
     } catch (e) {
       setPin("");
       setError(t("Not unlocked: {error}", { error: message(e) }));
+      setPinRefused(true);
+      pinRef.current?.focus();
     } finally {
       setBusy(false);
     }
@@ -160,6 +183,7 @@ export function LockScreen({
                   setUserId(String(c.user_id));
                   setPin("");
                   setError(null);
+                  setPinRefused(false);
                   pinRef.current?.focus();
                 }}
                 style={personStyle(sel)}
@@ -207,23 +231,33 @@ export function LockScreen({
           <label style={{ position: "relative", display: "flex", gap: 14, padding: "4px 8px", cursor: "text" }}>
             <span className="sr-only">{t("PIN")}</span>
             {[0, 1, 2, 3, 4, 5].map((i) => (
-              <span key={i} aria-hidden="true" style={{ width: 16, height: 16, borderRadius: "50%", background: i < pin.length ? "#6D4AFF" : "transparent", boxShadow: "inset 0 0 0 2px #6D4AFF" }} />
+              <span key={i} aria-hidden="true" style={{ width: 16, height: 16, borderRadius: "50%", background: i < pin.length ? "#6D4AFF" : "transparent", boxShadow: `inset 0 0 0 2px ${pinRefused ? "#D6334F" : "#6D4AFF"}` }} />
             ))}
             <input
               ref={pinRef}
+              aria-invalid={pinRefused ? true : undefined}
+              aria-describedby={pinRefused ? "pin-error" : undefined}
               type="password"
               inputMode="numeric"
               autoComplete="off"
               autoFocus
               maxLength={6}
               value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+              onChange={(e) => {
+                setPin(e.target.value.replace(/\D/g, ""));
+                pinEdited();
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") void unlock();
               }}
               style={{ position: "absolute", inset: 0, width: "100%", height: "100%", padding: 0, margin: 0, opacity: 0, border: 0, background: "transparent", color: "transparent", caretColor: "transparent", cursor: "text" }}
             />
           </label>
+          {pinRefused && (
+            <span id="pin-error" className="field-error">
+              {t("Check the PIN and enter it again.")}
+            </span>
+          )}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10, width: "100%" }}>
             {KEYS.map((k) => (
               <button key={k.value} type="button" aria-label={/^\d$/.test(k.aria) ? k.aria : t(k.aria)} onClick={() => press(k.value)} style={{ height: 60, borderRadius: 14, border: 0, background: "#F6F7FB", fontSize: k.size, fontWeight: 500 }}>
