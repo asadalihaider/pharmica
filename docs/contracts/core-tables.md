@@ -320,7 +320,7 @@ Insert-only. Holds the exact bytes first sent (TXN-1, TXN-2).
 | `id` | bigint | no | TEN-3 (the `inbox_id` in the acknowledgement) |
 | `device_id` | bigint | no | TXN-1, TXN-2 |
 | `doc_id` | uuid | no | TXN-2 |
-| `doc_type` | text, `CHECK IN ('sale','payout','shift_close')` | no | TXN-1 (clear-text copy, Q-003, Q-063, Q-064) |
+| `doc_type` | text, `CHECK IN ('sale','payout','shift_close','khata_payment')` | no | TXN-1 (clear-text copy, Q-003, Q-063, Q-064, Q-158) |
 | `schema_version` | integer | no | TXN-4 (clear-text copy) |
 | `install_epoch` | integer | no | SYN-3, TXN-1 (clear-text copy) |
 | `device_sequence` | bigint | no | TXN-1 (clear-text copy) |
@@ -373,15 +373,17 @@ Insert-only. One row per posted document of any type, from a device or the back 
 |---|---|---|---|
 | tenancy columns | | no | TEN-3, ACC-1 |
 | `id` | bigint | no | TXN-5 |
-| `doc_type` | text, `CHECK IN ('sale','payout','shift_close','purchase','quick_receive','opening_stock','stock_count')` | no | TXN-1 (later slices add their types; Q-063, Q-064; `purchase`, `quick_receive`, `opening_stock` and `stock_count` are back-office documents, Q-093) |
+| `doc_type` | text, `CHECK IN ('sale','payout','shift_close','khata_payment','purchase','quick_receive','opening_stock','stock_count')` | no | TXN-1 (later slices add their types; Q-063, Q-064, Q-158; `purchase`, `quick_receive`, `opening_stock` and `stock_count` are back-office documents, Q-093) |
 | `source` | text, `CHECK IN ('device','back_office')` | no | TXN-1 |
 | `inbox_id` | bigint | yes | TXN-1 (set for device documents) |
 | `created_by_user_id` | bigint | yes | AUD-1 (set for back-office documents) |
 | `occurred_at` | timestamptz | no | ACC-5 |
 | `business_date` | date | no | ACC-5, SYN-8 |
 | `posted_at` | timestamptz | no | ACC-5 |
+| `customer_id` | bigint | yes | ACC-1 (slice 11, Q-158: set at posting for a sale with a customer, the suspense customer included, and for a khata payment; null for every other document and for rows posted before slice 11) |
 
 - Primary key `(tenant_id, id)`.
+- FK `(tenant_id, customer_id)` → `customers`; index `(tenant_id, customer_id, occurred_at)` where `customer_id` is not null (the web Customers list's last bill, Q-158).
 - Unique `(tenant_id, inbox_id)` where `inbox_id` is not null; FK `(tenant_id, inbox_id)` → `inbox`.
 - `CHECK ((source = 'device') = (inbox_id IS NOT NULL))`.
 - Posted documents are never edited; corrections are new documents (TXN-3).
@@ -470,7 +472,7 @@ Insert-only. The khata (customer credit) sub-ledger (ACC-1, Q-065).
 
 - Primary key `(tenant_id, id)`.
 - FKs `(tenant_id, customer_id)` → `customers`, `(tenant_id, document_id)` → `documents`.
-- A sale's `udhaar` tender writes one positive entry for the sale's customer (the existing customer, the customer created offline, or the suspense customer for an unknown customer), in the posting transaction (ACC-1, TXN-5). In R1 slice 6 nothing writes negative entries; khata payments come with their own document.
+- A sale's `udhaar` tender writes one positive entry for the sale's customer (the existing customer, the customer created offline, or the suspense customer for an unknown customer), in the posting transaction (ACC-1, TXN-5). A khata payment (khata_payment.schema.json, slice 11) writes one negative entry of its `amount_paisa` for its customer (the suspense customer for an unknown one, flagged `UNKNOWN_CUSTOMER`), in the posting transaction (Q-158). Nothing else writes negative entries in R1.
 
 ## 13. `khata_balances`
 
@@ -507,7 +509,7 @@ Insert-only. The cash and tender sub-ledger together; cash is method `cash` (ACC
 
 - Primary key `(tenant_id, id)`; FK `(tenant_id, document_id)` → `documents`.
 - Index `(tenant_id, device_id, shift_id)`.
-- A sale writes one positive entry per tender except `udhaar`, which goes to `khata_entries`. A pay-out writes one negative `cash` entry for its `amount_paisa` (Q-063).
+- A sale writes one positive entry per tender except `udhaar`, which goes to `khata_entries`. A pay-out writes one negative `cash` entry for its `amount_paisa` (Q-063). A khata payment writes one positive entry for its tender's method, `amount_paisa` and reference (Q-158).
 - `TENDER_MISMATCH` is raised when a sale's tenders (all methods, `udhaar` included) do not add up to `total_paisa`; the sale still posts. A non-zero `cash_rounding_paisa` writes a `CASH_ROUNDING` posting fact (Q-068).
 
 ## 15. `shift_closings`
@@ -531,6 +533,8 @@ Insert-only. The device's shift closing as sent; the server does not recompute i
 | `sale_count` | integer | no | SYN-6 |
 | `payout_total_paisa` | bigint | no | SYN-6 |
 | `refund_total_paisa` | bigint | no | SYN-6 (0 until returns, Q-067) |
+| `khata_payment_count` | integer | yes | SYN-6 (schema version 3, Q-158; null for versions 1 and 2) |
+| `khata_payment_totals` | jsonb | yes | SYN-6, ACC-4 (schema version 3, as sent, Q-158; null for versions 1 and 2) |
 
 - Primary key `(tenant_id, id)`; unique `(tenant_id, document_id)`; FK `(tenant_id, document_id)` → `documents`.
 - Index `(tenant_id, device_id, shift_id)`.
@@ -667,7 +671,11 @@ Promo codes for the counter (Q-129). The owner or a manager creates and changes 
 - The application role has `SELECT, INSERT` and column `UPDATE (percent_off, cap_paisa, valid_from, valid_to, active, updated_at)`; no `DELETE`. `code` is never changed, so a posted sale's `promo_code` keeps meaning the code it applied. A code is retired by setting `active` false, which re-sends it; it is never deleted (Q-129).
 - Only an owner or manager writes it, in the back office (Q-129).
 
+## 19a. Customers on the web (slice 11)
+
+The owner or a manager edits a customer's `name`, `phone` and `credit_limit_paisa` on the back-office Customers screen (Q-158). The application role gets column `UPDATE (name, phone, credit_limit_paisa)` on `customers`; no `DELETE`. The phone is stored as digits only and stays unique per tenant (Q-128): a phone held by another customer is refused with the other customer's name. The suspense customer is not listed and cannot be edited. The change re-sends the customer in `credit_limits` (its `change_xid`). `client_uuid` and `is_suspense` never change.
+
 ## 20. Not in this contract
 
 - Users, sessions and device tokens: slice 2 (TEN). `created_by_user_id` references the users table defined there.
-- Branch pack selling prices (`pack_prices` in `/sync/state`), khata payments, distributor ledgers, prescribers, patients and recall records: their own slices.
+- Branch pack selling prices (`pack_prices` in `/sync/state`), distributor ledgers, prescribers, patients and recall records: their own slices.

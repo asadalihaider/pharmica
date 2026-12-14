@@ -388,7 +388,8 @@ components:
           x-rule: [TXN-2]
         doc_type:
           type: string
-          enum: [sale, payout, shift_close]
+          enum: [sale, payout, shift_close, khata_payment]
+          description: "`khata_payment` from slice 11 (Q-158)."
           x-rule: [TXN-1]
         schema_version:
           type: integer
