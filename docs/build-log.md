@@ -18,11 +18,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 5a | Costing and purchases | merged (7c6c3bf) | |
 | 5b | Opening stock and counts | merged (85e369c) | |
 | 8 | Store setup | merged | |
-| 9 | POS screens | PR open, branch `slice-9-pos-screens`; manual acceptance pending | |
+| 9 | POS screens | merged (asadalihaider/pharmica#14); manual acceptance pending | b6504e9 |
+| 10 | Customers by phone, promo codes, Urdu, own profile, pack names | PR open, branch `slice-10-customers-promo-urdu-profile-packs`; manual acceptance pending on Windows | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 9 (PR open). Next: slices 10 to 13 (Q-128 to Q-131) after the merge. Previously: slice 8 merged. After the merge: the owner tries the MVP on a Mac with `docs/runbook-mac-herd.md`. Owner decision Q-091: Claude prepares the provisional ENG-2 examples; the MVP is tested online on a Mac first.
+Current slice: 10 (PR open). Next: slices 11 to 13 after the merge.
 
 ## Arbiter answers pending owner review
 
@@ -855,3 +856,14 @@ POS (Vitest, React Testing Library):
 - Back office: Promo codes screen (owner and manager): code, percent off, cap in rupees, valid from, valid to, active.
 
 Manual acceptance pending (Windows): Urdu right-to-left layout and font on a Windows 10/11 counter; receipt with a bill name on the thermal printer.
+
+#### Progress
+
+- Tests: 09eba63 "Slice 10 tests"; e8feedc "(fix 1)" (cashier key set gains `photo`); 075d3a9 "(fix 2)" (five tests confirmed wrong by the arbiter: missing `withoutToken()`, RLS fixture without promo_codes, repeated fixture phone under Q-128, phone search matching two fixtures, fake server re-sending the old cashier name).
+- Implementation: uncommitted in the working tree, to be committed as small commits after the owner's OK. Full suite and lint green (283 server tests, 58 Vitest, Rust tests, pint, rules:check, checksums, tsc, fmt, clippy).
+- Review round 1: no blocking findings. Minor, held for the owner-feedback round: promo cap shown and edited as a float in the Filament edit page and `rupees()` (integers rule); profile name not trimmed on the server; Urdu wording (new customer limit reads as unlimited, pay-out toast, "Qualified person", "کل" for both TOTAL and Yesterday).
+- Urdu draft for the owner: `pos/src/i18n.ur.ts`.
+- Next: owner tries the app once and gives one list of feedback.
+- Owner test (2026-12-14): everything works; one fix, change on split payments (Q-151): Received hidden with split payments, change from payments above the bill out of the cash payment. The three earlier ACC-4 split tests were updated to Q-151 by the orchestrator at the owner's request (no new tests). Review minors left open for later: promo cap float on the Filament edit page, profile name not trimmed on the server, Urdu wording points.
+- Owner request (2026-12-14): amount, quantity, PIN and settings number fields on the counter accept digits only (letters and symbols are dropped as typed); promo code, payment references, names and search stay free text.
+- Result: PR open, waiting for the owner's review and merge. Manual acceptance pending on Windows (Urdu right-to-left and font; receipt with a bill name).
