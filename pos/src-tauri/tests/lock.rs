@@ -370,3 +370,37 @@ fn test_SYN_7_cashier_deletion_removes_local_cashier() {
         .unlock(CASHIER_USER_ID, PIN)
         .expect("the remaining cashier unlocks");
 }
+
+/// Q-143 (owner, 2026-12-14; SYN-7): the device signing key is read from the system key store
+/// (the Mac Keychain, Windows Credential Manager) once per app start and kept in memory, so a
+/// sale does not ask the key store each time. `MemoryKeyStore` counts reads of
+/// `pharmica_pos::SIGNING_KEY`; a `Pos` instance (one app start) reads it at most once, however
+/// many sales it signs.
+#[test]
+fn test_SYN_7_signing_key_read_from_key_store_once() {
+    let mut rig = Rig::ready();
+    rig.keys.forget_reads();
+
+    for quantity in 1..=5 {
+        assert!(rig.sell(quantity).printed);
+    }
+    rig.pos().sync().expect("sync");
+    rig.sell(2);
+    assert!(
+        rig.keys.read_count(pharmica_pos::SIGNING_KEY) <= 1,
+        "six sales after unlock read the signing key {} times",
+        rig.keys.read_count(pharmica_pos::SIGNING_KEY)
+    );
+
+    // A new app start (a new Pos instance) may read it once again, and only once.
+    rig.keys.forget_reads();
+    rig.reopen();
+    for quantity in 1..=3 {
+        rig.sell(quantity);
+    }
+    assert!(
+        rig.keys.read_count(pharmica_pos::SIGNING_KEY) <= 1,
+        "after reopening, three sales read the signing key {} times",
+        rig.keys.read_count(pharmica_pos::SIGNING_KEY)
+    );
+}

@@ -307,11 +307,12 @@ pub fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 
 // ---------------------------------------------------------------- key store
 
-/// In-memory secure storage; clones share the same entries.
+/// In-memory secure storage; clones share the same entries. Counts reads and writes by name.
 #[derive(Clone, Default)]
 pub struct MemoryKeyStore {
     pub entries: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
     pub writes: Arc<Mutex<Vec<String>>>,
+    pub reads: Arc<Mutex<Vec<String>>>,
 }
 
 impl MemoryKeyStore {
@@ -326,10 +327,25 @@ impl MemoryKeyStore {
     pub fn write_count(&self) -> usize {
         self.writes.lock().unwrap().len()
     }
+
+    /// How many times `name` was read since the last `forget_reads`.
+    pub fn read_count(&self, name: &str) -> usize {
+        self.reads
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|n| *n == name)
+            .count()
+    }
+
+    pub fn forget_reads(&self) {
+        self.reads.lock().unwrap().clear();
+    }
 }
 
 impl KeyStore for MemoryKeyStore {
     fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        self.reads.lock().unwrap().push(name.to_string());
         Ok(self.entries.lock().unwrap().get(name).cloned())
     }
 

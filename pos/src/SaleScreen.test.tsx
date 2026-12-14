@@ -42,8 +42,9 @@
 //   button whose accessible name contains the customer's name; a "Use customer" button makes the
 //   picked customer the sale's customer, shown by name on the screen ("Walk-in" when none). The
 //   draft carries `customer` exactly as the summary's `customer`. Credit needs a customer.
-// - After the shell confirms the save, the bill's receipt number shows with a "Next customer"
-//   button that starts a new bill for a walk-in customer.
+// - After the shell confirms the save, the counter goes straight to a new, empty bill for a
+//   walk-in customer, with no "Next customer" button (Q-143); the bill's receipt number shows in
+//   a short toast (role="status") at the top of the bill panel. Errors show as role="alert".
 // - Bill discount (PRM-2, Q-127): a "Discount" field with "Rs" and "%" buttons (Rs by default),
 //   typed once for the whole bill in whole rupees or whole percent. SaleScreen takes a
 //   `maxDiscountPercent` prop, the store's limit from /sync/state (whole percent, default 0). A
@@ -239,10 +240,8 @@ describe("SaleScreen", () => {
     await act(async () => pending.resolve({ receipt_number: "B2-W3-E2-000001", printed: true }));
     expect(await screen.findByText(/B2-W3-E2-000001/)).toBeTruthy();
 
-    // A save that fails shows an error and no receipt.
+    // A save that fails shows an error and no receipt. The new bill is ready straight away (Q-143).
     pending = deferred<Completed>();
-    fireEvent.click(screen.getByRole("button", { name: /next customer/i }));
-    await act(async () => {});
     await addProduct(/panadol/i);
     await payByCard("CARD-2");
     expect(api.completeSale).toHaveBeenCalledTimes(2);
@@ -655,9 +654,8 @@ describe("SaleScreen (slice 9)", () => {
     expect(lastDraft(api).customer).toEqual({ kind: "existing", customer_id: 42 });
     expect(await screen.findByText(/B2-W3-E2-000001/)).toBeTruthy();
 
-    // The next bill starts for a walk-in customer.
-    fireEvent.click(screen.getByRole("button", { name: /next customer/i }));
-    await act(async () => {});
+    // The next bill starts straight away for a walk-in customer (Q-143: no "Next customer").
+    expect(screen.queryByRole("button", { name: /next customer/i })).toBeNull();
     expect(screen.getAllByText(/walk-in/i).length).toBeGreaterThan(0);
     await addProduct(/brufen/i);
     await payByCard("CARD-6");
@@ -929,5 +927,54 @@ describe("SaleScreen split payment controls (Q-141)", () => {
       { method: "cash", amount_paisa: 100 },
       { method: "card", amount_paisa: 58400, reference: "CARD-8" },
     ]);
+  });
+});
+
+// Q-143 (owner, 2026-12-14).
+// - SYN-2: after the shell confirms the save, the counter goes straight to a new bill: no "Next
+//   customer" button, no bill lines, total 0, a walk-in customer, ready for the next product. The
+//   saved bill's receipt number shows in a short toast with role="status".
+// - ACC-4: an added payment is removed with an icon button labelled "Remove payment" (accessible
+//   name from aria-label or title, no "Remove" text shown) beside its Amount field: the button's
+//   parent element holds the "Amount" field too.
+describe("SaleScreen (Q-143)", () => {
+  it("test_SYN_2_sale_saved_shows_toast_and_starts_new_bill", async () => {
+    const api = counterApi();
+    render(<SaleScreen api={api} />);
+    await addProduct(/panadol/i);
+    await pickCustomer("Imran", /imran ali/i);
+    await payByCard("CARD-9");
+    expect(api.completeSale).toHaveBeenCalledTimes(1);
+
+    // The receipt number in a toast; no "Next customer" button.
+    await waitFor(() =>
+      expect(screen.getAllByRole("status").some((s) => /B2-W3-E2-000001/.test(s.textContent ?? ""))).toBe(true),
+    );
+    expect(screen.queryByRole("button", { name: /next customer/i })).toBeNull();
+
+    // The new bill is empty, for a walk-in customer, and ready.
+    expect(screen.queryByRole("group", { name: /panadol/i })).toBeNull();
+    expect(total()).toBe("0");
+    expect(screen.getAllByText(/walk-in/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/imran ali/i)).toBeNull();
+
+    await addProduct(/brufen/i);
+    expect(total()).toBe("999");
+    await payByCard("CARD-10");
+    expect(api.completeSale).toHaveBeenCalledTimes(2);
+    expect(lastDraft(api).lines).toEqual([{ pack_id: 22, quantity_base_units: 1 }]);
+    expect(lastDraft(api).customer ?? null).toBeNull();
+  });
+
+  it("test_ACC_4_split_payment_remove_icon_beside_amount", async () => {
+    await bill585();
+    chooseMethod(/^cash$/i);
+    addSplitPayment(2, "card", "100", "CARD-11");
+
+    const group = within(splitPayment(2));
+    const remove = group.getByRole("button", { name: /remove payment/i });
+    const amount = group.getByLabelText(/^amount/i);
+    expect(remove.textContent ?? "").not.toMatch(/remove/i);
+    expect(remove.parentElement?.contains(amount)).toBe(true);
   });
 });
