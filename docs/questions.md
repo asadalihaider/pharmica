@@ -694,3 +694,7 @@ Question: with Received 1000 and a split of cash 85 and JazzCash 500 on a 585 bi
 Answer: change is Received minus the cash part of the bill only (here 1000 − 85 = 915); Received below the cash part is refused. A bug fix inside ACC-4 and Q-134, no rule change.
 The Received field shows whenever any payment on the bill is cash, not only when cash is the first method.
 Status: answered 2026-12-14 (bug fix).
+
+## Q-139 Slice 9: Screen tweaks after trying the app
+Answer (owner, 2026-12-14, after using the app on the Mac): the lock screen lists the counter's staff as cards (name from the email until slice 13) with the PIN as six boxes and a number pad; a Log out button sits in the top bar (log out and lock both lock the counter, SYN-7); popovers open under their button and close on an outside click or Esc; dialogs close on a backdrop click or Esc. UI only; no rule change.
+Status: answered 2026-12-14 by the owner.

@@ -711,14 +711,27 @@ POS (Vitest):
 
 Rewritten for the new controls, same names and rules (Q-133): `test_SYN_2_sale_screen_shows_receipt_only_after_save_confirmed`, `test_SYN_2_sale_screen_totals_are_integer_paisa`, `test_SAF_2_line_amount_rounds_down`, the ACC-4 split tenders test, both SYN-1 sale screen tests, the SYN-4 lapsed lease banner test.
 
-Owner answers this slice: Q-126 to Q-134.
+Added after the owner tried the app on the Mac (2026-12-14; Q-135 to Q-139), committed as "Slice 9 tests (fix 1)" (cd88624) and "(fix 2)" (2131336, a clippy doc lint only):
+
+- `test_CAT_1_sync_state_sends_product_form`
+- `test_CAT_1_manager_pins_product_for_counter_and_sync_sends_pinned_at`
+- `test_CAT_1_cashier_cannot_pin_product`
+- `test_CAT_1_pinned_at_is_per_branch`
+- `test_CAT_1_catalog_lists_pinned_first_oldest_first_then_by_name`
+- `test_CAT_1_catalog_carries_form`
+- `test_CAT_1_counter_shows_pinned_first_up_to_medicines_on_screen`
+- `test_ACC_4_split_payment_change_from_cash_part_only` (Q-138)
+- `test_SYN_2_journal_folder_chosen_with_folder_picker` (Q-135)
+
+Owner answers this slice: Q-126 to Q-139.
 
 #### Result
 
-- Tests: "Slice 9 tests" (de4234c), no fix commits. Earlier sale screen tests rewritten in the same commit (Q-133).
+- Tests: "Slice 9 tests" (de4234c), "Slice 9 tests (fix 1)" (cd88624, the owner's tweaks) and "(fix 2)" (2131336, clippy doc lint). Earlier sale screen tests rewritten in the first commit (Q-133).
 - Implementer on Sonnet 5.5 (owner choice, 2026-12-13). Implementation in 12 small commits: migration; discount limit service and store screen; `/sync/state` field; printer; lock; Rust discount, bills, reprint, today's sales; shell commands; stylesheet; sale screen; bills and today's sales; menu, top bar and sync status; lock, shift and banners restyled. Contract docs: `sync-api.yaml` (Q-132) and `core-tables.md`.
 - Review round 1: no blocking findings. Minors fixed: avatar initials (missing `current_user_id` command), "bills waiting" counts sales only, a reprint no longer opens the cash drawer, a discount above the bill says so. Not changed: the server value of `max_discount_percent` is clamped to 0 to 100 on the device; no test covers the loose "Unit" option for a product without a single-unit pack.
 - Result: server 255/255; Rust 91; Vitest 20; pint, rules:check (28 required rules), migration checksums, tsc, fmt, clippy clean.
 - Decisions by the implementer, for owner review: the cashier ID field is gone (sales, pay-outs and closings use the unlocked cashier); a product with only multi-unit packs gets a loose "Unit" option priced through its smallest pack (SAF-2); the customer button sits in the sale screen's toolbar; system font fallback, nothing fetched at run time.
-- Gap: product cards show no form yet, because `/sync/state` does not send `products.form` (CAT-1); sending it is a small contract change for a later slice.
+- Owner tweaks after trying the app (2026-12-14): lock screen staff cards, PIN boxes and number pad; Log out in the top bar; popovers anchored and closing on outside click or Esc (Q-139); Bills and Shift right panels (Q-137); split-payment change from the cash part (Q-138); journal folder picker with `tauri-plugin-dialog` (Q-135); pinned medicines, "Medicines on screen" and the form on product cards (Q-136; closes the earlier form gap).
+- Review round 2: one blocking finding, in this log (the fix-1 tests were missing from the list); fixed. Minors fixed: expected cash uses checked maths; the bill detail shows cash rounding. Not changed: the trigger also re-sends a product when its trade price or activation changes (harmless); no tests for `set_medicines_on_screen` gating, `bill_detail`, `shift_summary` or the SQLite v5 re-pull.
 - Manual acceptance pending: the new screens in a live Tauri window on the Mac and on Windows 10 or 11; receipt and reprint printing; the cash drawer on a sale and not on a reprint.
