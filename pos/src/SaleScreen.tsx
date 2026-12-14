@@ -3,7 +3,15 @@
 // quantities integer base units (sale.schema.json). A receipt shows only after the shell confirms
 // the bill is saved (SYN-2). The shell prices and spreads the bill discount; this screen only
 // shows the same numbers and refuses a discount above the store's limit before anything is sent.
-import { useEffect, useMemo, useState } from "react";
+//
+// Slice 9 (Q-143, Q-144): laid out element by element as Main.dc.html. After a save the counter
+// goes straight to a new bill and the receipt number shows in a toast at the top of the bill
+// panel; refusals stay until closed. F2 search, F4 customer and F12 pay work while the screen is
+// active. In the app the customer chip and the "Add customer" button sit in the top bar (portals
+// into `slots`); on their own (tests) they render above the search box.
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { backdropClose, useEscape } from "./dismiss";
 
 export type CatalogPack = {
   pack_id: number;
@@ -54,6 +62,9 @@ export type SaleApi = {
   searchCustomers?(query: string): Promise<CustomerSummary[]>;
   createCustomer?(name: string, phone: string): Promise<CustomerSummary>;
 };
+
+/** Medicines shown before a search until the counter's setting says otherwise (Q-136). */
+export const DEFAULT_MEDICINES_ON_SCREEN = 24;
 
 /** Wait after the last keystroke before searching. */
 const SEARCH_DEBOUNCE_MS = 150;
@@ -108,11 +119,42 @@ export function rupees(paisa: bigint): string {
 /** How a line is sold: whole packs of `pack`, or (loose) single base units priced through it. */
 type Unit = { key: string; label: string; pack: CatalogPack; loose: boolean };
 
+/** The design's FORMS table (docs/design/pos/Main.dc.html): label, colour and icon per dosage form. */
+type Form = { label: string; fg: string; icon: string };
+const FORMS: Record<string, Form> = {
+  tablet: { label: "Tablet", fg: "#6D4AFF", icon: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M5.6 5.6l12.8 12.8" },
+  capsule: { label: "Capsule", fg: "#0B8DA6", icon: "M10.5 20.5a5 5 0 0 1-7-7l7-7a5 5 0 0 1 7 7zM7 10l7 7" },
+  syrup: { label: "Syrup", fg: "#B4580C", icon: "M9 2h6M10 2v4L7 9v11a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V9l-3-3V2M7 13h10" },
+  inhaler: { label: "Inhaler", fg: "#D0407A", icon: "M8 2h6v8h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-6l1-4zM11 6h0" },
+  sachet: { label: "Sachet", fg: "#0E8A5F", icon: "M5 3h14v18H5zM5 7h14M9 3v4M15 3v4" },
+};
+
+/**
+ * The design's formOf: the product's form from the catalog (else its name) picks capsule, syrup,
+ * inhaler or sachet, and anything else is drawn as a tablet. A synced form the table does not
+ * name keeps its own word.
+ */
+function formOf(form: string | null, name: string): Form {
+  const text = (form ?? name).toLowerCase();
+  if (text.includes("capsule")) return FORMS.capsule;
+  if (text.includes("syrup") || text.includes("suspension")) return FORMS.syrup;
+  if (text.includes("inhaler")) return FORMS.inhaler;
+  if (text.includes("sachet")) return FORMS.sachet;
+  if (form && !text.includes("tablet")) return { ...FORMS.tablet, label: form.charAt(0).toUpperCase() + form.slice(1) };
+  return FORMS.tablet;
+}
+
 type Product = { id: number; name: string; form: string | null; packs: CatalogPack[]; units: Unit[] };
 
 type Line = { productId: number; unitKey: string; quantity: string };
 
+/** The design's pack label: "Each" for a single unit, else the pack size. */
 function packLabel(p: CatalogPack): string {
+  return p.pack_units === 1 ? "Each" : `Pack of ${p.pack_units}`;
+}
+
+/** The "Sell by" switch's word for a pack. */
+function unitLabel(p: CatalogPack): string {
   return p.pack_units === 1 ? "Unit" : `Pack of ${p.pack_units}`;
 }
 
@@ -120,7 +162,7 @@ function packLabel(p: CatalogPack): string {
 function unitsOf(packs: CatalogPack[]): Unit[] {
   const units: Unit[] = packs.map((pack) => ({
     key: `p${pack.pack_id}`,
-    label: packLabel(pack),
+    label: unitLabel(pack),
     pack,
     loose: false,
   }));
@@ -156,11 +198,151 @@ function message(e: unknown): string {
 
 type Split = { id: number; method: SplitMethod; amount: string; reference: string };
 
+/** A message at the top of the bill panel (Q-143): a saved bill hides by itself, errors stay. */
+type Toast = { kind: "ok" | "warn" | "error"; text: string };
+
+/** How long a "bill saved" toast stays. */
+const TOAST_MS = 4_000;
+
+/** Where the top bar holds the customer chip and the "Add customer" button (Main.dc.html). */
+export type SaleSlots = { customer: HTMLElement | null; addCustomer: HTMLElement | null };
+
+// Styles from Main.dc.html, kept as the design writes them.
+const box: CSSProperties = {
+  minWidth: 0,
+  height: 40,
+  boxSizing: "border-box",
+  display: "flex",
+  alignItems: "center",
+  gap: 6,
+  padding: "0 4px 0 10px",
+  border: "1px solid #E3E6EF",
+  borderRadius: 10,
+  background: "#FFFFFF",
+  fontSize: 13,
+  color: "#6B7187",
+};
+const boxInput: CSSProperties = {
+  width: "100%",
+  minWidth: 0,
+  border: 0,
+  padding: 0,
+  background: "transparent",
+  fontSize: 14,
+  fontWeight: 500,
+  color: "#1E2235",
+};
+const kbd: CSSProperties = {
+  fontSize: 12,
+  fontWeight: 500,
+  background: "#FFFFFF",
+  border: "1px solid #E3E6EF",
+  borderRadius: 6,
+  padding: "3px 7px",
+};
+const modalCard: CSSProperties = {
+  width: 460,
+  background: "#FFFFFF",
+  borderRadius: 18,
+  padding: 22,
+  display: "flex",
+  flexDirection: "column",
+  gap: 14,
+  boxShadow: "0 30px 70px rgba(0,0,0,.22)",
+};
+const closeX: CSSProperties = {
+  width: 34,
+  height: 34,
+  border: 0,
+  borderRadius: 9,
+  background: "#F3F4F8",
+  color: "#6B7187",
+  fontSize: 18,
+};
+const textField: CSSProperties = {
+  height: 44,
+  boxSizing: "border-box",
+  border: "1px solid #E3E6EF",
+  borderRadius: 10,
+  padding: "0 12px",
+  fontSize: 15,
+  background: "#FFFFFF",
+};
+
+function seg(on: boolean): CSSProperties {
+  return {
+    height: 26,
+    padding: "0 8px",
+    border: 0,
+    borderRadius: 5,
+    fontSize: 12,
+    ...(on
+      ? { background: "#FFFFFF", color: "#5536E0", fontWeight: 600, boxShadow: "0 1px 2px rgba(30,34,53,.12)" }
+      : { background: "transparent", color: "#6B7187" }),
+  };
+}
+
+function unitStyle(on: boolean): CSSProperties {
+  return {
+    height: 22,
+    padding: "0 8px",
+    border: 0,
+    borderRadius: 5,
+    fontSize: 11,
+    ...(on
+      ? { background: "#FFFFFF", color: "#5536E0", fontWeight: 600, boxShadow: "0 1px 2px rgba(30,34,53,.14)" }
+      : { background: "transparent", color: "#6B7187", fontWeight: 500 }),
+  };
+}
+
+function methodStyle(on: boolean, disabled: boolean): CSSProperties {
+  return {
+    height: 34,
+    padding: 0,
+    border: 0,
+    borderRadius: 9,
+    fontSize: 12,
+    ...(on
+      ? { background: "#FFFFFF", color: "#5536E0", fontWeight: 600, boxShadow: "0 1px 3px rgba(30,34,53,.12)" }
+      : { background: "transparent", color: disabled ? "#A3A8BA" : "#4A5068", fontWeight: 500 }),
+  };
+}
+
+function walletStyle(on: boolean): CSSProperties {
+  return {
+    flex: 1,
+    height: 30,
+    borderRadius: 8,
+    fontSize: 12,
+    ...(on
+      ? { border: "1.5px solid #6D4AFF", background: "#F1EDFF", color: "#5536E0", fontWeight: 600 }
+      : { border: "1px solid #E3E6EF", background: "#FFFFFF", color: "#4A5068", fontWeight: 500 }),
+  };
+}
+
+function FormIcon({ form, size }: { form: Form; size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={form.icon} />
+    </svg>
+  );
+}
+
+/** Renders into the top bar's slot the app gives (nothing until the slot exists). */
+function InSlot({ slots, slot, children }: { slots: SaleSlots; slot: keyof SaleSlots; children: ReactNode }) {
+  const target = slots[slot];
+  return target ? createPortal(children, target) : null;
+}
+
 export function SaleScreen({
   api,
   cashierUserId,
   leaseLapsed = false,
   maxDiscountPercent = 0,
+  medicinesOnScreen = DEFAULT_MEDICINES_ON_SCREEN,
+  active = true,
+  slots,
+  onSaved,
 }: {
   api: SaleApi;
   cashierUserId?: number;
@@ -168,13 +350,20 @@ export function SaleScreen({
   leaseLapsed?: boolean;
   /** The store's bill discount limit, a whole percent from /sync/state (PRM-2, Q-127). */
   maxDiscountPercent?: number;
+  /** How many medicines the panel shows before a search: the counter's POS setting (Q-136). */
+  medicinesOnScreen?: number;
+  /** The screen is on show and unlocked: its keyboard shortcuts work (F2, F4, F12). */
+  active?: boolean;
+  /** The top bar's places for the customer chip and "Add customer" (Main.dc.html). */
+  slots?: SaleSlots;
+  /** Called after the shell has saved a bill (the app then syncs, Q-143). */
+  onSaved?: (done: Completed) => void;
 }) {
   const [packs, setPacks] = useState<CatalogPack[]>([]);
   const [query, setQuery] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [saving, setSaving] = useState(false);
-  const [receipt, setReceipt] = useState<Completed | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
   const [method, setMethod] = useState<Method>("cash");
   const [wallet, setWallet] = useState<Wallet>("jazzcash");
   const [reference, setReference] = useState("");
@@ -190,17 +379,25 @@ export function SaleScreen({
   const [picked, setPicked] = useState<CustomerSummary | null>(null);
   const [newName, setNewName] = useState("");
   const [pickerError, setPickerError] = useState<string | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let live = true;
     api
       .catalog()
       .then((list) => live && setPacks(list))
-      .catch((e: unknown) => live && setError(message(e)));
+      .catch((e: unknown) => live && setToast({ kind: "error", text: message(e) }));
     return () => {
       live = false;
     };
   }, [api]);
+
+  // A saved bill's toast hides by itself after a few seconds; errors stay until closed (Q-143).
+  useEffect(() => {
+    if (toast === null || toast.kind !== "ok") return;
+    const timer = setTimeout(() => setToast((current) => (current === toast ? null : current)), TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   // Search as the cashier types; nothing is searched for an empty box.
   useEffect(() => {
@@ -230,8 +427,10 @@ export function SaleScreen({
   const products = useMemo(() => groupProducts(packs), [packs]);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q === "" ? products : products.filter((p) => p.name.toLowerCase().includes(q) || p.packs.some((k) => (k.gtin ?? "").includes(q)));
-  }, [products, query]);
+    return q === ""
+      ? products.slice(0, Math.max(1, medicinesOnScreen))
+      : products.filter((p) => p.name.toLowerCase().includes(q) || p.packs.some((k) => (k.gtin ?? "").includes(q)));
+  }, [products, query, medicinesOnScreen]);
 
   const priced = lines.map((line) => {
     const product = products.find((p) => p.id === line.productId);
@@ -258,9 +457,15 @@ export function SaleScreen({
 
   const splitTotal = splits.reduce((sum, s) => sum + BigInt(wholeNumber(s.amount) ?? 0) * 100n, 0n);
   const firstAmount = total - splitTotal;
-  const receivedPaisa = method === "cash" && received.trim() !== "" ? BigInt(wholeNumber(received) ?? 0) * 100n : null;
-  const change = receivedPaisa === null ? 0n : receivedPaisa - firstAmount;
+  // The cash part of the bill: what the first method takes if it is cash, plus every added
+  // payment that is cash. Change is Received less that part only (ACC-4, Q-138).
+  const cashSplits = splits.filter((s) => s.method === "cash").reduce((sum, s) => sum + BigInt(wholeNumber(s.amount) ?? 0) * 100n, 0n);
+  const cashPart = (method === "cash" && firstAmount > 0n ? firstAmount : 0n) + cashSplits;
+  const takesCash = method === "cash" || splits.some((s) => s.method === "cash");
+  const receivedPaisa = takesCash && received.trim() !== "" ? BigInt(wholeNumber(received) ?? 0) * 100n : null;
+  const change = receivedPaisa === null ? 0n : receivedPaisa - cashPart;
 
+  /** Empties the bill for the next customer: lines, payments, discount and customer. */
   function resetBill() {
     setLines([]);
     setMethod("cash");
@@ -273,9 +478,17 @@ export function SaleScreen({
     setCustomer(null);
   }
 
+  /** The design's Clear: the lines and the discount go; the customer and payment stay. */
+  function clearBill() {
+    setLines([]);
+    setDiscount("");
+    setSplits([]);
+    setReceived("");
+    if (toast?.kind === "error") setToast(null);
+  }
+
   function addProduct(product: Product) {
-    setError(null);
-    setReceipt(null);
+    if (toast?.kind === "error") setToast(null);
     setLines((current) => {
       const existing = current.find((l) => l.productId === product.id);
       if (existing) {
@@ -324,6 +537,8 @@ export function SaleScreen({
     setPickerError(null);
   }
 
+  useEscape(pickerOpen, closePicker);
+
   const creating = customerQuery.trim() !== "" && searchedFor === customerQuery.trim() && customerResults.length === 0;
 
   async function useCustomer() {
@@ -344,8 +559,34 @@ export function SaleScreen({
     if (picked) chooseCustomer(picked);
   }
 
+  /** The method the first payment uses, as an added payment's method names it (credit has none). */
+  const firstUsed: SplitMethod | null = method === "cash" ? "cash" : method === "card" ? "card" : method === "transfer" ? wallet : null;
+
+  /** Each method once per bill: used by the first payment or by another added payment. */
+  function usedElsewhere(id: number): Set<SplitMethod> {
+    const used = new Set<SplitMethod>();
+    if (firstUsed !== null) used.add(firstUsed);
+    for (const s of splits) if (s.id !== id) used.add(s.method);
+    return used;
+  }
+
+  /** The methods no payment on the bill uses yet. */
+  const freeMethods = SPLIT_METHODS.filter((m) => m.value !== firstUsed && !splits.some((s) => s.method === m.value));
+
+  /** A first-payment method an added payment already uses (a transfer needs a free provider). */
+  function firstMethodTaken(m: Method): boolean {
+    if (m === "transfer") return WALLETS.every((w) => splits.some((s) => s.method === w.value));
+    return m !== "credit" && splits.some((s) => s.method === m);
+  }
+
   function addSplit() {
-    setSplits((current) => [...current, { id: (current[current.length - 1]?.id ?? 1) + 1, method: "cash", amount: "", reference: "" }]);
+    const free = freeMethods[0];
+    if (!free) return;
+    setSplits((current) => [...current, { id: (current[current.length - 1]?.id ?? 1) + 1, method: free.value, amount: "", reference: "" }]);
+  }
+
+  function removeSplit(id: number) {
+    setSplits((current) => current.filter((s) => s.id !== id));
   }
 
   function updateSplit(id: number, change: Partial<Split>) {
@@ -369,14 +610,13 @@ export function SaleScreen({
     }
 
     const tenders: Tender[] = [];
-    if (firstAmount < 0n) return "The extra payments add up to more than the bill.";
+    if (splits.length > 0 && firstAmount <= 0n) return "The added payments add up to more than the bill.";
     if (firstAmount > 0n) {
       const amount_paisa = Number(firstAmount);
       if (method === "credit") {
         if (customer === null) return "Credit needs a customer. Pick one at the top.";
         tenders.push({ method: "udhaar", amount_paisa });
       } else if (method === "cash") {
-        if (receivedPaisa !== null && receivedPaisa < firstAmount) return "The cash received is less than the amount due.";
         tenders.push({ method: "cash", amount_paisa });
       } else {
         const ref = reference.trim();
@@ -384,6 +624,7 @@ export function SaleScreen({
         tenders.push({ method: method === "card" ? "card" : wallet, amount_paisa, reference: ref });
       }
     }
+    if (receivedPaisa !== null && receivedPaisa < cashPart) return "The cash received is less than the cash due.";
     for (const [i, s] of splits.entries()) {
       const rupeesTyped = wholeNumber(s.amount);
       if (rupeesTyped === null || rupeesTyped < 1) return `Enter the amount of payment ${i + 2} in whole rupees.`;
@@ -394,6 +635,9 @@ export function SaleScreen({
       }
       tenders.push(tender);
     }
+
+    const methodsUsed = tenders.map((t) => t.method);
+    if (new Set(methodsUsed).size !== methodsUsed.length) return "Each payment method can be used only once on a bill. Remove the repeated payment.";
 
     const draft: SaleDraft = {
       lines: priced.map((l) => ({ pack_id: l.unit!.pack.pack_id, quantity_base_units: l.base! })),
@@ -407,328 +651,485 @@ export function SaleScreen({
 
   async function complete() {
     if (lines.length === 0 || saving || leaseLapsed) return;
-    setError(null);
-    setReceipt(null);
+    setToast(null);
     const draft = buildDraft();
     if (typeof draft === "string") {
-      setError(draft);
+      setToast({ kind: "error", text: draft });
       return;
     }
     setSaving(true);
     try {
       const done = await api.completeSale(draft);
-      setReceipt(done);
+      // Straight to a new bill (Q-143); the receipt number shows in the toast.
       resetBill();
+      setToast(
+        done.printed
+          ? { kind: "ok", text: `Bill ${done.receipt_number} saved` }
+          : { kind: "warn", text: `Bill ${done.receipt_number} saved. The receipt did not print.` },
+      );
+      onSaved?.(done);
     } catch (e) {
-      setError(`The bill was not saved: ${message(e)}`);
+      setToast({ kind: "error", text: `The bill was not saved: ${message(e)}` });
     } finally {
       setSaving(false);
     }
   }
 
-  const initial = customer ? customer.name.trim().charAt(0).toUpperCase() : "W";
+  // F2 search, F4 customer, F12 pay (Main.dc.html shortcut chips; Q-143).
+  const keys = useRef({ complete, openPicker: () => setPickerOpen(true) });
+  keys.current = { complete, openPicker: () => setPickerOpen(true) };
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "F2") {
+        e.preventDefault();
+        searchRef.current?.focus();
+      } else if (e.key === "F4") {
+        e.preventDefault();
+        keys.current.openPicker();
+      } else if (e.key === "F12") {
+        e.preventDefault();
+        void keys.current.complete();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active]);
+
+  const short = receivedPaisa !== null && change < 0n;
+  const blocked = method === "credit" && customer === null;
+  const ready = lines.length > 0 && !short && !blocked && !leaseLapsed;
+  const methodName = method === "transfer" ? (WALLETS.find((w) => w.value === wallet)?.label ?? "") : method === "credit" ? "khata" : (METHODS.find((m) => m.value === method)?.label ?? "");
+  const customerTag = customer ? `CUSTOMER${customer.phone ? ` · ${customer.phone}` : ""}` : "CUSTOMER";
+
+  const customerChip = (
+    <button
+      type="button"
+      onClick={() => setPickerOpen(true)}
+      style={{ display: "flex", alignItems: "center", gap: 10, height: 44, padding: "0 14px 0 6px", border: 0, borderRadius: 12, background: customer ? "#F1EDFF" : "#E6F8F0", textAlign: "left", flex: "none" }}
+    >
+      <span style={{ width: 32, height: 32, borderRadius: "50%", background: customer ? "#6D4AFF" : "#10B981", color: "#FFFFFF", fontSize: 13, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        {customer ? customer.name.trim().charAt(0).toUpperCase() : "W"}
+      </span>
+      <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.2 }}>
+        <span style={{ fontSize: 10, fontWeight: 500, letterSpacing: ".6px", color: customer ? "#6D4AFF" : "#0E8A5F" }}>{customerTag}</span>
+        <span style={{ fontSize: 14, fontWeight: 500 }}>{customer ? customer.name : "Walk-in"}</span>
+      </span>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+        <path d="M6 9l6 6 6-6" />
+      </svg>
+    </button>
+  );
+
+  const addCustomerButton = (
+    <button
+      type="button"
+      onClick={() => setPickerOpen(true)}
+      aria-label="Add customer"
+      title="Add customer"
+      style={{ height: 40, minWidth: 40, padding: "0 9px", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, border: "1px solid #ECEEF4", borderRadius: 11, background: "#FFFFFF", color: "#4A5068", fontSize: 13, fontWeight: 500 }}
+    >
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="9" cy="8" r="4" />
+        <path d="M2 21c1-4 4-6 7-6s6 2 7 6M19 8v6M16 11h6" />
+      </svg>
+    </button>
+  );
+
+  const toastColours: Record<Toast["kind"], CSSProperties> = {
+    ok: { background: "#E6F8F0", color: "#0E8A5F", borderColor: "#CFEFE0" },
+    warn: { background: "#FFF6EA", color: "#B4580C", borderColor: "#FFD9B0" },
+    error: { background: "#FFF0F3", color: "#D6334F", borderColor: "#F3A3B3" },
+  };
 
   return (
-    <div className="sale">
-      <section className="sale-left">
-        <div className="sale-tools">
+    <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
+      <section style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 14, padding: "16px 18px" }}>
+        {slots === undefined && (
+          <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            {customerChip}
+            {addCustomerButton}
+          </div>
+        )}
+        <div style={{ display: "flex", gap: 10 }}>
           <label htmlFor="find" style={{ position: "absolute", left: -9999 }}>
             Scan a barcode or search medicines
           </label>
-          <div className="search">
+          <div style={{ flex: 1, height: 50, display: "flex", alignItems: "center", gap: 12, padding: "0 16px", background: "#FFFFFF", borderRadius: 12, border: "1px solid #E3E6EF", boxSizing: "border-box" }}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8A90A6" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M16 8v8" />
             </svg>
             <input
               id="find"
+              ref={searchRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => onSearchKey(e.key)}
               placeholder="Scan barcode or search medicine by name"
+              style={{ flex: 1, border: 0, background: "transparent", fontSize: 16 }}
             />
+            <span style={{ fontSize: 12, fontWeight: 500, color: "#6B7187", background: "#F3F4F8", borderRadius: 6, padding: "4px 8px" }}>F2</span>
           </div>
-          <button type="button" className={`chip-customer${customer ? " set" : ""}`} onClick={() => setPickerOpen(true)} aria-label="Add customer">
-            <span className="dot">{initial}</span>
-            <span className="chip-label">
-              <small style={{ color: customer ? "#0b8aa3" : "#8a90a6" }}>CUSTOMER</small>
-              <span>{customer ? customer.name : "Walk-in"}</span>
-            </span>
-          </button>
         </div>
-        <div className="cards">
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gridAutoRows: 132, gap: 12, alignContent: "start" }}>
           {shown.map((p) => {
             const first = p.packs[0];
+            const form = formOf(p.form, p.name);
+            const inBill = lines.some((l) => l.productId === p.id);
             return (
-              <button key={p.id} type="button" className="card" onClick={() => addProduct(p)}>
-                <span className="form">{p.form ?? ""}</span>
-                <span className="name">{p.name}</span>
-                <span className="foot">
-                  <span className="price">{rupees(exact(first.pack_price_paisa))}</span>
-                  <span className="packs">{packLabel(first)}</span>
+              <button
+                key={p.id}
+                type="button"
+                className="product-card"
+                onClick={() => addProduct(p)}
+                style={{ display: "flex", flexDirection: "column", gap: 6, padding: 14, borderRadius: 14, border: `1.5px solid ${inBill ? "#B9A8FF" : "#ECEEF4"}`, background: inBill ? "#FAF8FF" : "#FFFFFF", textAlign: "left", boxShadow: "0 1px 2px rgba(30,34,53,.04)" }}
+              >
+                <span style={{ display: "flex", alignItems: "center", gap: 6, padding: "2px 0", color: form.fg, fontSize: 12, fontWeight: 500 }}>
+                  <FormIcon form={form} size={16} />
+                  {form.label}
                 </span>
+                <span style={{ flex: "none", minHeight: 36, fontSize: 14, fontWeight: 600, lineHeight: 1.3, color: "#1E2235", overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{p.name}</span>
+                <div style={{ flex: 1 }} />
+                <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", width: "100%" }}>
+                  <span style={{ fontSize: 16, fontWeight: 600, color: "#6D4AFF" }}>{rupees(exact(first.pack_price_paisa))}</span>
+                  <span style={{ fontSize: 12, color: "#8A90A6" }}>{packLabel(first)}</span>
+                </div>
               </button>
             );
           })}
         </div>
-        <div style={{ fontSize: 13, color: "#6B7187" }}>{shown.length} medicines</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: "#6B7187" }}>
+          <span>
+            {shown.length} of {products.length} medicines
+          </span>
+          <div style={{ flex: 1 }} />
+          <span style={kbd}>F4</span>customer
+          <span style={kbd}>F9</span>lock
+          <span style={kbd}>F12</span>pay
+        </div>
       </section>
 
-      <aside className="bill">
-        <div className="bill-head">
-          <h2>Current bill</h2>
-          <small>{lines.length === 1 ? "1 line" : `${lines.length} lines`}</small>
-          <div className="spacer" />
-          <button type="button" className="link-red" onClick={resetBill}>
+      <aside style={{ position: "relative", width: 430, flex: "none", background: "#FFFFFF", borderLeft: "1px solid #ECEEF4", display: "flex", flexDirection: "column" }}>
+        {toast && (
+          <div
+            role={toast.kind === "error" ? "alert" : "status"}
+            style={{ position: "absolute", top: 10, left: 18, right: 18, zIndex: 5, display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, border: "1px solid", fontSize: 13, fontWeight: 500, boxShadow: "0 10px 24px rgba(30,34,53,.12)", ...toastColours[toast.kind] }}
+          >
+            <span style={{ flex: 1 }}>{toast.text}</span>
+            {toast.kind !== "ok" && (
+              <button type="button" aria-label="Close message" onClick={() => setToast(null)} style={{ border: 0, background: "transparent", color: "inherit", fontSize: 16, padding: "0 2px" }}>
+                ×
+              </button>
+            )}
+          </div>
+        )}
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8, padding: "18px 18px 10px" }}>
+          <span style={{ fontSize: 16, fontWeight: 600 }}>Current bill</span>
+          <span style={{ fontSize: 13, color: "#8A90A6" }}>{lines.length === 1 ? "1 item" : `${lines.length} items`}</span>
+          <div style={{ flex: 1 }} />
+          <button type="button" onClick={clearBill} style={{ border: 0, background: "transparent", padding: "4px 0", fontSize: 13, fontWeight: 500, color: "#D6334F" }}>
             Clear
           </button>
         </div>
-        <div className="bill-lines">
-          {priced.map(({ line, product, unit, amount }) =>
-            product && unit ? (
-              <div key={product.id} className="bill-line" role="group" aria-label={product.name}>
-                <div className="top">
-                  <span className="n">{product.name}</span>
-                  <span className="a" data-testid="line-amount" data-paisa={String(amount)}>
-                    {rupees(amount)}
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "4px 18px" }}>
+          {priced.map(({ line, product, unit, amount, base }) => {
+            if (!product || !unit) return null;
+            const form = formOf(product.form, product.name);
+            const detail = !unit.loose && unit.pack.pack_units > 1 ? `= ${base ?? 0} units` : `${rupees(exact(unit.loose ? Math.floor(unit.pack.pack_price_paisa / unit.pack.pack_units) : unit.pack.pack_price_paisa))} each`;
+            return (
+              <div key={product.id} role="group" aria-label={product.name} style={{ borderBottom: "1px solid #F0F1F6" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0" }}>
+                  <span style={{ width: 22, height: 22, flex: "none", alignSelf: "flex-start", marginTop: 1, color: form.fg, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <FormIcon form={form} size={18} />
                   </span>
-                </div>
-                <div className="bottom">
-                  {product.units.length > 1 && (
-                    <div className="seg" role="group" aria-label="Sell by">
-                      {product.units.map((u) => (
-                        <button
-                          key={u.key}
-                          type="button"
-                          aria-pressed={u.key === unit.key}
-                          onClick={() => updateLine(line, { unitKey: u.key })}
-                        >
-                          {u.label}
-                        </button>
-                      ))}
+                  <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
+                    <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                      <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{product.name}</span>
+                      <span style={{ fontSize: 14, fontWeight: 600 }} data-testid="line-amount" data-paisa={String(amount)}>
+                        {rupees(amount)}
+                      </span>
                     </div>
-                  )}
-                  <span className="detail">at {rupees(exact(unit.pack.pack_price_paisa))} a pack of {unit.pack.pack_units}</span>
-                  <div className="stepper">
-                    <button type="button" aria-label="One less" onClick={() => step(line, -1)}>
-                      −
-                    </button>
-                    <input
-                      aria-label="Quantity"
-                      inputMode="numeric"
-                      value={line.quantity}
-                      onChange={(e) => updateLine(line, { quantity: e.target.value })}
-                    />
-                    <button type="button" className="plus" aria-label="One more" onClick={() => step(line, 1)}>
-                      +
-                    </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      {product.units.length > 1 && (
+                        <div role="group" aria-label="Sell by" style={{ display: "flex", padding: 2, borderRadius: 7, background: "#F1F2F7" }}>
+                          {product.units.map((u) => (
+                            <button key={u.key} type="button" aria-pressed={u.key === unit.key} onClick={() => updateLine(line, { unitKey: u.key })} style={unitStyle(u.key === unit.key)}>
+                              {u.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <span style={{ flex: 1, minWidth: 0, fontSize: 11, color: "#8A90A6", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{detail}</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 2, borderRadius: 8, padding: 2, boxShadow: "0 0 0 1px #ECEEF4" }}>
+                        <button type="button" aria-label="One less" onClick={() => step(line, -1)} style={{ width: 24, height: 24, border: 0, borderRadius: 6, background: "#F3F4F8", fontSize: 14 }}>
+                          −
+                        </button>
+                        <input
+                          aria-label="Quantity"
+                          inputMode="numeric"
+                          value={line.quantity}
+                          onChange={(e) => updateLine(line, { quantity: e.target.value })}
+                          style={{ width: 34, height: 24, border: 0, padding: 0, textAlign: "center", fontSize: 14, fontWeight: 600, color: "#1E2235", background: "transparent" }}
+                        />
+                        <button type="button" aria-label="One more" onClick={() => step(line, 1)} style={{ width: 24, height: 24, border: 0, borderRadius: 6, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14 }}>
+                          +
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
-            ) : null,
-          )}
+            );
+          })}
           {lines.length === 0 && (
-            <div className="empty">
-              <b>No medicines yet</b>
-              <span>Scan a barcode or tap a medicine on the left.</span>
+            <div style={{ padding: "50px 10px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+              <span style={{ fontSize: 15, fontWeight: 500 }}>No medicines yet</span>
+              <span style={{ fontSize: 13, color: "#8A90A6" }}>Scan a barcode or tap a medicine on the left.</span>
             </div>
           )}
         </div>
 
-        <div className="inputs">
-          <div className="methods" role="group" aria-label="Payment method">
-            {METHODS.map((m) => (
-              <button key={m.value} type="button" aria-pressed={method === m.value} onClick={() => setMethod(m.value)}>
-                {m.label}
-              </button>
-            ))}
+        <div style={{ padding: "12px 18px", borderTop: "1px solid #ECEEF4", display: "flex", flexDirection: "column", gap: 8 }}>
+          <div role="group" aria-label="Payment method" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 2, padding: 3, borderRadius: 12, background: "#F1F2F7" }}>
+            {METHODS.map((m) => {
+              const disabled = firstMethodTaken(m.value);
+              return (
+                <button key={m.value} type="button" aria-pressed={method === m.value} disabled={disabled} onClick={() => setMethod(m.value)} style={methodStyle(method === m.value, disabled)}>
+                  {m.label}
+                </button>
+              );
+            })}
           </div>
           {method === "transfer" && (
-            <div className="wallets" role="group" aria-label="Transfer by">
+            <div role="group" aria-label="Transfer by" style={{ display: "flex", gap: 6 }}>
               {WALLETS.map((w) => (
-                <button key={w.value} type="button" aria-pressed={wallet === w.value} onClick={() => setWallet(w.value)}>
+                <button key={w.value} type="button" aria-pressed={wallet === w.value} disabled={splits.some((s) => s.method === w.value)} onClick={() => setWallet(w.value)} style={walletStyle(wallet === w.value)}>
                   {w.label}
                 </button>
               ))}
             </div>
           )}
-          <div className="pair">
-            {method === "cash" && (
-              <div className="box">
-                <label htmlFor="received">Received Rs</label>
-                <input id="received" className="num" inputMode="numeric" value={received} onChange={(e) => setReceived(e.target.value)} />
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 }}>
+            {takesCash && (
+              <div style={box}>
+                <label htmlFor="received" style={{ whiteSpace: "nowrap" }}>
+                  Received Rs
+                </label>
+                <input size={4} id="received" inputMode="numeric" value={received} onChange={(e) => setReceived(e.target.value)} style={{ ...boxInput, textAlign: "right", paddingRight: 6 }} />
               </div>
             )}
             {(method === "card" || method === "transfer") && (
-              <div className="box">
-                <input aria-label="Payment reference" placeholder="Transaction ID" value={reference} onChange={(e) => setReference(e.target.value)} />
+              <div style={box}>
+                <input size={4} aria-label="Payment reference" placeholder="Transaction ID" value={reference} onChange={(e) => setReference(e.target.value)} style={boxInput} />
               </div>
             )}
-            {method === "credit" && <div className="box muted">On khata</div>}
-            <div className="box">
+            {method === "credit" && <div style={{ ...box, background: "#F8F8FC" }}>On khata</div>}
+            <div style={box}>
               <label htmlFor="disc">Discount</label>
-              <input id="disc" className="num" inputMode="numeric" placeholder="0" value={discount} onChange={(e) => setDiscount(e.target.value)} />
-              <div className="seg">
-                <button type="button" aria-pressed={!discountInPercent} onClick={() => setDiscountInPercent(false)}>
+              <input size={4} id="disc" inputMode="numeric" placeholder="0" value={discount} onChange={(e) => setDiscount(e.target.value)} style={{ ...boxInput, textAlign: "right" }} />
+              <div style={{ display: "flex", background: "#F1F2F7", borderRadius: 7, padding: 2 }}>
+                <button type="button" aria-pressed={!discountInPercent} onClick={() => setDiscountInPercent(false)} style={seg(!discountInPercent)}>
                   Rs
                 </button>
-                <button type="button" aria-pressed={discountInPercent} onClick={() => setDiscountInPercent(true)}>
+                <button type="button" aria-pressed={discountInPercent} onClick={() => setDiscountInPercent(true)} style={seg(discountInPercent)}>
                   %
                 </button>
               </div>
             </div>
           </div>
           {splits.map((s, i) => (
-            <div key={s.id} className="split" role="group" aria-label={`Payment ${i + 2}`}>
-              <div className="pair">
-                <div className="box">
+            <div key={s.id} role="group" aria-label={`Payment ${i + 2}`} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 }}>
+                <div style={box}>
                   <label htmlFor={`method-${s.id}`}>Method</label>
-                  <select id={`method-${s.id}`} value={s.method} onChange={(e) => updateSplit(s.id, { method: e.target.value as SplitMethod })}>
+                  <select id={`method-${s.id}`} value={s.method} onChange={(e) => updateSplit(s.id, { method: e.target.value as SplitMethod })} style={boxInput}>
                     {SPLIT_METHODS.map((m) => (
-                      <option key={m.value} value={m.value}>
+                      <option key={m.value} value={m.value} disabled={usedElsewhere(s.id).has(m.value)}>
                         {m.label}
                       </option>
                     ))}
                   </select>
                 </div>
-                <div className="box">
-                  <label htmlFor={`amount-${s.id}`}>Amount Rs</label>
-                  <input id={`amount-${s.id}`} className="num" inputMode="numeric" value={s.amount} onChange={(e) => updateSplit(s.id, { amount: e.target.value })} />
+                <div style={box}>
+                  <label htmlFor={`amount-${s.id}`} style={{ whiteSpace: "nowrap" }}>
+                    Amount Rs
+                  </label>
+                  <input size={4} id={`amount-${s.id}`} inputMode="numeric" value={s.amount} onChange={(e) => updateSplit(s.id, { amount: e.target.value })} style={{ ...boxInput, textAlign: "right" }} />
+                  <button
+                    type="button"
+                    aria-label="Remove payment"
+                    title="Remove payment"
+                    onClick={() => removeSplit(s.id)}
+                    style={{ width: 30, height: 30, flex: "none", border: 0, borderRadius: 7, background: "#FFF0F3", color: "#D6334F", display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+                    </svg>
+                  </button>
                 </div>
               </div>
               {s.method !== "cash" && (
-                <div className="box">
-                  <input aria-label="Payment reference" placeholder="Transaction ID" value={s.reference} onChange={(e) => updateSplit(s.id, { reference: e.target.value })} />
+                <div style={box}>
+                  <input size={4} aria-label="Payment reference" placeholder="Transaction ID" value={s.reference} onChange={(e) => updateSplit(s.id, { reference: e.target.value })} style={boxInput} />
                 </div>
               )}
             </div>
           ))}
-          <button type="button" className="split-add" onClick={addSplit}>
+          <button
+            type="button"
+            onClick={addSplit}
+            disabled={freeMethods.length === 0}
+            style={{ alignSelf: "flex-start", border: 0, background: "transparent", padding: 0, fontSize: 13, fontWeight: 500, color: freeMethods.length === 0 ? "#A3A8BA" : "#6D4AFF" }}
+          >
             Split payment
           </button>
-          {method === "credit" && customer === null && <span className="hint">Pick a customer at the top to put this bill on their khata.</span>}
-          {method === "credit" && customer !== null && (
-            <span className="hint">
-              {customer.name}: credit remaining {rupees(exact(customer.credit_remaining_paisa))}
-            </span>
-          )}
+          {blocked && <span style={{ fontSize: 12, color: "#9A4A0A" }}>Pick a customer at the top to put this bill on their khata.</span>}
         </div>
 
-        <div className="summary">
-          <div className="r">
+        <div style={{ margin: "0 18px", padding: "10px 14px", borderRadius: 12, background: "#F8F8FC", display: "flex", flexDirection: "column", gap: 5, fontSize: 13, color: "#6B7187" }}>
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
             <span>Subtotal</span>
-            <b>{rupees(subtotal)}</b>
+            <span style={{ color: "#1E2235" }}>{rupees(subtotal)}</span>
           </div>
           {discountShown > 0n && (
-            <div className="r">
-              <span>Discount</span>
-              <b className="good">−{rupees(discountShown)}</b>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{discountInPercent ? `Discount (${Math.min(typedDiscount ?? 0, 100)}%)` : "Discount"}</span>
+              <span style={{ color: "#0E8A5F" }}>− {rupees(discountShown)}</span>
             </div>
           )}
-          <div className="r">
-            <span>{method === "cash" && receivedPaisa !== null ? "Change" : "To pay"}</span>
-            <b>{method === "cash" && receivedPaisa !== null && change >= 0n ? rupees(change) : rupees(firstAmount)}</b>
-          </div>
-        </div>
-
-        <div className="pay-wrap">
-          {receipt && (
-            <div className="receipt">
-              <span>
-                Receipt {receipt.receipt_number}
-                {receipt.printed ? "" : " saved; it did not print"}
+          {takesCash && receivedPaisa === null ? (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{lines.length > 0 ? "Still to pay" : "Change"}</span>
+              <span style={{ fontWeight: 600, color: lines.length > 0 ? "#D6334F" : "#0E8A5F" }}>{rupees(lines.length > 0 ? cashPart : 0n)}</span>
+            </div>
+          ) : receivedPaisa !== null ? (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{short ? "Still to pay" : "Change"}</span>
+              <span style={{ fontWeight: 600, color: short ? "#D6334F" : "#0E8A5F" }} data-testid="change" data-paisa={String(change >= 0n ? change : 0n)}>
+                {rupees(change >= 0n ? change : -change)}
               </span>
-              <button type="button" className="primary" onClick={() => setReceipt(null)}>
-                Next customer
-              </button>
+            </div>
+          ) : method === "credit" && customer !== null ? (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>Khata after this bill</span>
+              <span style={{ fontWeight: 600, color: "#0E8A5F" }}>
+                {rupees(exact(customer.balance_paisa) + (firstAmount > 0n ? firstAmount : 0n))} of {rupees(exact(customer.limit_paisa))}
+              </span>
+            </div>
+          ) : (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{`Paid by ${methodName}`}</span>
+              <span style={{ fontWeight: 600, color: "#0E8A5F" }}>{rupees(firstAmount > 0n ? firstAmount : 0n)}</span>
             </div>
           )}
-          {saving && <span style={{ fontSize: 13, color: "#6B7187" }}>Saving the bill…</span>}
-          {error && (
-            <p role="alert" className="err">
-              {error}
-            </p>
-          )}
-          <button type="button" className="pay" onClick={complete} disabled={saving || lines.length === 0 || leaseLapsed}>
-            <span>Pay</span>
+        </div>
+        <div style={{ padding: "12px 18px 16px" }}>
+          <button
+            type="button"
+            onClick={() => void complete()}
+            disabled={saving || lines.length === 0 || leaseLapsed}
+            style={{ width: "100%", height: 54, padding: "0 20px", display: "flex", alignItems: "center", justifyContent: "space-between", borderRadius: 14, border: 0, background: ready && !saving ? "#6D4AFF" : "#C2B6F5", color: "#FFFFFF", fontSize: 17, fontWeight: 600, boxShadow: ready && !saving ? "0 8px 18px rgba(109,74,255,.35)" : "none" }}
+          >
+            <span>{saving ? "Saving…" : "Pay"}</span>
             <span data-testid="sale-total" data-paisa={String(total)}>
-              {rupees(total)}
+              {lines.length > 0 ? rupees(total) : ""}
             </span>
           </button>
         </div>
       </aside>
 
+      {slots !== undefined && (
+        <>
+          <InSlot slots={slots} slot="customer">
+            {customerChip}
+          </InSlot>
+          <InSlot slots={slots} slot="addCustomer">
+            {addCustomerButton}
+          </InSlot>
+        </>
+      )}
+
       {pickerOpen && (
-        <div className="overlay">
-          <div className="modal">
-            <div className="modal-head">
-              <div>
-                <h2>Customer</h2>
-                <p>Search by phone number. One phone is one khata account.</p>
+        <div style={{ position: "fixed", inset: 0, zIndex: 40, background: "rgba(30,34,53,.40)", display: "flex", alignItems: "center", justifyContent: "center" }} {...backdropClose(closePicker)}>
+          <div role="dialog" aria-label="Customer" style={modalCard}>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3 }}>
+                <span style={{ fontSize: 18, fontWeight: 600 }}>Customer</span>
+                <span style={{ fontSize: 13, color: "#6B7187" }}>Search by phone number. One phone is one khata account.</span>
               </div>
-              <button type="button" className="close" aria-label="Close" onClick={closePicker}>
+              <button type="button" onClick={closePicker} aria-label="Close" style={closeX}>
                 ×
               </button>
             </div>
             <input
-              className="text-input"
               aria-label="Phone number or name"
               inputMode="tel"
+              autoFocus
               placeholder="Phone number, e.g. 0300 1234567"
               value={customerQuery}
               onChange={(e) => {
                 setCustomerQuery(e.target.value);
                 setPicked(null);
               }}
+              style={textField}
             />
             {customerResults.length > 0 && (
-              <div className="matches">
-                {customerResults.map((c) => (
-                  <button
-                    key={c.customer.kind === "existing" ? `e${c.customer.customer_id}` : `n${c.customer.client_uuid}`}
-                    type="button"
-                    className="match"
-                    aria-pressed={picked === c}
-                    onClick={() => setPicked(c)}
-                  >
-                    <span className="i">{c.name.trim().charAt(0).toUpperCase()}</span>
-                    <span className="t">
-                      <b>{c.name}</b>
-                      <span>
-                        {c.phone ?? "no phone"} · credit {rupees(exact(c.credit_remaining_paisa))}
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {customerResults.map((c) => {
+                  const on = picked === c;
+                  return (
+                    <button
+                      key={c.customer.kind === "existing" ? `e${c.customer.customer_id}` : `n${c.customer.client_uuid}`}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setPicked(c)}
+                      style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 12, border: `1.5px solid ${on ? "#6D4AFF" : "#ECEEF4"}`, background: on ? "#F6F3FF" : "#FFFFFF", textAlign: "left" }}
+                    >
+                      <span style={{ width: 36, height: 36, flex: "none", borderRadius: "50%", background: "#6D4AFF", color: "#FFFFFF", fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>{c.name.trim().charAt(0).toUpperCase()}</span>
+                      <span style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+                        <span style={{ fontSize: 14, fontWeight: 600 }}>{c.name}</span>
+                        <span style={{ fontSize: 12, color: "#6B7187" }}>
+                          {c.phone ?? "no phone"} · khata {rupees(exact(c.balance_paisa))} of {rupees(exact(c.limit_paisa))} · {rupees(exact(c.credit_remaining_paisa))} left
+                        </span>
                       </span>
-                    </span>
-                  </button>
-                ))}
+                    </button>
+                  );
+                })}
               </div>
             )}
             {creating && (
               <>
-                <div className="note">No customer with this phone. Add them as new:</div>
-                <input className="text-input" aria-label="New customer's name" placeholder="Customer's full name" value={newName} onChange={(e) => setNewName(e.target.value)} />
-                <span style={{ fontSize: 12, color: "#8A90A6" }}>A new customer starts with no udhaar limit until a manager sets one.</span>
+                <div style={{ padding: "10px 12px", borderRadius: 10, background: "#F8F8FC", fontSize: 13, color: "#4A5068" }}>No customer with this phone. Add them as new:</div>
+                <input aria-label="New customer's name" placeholder="Customer's full name" value={newName} onChange={(e) => setNewName(e.target.value)} style={textField} />
+                <span style={{ fontSize: 12, color: "#8A90A6", marginTop: -6 }}>A new customer starts with no udhaar limit until a manager sets one.</span>
               </>
             )}
             {pickerError && (
-              <p role="alert" className="err">
+              <p role="alert" style={{ margin: 0, fontSize: 13, color: "#D6334F" }}>
                 {pickerError}
               </p>
             )}
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <button
                 type="button"
-                style={{ border: 0, background: "transparent", padding: 0, fontSize: 14, color: "#6D4AFF" }}
                 onClick={() => {
                   setCustomer(null);
                   closePicker();
                 }}
+                style={{ border: 0, background: "transparent", padding: 0, fontSize: 14, color: "#6D4AFF" }}
               >
                 Walk-in customer
               </button>
-              <div className="spacer" />
-              <button type="button" className="secondary" onClick={closePicker}>
+              <div style={{ flex: 1 }} />
+              <button type="button" onClick={closePicker} style={{ height: 46, padding: "0 18px", border: "1px solid #E3E6EF", borderRadius: 12, background: "#FFFFFF", fontSize: 15, fontWeight: 500 }}>
                 Cancel
               </button>
-              <button type="button" className="primary" onClick={() => void useCustomer()} disabled={!creating && picked === null}>
+              <button
+                type="button"
+                onClick={() => void useCustomer()}
+                disabled={!creating && picked === null}
+                style={{ height: 46, padding: "0 22px", border: 0, borderRadius: 12, background: !creating && picked === null ? "#C2B6F5" : "#6D4AFF", color: "#FFFFFF", fontSize: 15, fontWeight: 600 }}
+              >
                 {creating ? "Save and use" : "Use customer"}
               </button>
             </div>
