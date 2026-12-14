@@ -667,3 +667,168 @@ describe("SaleScreen (slice 9)", () => {
     expect(next.lines).toEqual([{ pack_id: 22, quantity_base_units: 1 }]);
   });
 });
+
+// Slice 9, added round (owner answers 2026-12-14).
+//
+// CAT-1 (Q-136): the product panel. CatalogPack also carries `form` (string or null) and
+// `pinned_at` (RFC 3339 string or null) from the shell's catalog, which lists pinned products first
+// (oldest pinned_at first), then the rest by name. SaleScreen takes a `medicinesOnScreen` prop, the
+// counter's "Medicines on screen" number from the POS settings (default 24 when not given). With
+// no search typed, the panel shows at most that many product cards, in that order (pinned first,
+// oldest first, then by name); the panel scrolls. A search lists every match, however many.
+//
+// ACC-4 (Q-138): change on a split payment. With Cash as the first method the "Received" field
+// shows; the change is Received less the cash part of the bill only: the cash the first method
+// takes plus every added payment whose method is cash. It shows in an element with
+// data-testid="change" whose data-paisa is the change in paisa. Received below the cash part is
+// refused: a role="alert" message and nothing is sent.
+
+/** n products "Medicine 01".."Medicine n", one pack each, in the shell's order: pinned first. */
+function panelCatalog(n: number, pinned: [number, string][]) {
+  const item = (i: number, pinned_at: string | null) => ({
+    pack_id: 100 + i,
+    product_id: 200 + i,
+    name: `Medicine ${String(i).padStart(2, "0")}`,
+    gtin: `0890000000${String(100 + i).padStart(4, "0")}`,
+    pack_units: 10,
+    pack_price_paisa: 1000 + i,
+    form: "tablet",
+    pinned_at,
+  });
+  const pinnedIds = pinned.map(([i]) => i);
+  return [
+    ...pinned.map(([i, at]) => item(i, at)),
+    ...Array.from({ length: n }, (_, k) => k + 1)
+      .filter((i) => !pinnedIds.includes(i))
+      .map((i) => item(i, null)),
+  ];
+}
+
+/** The product cards on the panel, as "Medicine NN", in screen order. */
+function cardsShown(): string[] {
+  return screen
+    .queryAllByRole("button", { name: /medicine \d\d/i })
+    .map((b) => (b.textContent ?? "").match(/Medicine \d\d/)?.[0] ?? "?");
+}
+
+function searchMedicines(text: string) {
+  fireEvent.change(screen.getByLabelText(/search medicines/i), { target: { value: text } });
+}
+
+function changeShown(): string | null {
+  return paisa(screen.getByTestId("change"));
+}
+
+function typeReceived(rupeesTyped: string) {
+  fireEvent.change(screen.getByLabelText(/^received/i), { target: { value: rupeesTyped } });
+}
+
+describe("SaleScreen (slice 9, added round)", () => {
+  it("test_CAT_1_counter_shows_pinned_first_up_to_medicines_on_screen", async () => {
+    const pinned: [number, string][] = [
+      [29, "2026-12-14T03:00:00Z"],
+      [5, "2026-12-14T04:00:00Z"],
+      [17, "2026-12-14T05:00:00Z"],
+    ];
+    const list = panelCatalog(30, pinned);
+    const api = { ...counterApi(), catalog: vi.fn(async () => list) };
+
+    // Default 24: the three pinned (oldest first), then the rest by name.
+    render(<SaleScreen api={api} />);
+    await waitFor(() => expect(cardsShown().length).toBeGreaterThan(0));
+    const rest = Array.from({ length: 30 }, (_, k) => k + 1)
+      .filter((i) => ![29, 5, 17].includes(i))
+      .map((i) => `Medicine ${String(i).padStart(2, "0")}`);
+    expect(cardsShown()).toEqual(["Medicine 29", "Medicine 05", "Medicine 17", ...rest.slice(0, 21)]);
+
+    // A search lists every match, beyond the 24.
+    searchMedicines("medicine");
+    await waitFor(() => expect(cardsShown().length).toBe(30));
+    searchMedicines("");
+    await waitFor(() => expect(cardsShown().length).toBe(24));
+    cleanup();
+
+    // The counter's own number: 2 shows only the two oldest pinned products.
+    render(<SaleScreen api={api} medicinesOnScreen={2} />);
+    await waitFor(() => expect(cardsShown().length).toBeGreaterThan(0));
+    expect(cardsShown()).toEqual(["Medicine 29", "Medicine 05"]);
+
+    // A search still lists all its matches: Medicine 10 to 19.
+    searchMedicines("Medicine 1");
+    await waitFor(() => expect(cardsShown().length).toBe(10));
+    expect([...cardsShown()].sort()).toEqual(Array.from({ length: 10 }, (_, k) => `Medicine 1${k}`));
+
+    // A medicine found by search can be sold even though it is not on the panel.
+    fireEvent.click(screen.getByRole("button", { name: /medicine 13/i }));
+    await act(async () => {});
+    expect(screen.getByRole("group", { name: /medicine 13/i })).toBeTruthy();
+
+    // Fewer products than the number: all of them.
+    cleanup();
+    const few = panelCatalog(3, []);
+    render(<SaleScreen api={{ ...counterApi(), catalog: vi.fn(async () => few) }} />);
+    await waitFor(() => expect(cardsShown()).toEqual(["Medicine 01", "Medicine 02", "Medicine 03"]));
+  });
+
+  it("test_ACC_4_split_payment_change_from_cash_part_only", async () => {
+    // A Rs 585.00 bill.
+    const bill = [{ pack_id: 41, product_id: 51, name: "Augmentin 625mg", gtin: null, pack_units: 1, pack_price_paisa: 58500 }];
+    const api = { ...counterApi(), catalog: vi.fn(async () => bill) };
+    render(<SaleScreen api={api} />);
+    await addProduct(/augmentin/i);
+    expect(total()).toBe("58500");
+
+    // Cash first (Rs 85.00, the rest) and Rs 500 by JazzCash; Rs 1000 received: change Rs 915.
+    chooseMethod(/^cash$/i);
+    addSplitPayment(2, "jazzcash", "500", "JC-1");
+    typeReceived("1000");
+    await waitFor(() => expect(changeShown()).toBe("91500"));
+
+    // Received is checked against the cash part only: Rs 100 is enough for Rs 85, change Rs 15.
+    typeReceived("100");
+    await waitFor(() => expect(changeShown()).toBe("1500"));
+
+    // Below the cash part: refused, nothing sent.
+    typeReceived("80");
+    await pay();
+    expect(api.completeSale).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toBeTruthy();
+
+    typeReceived("100");
+    await pay();
+    expect(api.completeSale).toHaveBeenCalledTimes(1);
+    expect(lastDraft(api).tenders).toEqual([
+      { method: "cash", amount_paisa: 8500 },
+      { method: "jazzcash", amount_paisa: 50000, reference: "JC-1" },
+    ]);
+    for (const n of numbersIn(lastDraft(api))) expect(Number.isInteger(n)).toBe(true);
+    cleanup();
+
+    // The same bill with the cash part typed as an added payment: Cash first takes nothing, then
+    // Rs 85 cash and Rs 500 by JazzCash. Change is still Rs 915, never the whole Rs 1000.
+    const again = { ...counterApi(), catalog: vi.fn(async () => bill) };
+    render(<SaleScreen api={again} />);
+    await addProduct(/augmentin/i);
+
+    chooseMethod(/^cash$/i);
+    addSplitPayment(2, "cash", "85");
+    addSplitPayment(3, "jazzcash", "500", "JC-2");
+    typeReceived("1000");
+    await waitFor(() => expect(changeShown()).toBe("91500"));
+
+    // Rs 80 received against Rs 85 of cash: refused, nothing sent.
+    typeReceived("80");
+    await pay();
+    expect(again.completeSale).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toBeTruthy();
+
+    typeReceived("85");
+    await waitFor(() => expect(changeShown()).toBe("0"));
+    await pay();
+    expect(again.completeSale).toHaveBeenCalledTimes(1);
+    const tenders = lastDraft(again).tenders ?? [];
+    expect(tenders.filter((t) => t.method === "cash").reduce((s, t) => s + t.amount_paisa, 0)).toBe(8500);
+    expect(tenders.filter((t) => t.method === "jazzcash")).toEqual([{ method: "jazzcash", amount_paisa: 50000, reference: "JC-2" }]);
+    expect(tenders.reduce((s, t) => s + t.amount_paisa, 0)).toBe(58500);
+  });
+});
