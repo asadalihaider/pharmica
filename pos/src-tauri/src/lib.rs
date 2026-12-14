@@ -22,10 +22,10 @@ pub use journal::JournalStatus;
 pub use lease::Lease;
 pub use lock::Cashier;
 pub use pos::{
-    Bill, BillDetail, BillDetailLine, BillDiscount, CatalogPack, ClockCheck, CompletedPayout,
-    CompletedSale, CustomerInput, CustomerSummary, Identity, PayoutInput, Pos, PromoCode,
-    SaleInput, SaleLineInput, Shift, ShiftClosing, ShiftSummary, TenderInput, TenderTotal,
-    TodaySales, SIGNING_KEY,
+    Bill, BillDetail, BillDetailLine, BillDiscount, CatalogPack, ClockCheck, CompletedKhataPayment,
+    CompletedPayout, CompletedSale, CustomerInput, CustomerRow, CustomerSummary, Identity,
+    KhataPaymentInput, PayoutInput, Pos, PromoCode, SaleInput, SaleLineInput, Shift, ShiftClosing,
+    ShiftSummary, TenderInput, TenderTotal, TodaySales, SIGNING_KEY,
 };
 pub use volumes::{SystemVolumes, Volumes};
 
