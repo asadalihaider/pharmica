@@ -169,7 +169,7 @@ export const UR: Record<string, string> = {
   "Enter the discount as a whole number.": "رعایت پورے عدد میں درج کریں۔",
   "A discount above 100% is not possible.": "100% سے زیادہ رعایت ممکن نہیں۔",
   "The discount is above the store's limit of {n}%. A manager must approve more.": "رعایت دکان کی حد {n}% سے زیادہ ہے۔ اس سے زیادہ کے لیے مینیجر کی منظوری چاہیے۔",
-  "The added payments add up to more than the bill.": "شامل کی گئی ادائیگیاں بل سے زیادہ ہیں۔",
+  "The payments add up to more than the bill. Change can only be given from a cash payment.": "ادائیگیاں بل سے زیادہ ہیں۔ بقایا صرف نقد ادائیگی سے واپس دیا جا سکتا ہے۔",
   "Credit needs a customer. Pick one at the top.": "ادھار کے لیے گاہک چاہیے۔ اوپر سے گاہک چنیں۔",
   "A card or transfer needs its payment reference.": "کارڈ یا ٹرانسفر کے لیے ادائیگی کا حوالہ چاہیے۔",
   "The cash received is less than the cash due.": "وصول شدہ نقد واجب نقد سے کم ہے۔",

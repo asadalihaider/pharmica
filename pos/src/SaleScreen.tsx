@@ -548,9 +548,13 @@ export function SaleScreen({
   // payment that is cash. Change is Received less that part only (ACC-4, Q-138).
   const cashSplits = splits.filter((s) => s.method === "cash").reduce((sum, s) => sum + BigInt(wholeNumber(s.amount) ?? 0) * 100n, 0n);
   const cashPart = (method === "cash" && firstAmount > 0n ? firstAmount : 0n) + cashSplits;
-  const takesCash = method === "cash" || splits.some((s) => s.method === "cash");
+  // With split payments, Received is not used: the payments themselves are what the customer
+  // handed over, and anything above the bill is change, given back out of the cash payment (Q-151).
+  const hasSplits = splits.length > 0;
+  const splitChange = hasSplits && firstAmount < 0n ? -firstAmount : 0n;
+  const takesCash = !hasSplits && method === "cash";
   const receivedPaisa = takesCash && received.trim() !== "" ? BigInt(wholeNumber(received) ?? 0) * 100n : null;
-  const change = receivedPaisa === null ? 0n : receivedPaisa - cashPart;
+  const change = hasSplits ? splitChange : receivedPaisa === null ? 0n : receivedPaisa - cashPart;
 
   /** Empties the bill for the next customer: lines, payments, discount and customer. */
   function resetBill() {
@@ -736,7 +740,7 @@ export function SaleScreen({
     }
 
     const tenders: Tender[] = [];
-    if (splits.length > 0 && firstAmount <= 0n) return t("The added payments add up to more than the bill.");
+    if (splitChange > cashSplits) return t("The payments add up to more than the bill. Change can only be given from a cash payment.");
     if (firstAmount > 0n) {
       const amount_paisa = Number(firstAmount);
       if (method === "credit") {
@@ -754,7 +758,10 @@ export function SaleScreen({
     for (const [i, s] of splits.entries()) {
       const rupeesTyped = wholeNumber(s.amount);
       if (rupeesTyped === null || rupeesTyped < 1) return t("Enter the amount of payment {n} in whole rupees.", { n: i + 2 });
-      const tender: Tender = { method: s.method, amount_paisa: rupeesTyped * 100 };
+      // The change comes out of the cash payment, so the cash tender is what the shop keeps (Q-151).
+      const kept = s.method === "cash" ? rupeesTyped * 100 - Number(splitChange) : rupeesTyped * 100;
+      if (kept === 0) continue;
+      const tender: Tender = { method: s.method, amount_paisa: kept };
       if (s.method !== "cash") {
         if (s.reference.trim() === "") return t("Payment {n} needs its payment reference.", { n: i + 2 });
         tender.reference = s.reference.trim();
@@ -1168,6 +1175,13 @@ export function SaleScreen({
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span>{lines.length > 0 ? t("Still to pay") : t("Change")}</span>
               <span style={{ fontWeight: 600, color: lines.length > 0 ? "#D6334F" : "#0E8A5F" }}>{rupees(lines.length > 0 ? cashPart : 0n)}</span>
+            </div>
+          ) : hasSplits ? (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{t("Change")}</span>
+              <span style={{ fontWeight: 600, color: "#0E8A5F" }} data-testid="change" data-paisa={String(change)}>
+                {rupees(change)}
+              </span>
             </div>
           ) : receivedPaisa !== null ? (
             <div style={{ display: "flex", justifyContent: "space-between" }}>

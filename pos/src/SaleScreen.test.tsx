@@ -769,55 +769,30 @@ describe("SaleScreen (slice 9, added round)", () => {
   });
 
   it("test_ACC_4_split_payment_change_from_cash_part_only", async () => {
-    // A Rs 585.00 bill.
+    // Q-151 (owner, 2026-12-14): with split payments Received is not used; payments above the
+    // bill are change, given back out of the cash payment. A Rs 585.00 bill.
     const bill = [{ pack_id: 41, product_id: 51, name: "Augmentin 625mg", gtin: null, pack_units: 1, pack_price_paisa: 58500 }];
     const api = { ...counterApi(), catalog: vi.fn(async () => bill) };
     render(<SaleScreen api={api} />);
     await addProduct(/augmentin/i);
     expect(total()).toBe("58500");
 
-    // Cash first (Rs 85.00, the rest) and Rs 500 by JazzCash; Rs 1000 received: change Rs 915.
-    chooseMethod(/^cash$/i);
-    addSplitPayment(2, "jazzcash", "500", "JC-1");
-    typeReceived("1000");
-    await waitFor(() => expect(changeShown()).toBe("91500"));
+    // Card first, JazzCash Rs 300 and cash Rs 500 added: Rs 800 for Rs 585, change Rs 215.
+    chooseMethod(/^card$/i);
+    fireEvent.change(screen.getByLabelText(/payment reference/i), { target: { value: "CARD-1" } });
+    addSplitPayment(2, "jazzcash", "300", "JC-1");
+    addSplitPayment(3, "cash", "500");
+    expect(screen.queryByLabelText(/^received/i)).toBeNull();
+    await waitFor(() => expect(changeShown()).toBe("21500"));
 
-    // Received is checked against the cash part only: Rs 100 is enough for Rs 85, change Rs 15.
-    typeReceived("100");
-    await waitFor(() => expect(changeShown()).toBe("1500"));
-
-    // Below the cash part: refused, nothing sent.
-    typeReceived("80");
-    await pay();
-    expect(api.completeSale).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toBeTruthy();
-
-    typeReceived("100");
+    // The card takes nothing; the cash tender is what the shop keeps (Rs 500 less Rs 215).
     await pay();
     expect(api.completeSale).toHaveBeenCalledTimes(1);
     expect(lastDraft(api).tenders).toEqual([
-      { method: "cash", amount_paisa: 8500 },
-      { method: "jazzcash", amount_paisa: 50000, reference: "JC-1" },
+      { method: "jazzcash", amount_paisa: 30000, reference: "JC-1" },
+      { method: "cash", amount_paisa: 28500 },
     ]);
     for (const n of numbersIn(lastDraft(api))) expect(Number.isInteger(n)).toBe(true);
-    cleanup();
-
-    // The owner's case as typed: Rs 1000 received for the Rs 85 cash part, change Rs 915, and the
-    // sale goes through (each method once, Q-141; the first half covers Received below 85).
-    const again = { ...counterApi(), catalog: vi.fn(async () => bill) };
-    render(<SaleScreen api={again} />);
-    await addProduct(/augmentin/i);
-
-    chooseMethod(/^cash$/i);
-    addSplitPayment(2, "jazzcash", "500", "JC-2");
-    typeReceived("1000");
-    await waitFor(() => expect(changeShown()).toBe("91500"));
-    await pay();
-    expect(again.completeSale).toHaveBeenCalledTimes(1);
-    expect(lastDraft(again).tenders).toEqual([
-      { method: "cash", amount_paisa: 8500 },
-      { method: "jazzcash", amount_paisa: 50000, reference: "JC-2" },
-    ]);
   });
 });
 
@@ -826,9 +801,9 @@ describe("SaleScreen (slice 9, added round)", () => {
 //   amount back to the first method (which takes the rest of the total).
 // - Each method appears once on a bill: in every added payment's "Method" select, the option of
 //   a method already used (by the first method or another added payment) is disabled.
-// - Added payments that reach or pass the bill total are refused with a role="alert" message
-//   (payments add up to more than the bill) and nothing is sent. Change (data-testid="change")
-//   is never shown negative.
+// - Q-151 (owner, 2026-12-14) replaces the refusal of payments that reach or pass the bill:
+//   with split payments Received is not used, payments above the bill are change (data-testid
+//   "change") given back out of the cash payment, and refused when no cash payment covers it.
 
 /** A Rs 585.00 bill on the screen. */
 async function bill585() {
@@ -849,14 +824,16 @@ describe("SaleScreen split payment controls (Q-141)", () => {
     const api = await bill585();
     chooseMethod(/^cash$/i);
     addSplitPayment(2, "card", "400", "CARD-1");
-    typeReceived("1000");
-    await waitFor(() => expect(changeShown()).toBe("81500"));
+    // Split payments do not use Received (Q-151); no change on Rs 585 paid exactly.
+    expect(screen.queryByLabelText(/^received/i)).toBeNull();
+    await waitFor(() => expect(changeShown()).toBe("0"));
 
     fireEvent.click(within(splitPayment(2)).getByRole("button", { name: /remove payment/i }));
     await act(async () => {});
     expect(screen.queryByRole("group", { name: /^payment 2$/i })).toBeNull();
 
     // The Rs 400 goes back to cash: change from Rs 1000 on Rs 585 is Rs 415.
+    typeReceived("1000");
     await waitFor(() => expect(changeShown()).toBe("41500"));
     await pay();
     expect(api.completeSale).toHaveBeenCalledTimes(1);
@@ -893,40 +870,25 @@ describe("SaleScreen split payment controls (Q-141)", () => {
     expect(methodOption(2, /^cash$/i).disabled).toBe(false);
   });
 
-  it("test_ACC_4_split_payments_reaching_bill_total_refused", async () => {
-    // The owner's case: Rs 585 bill, cash first with Rs 1000 received, card Rs 700 added.
+  it("test_ACC_4_split_payments_above_bill_give_change_from_cash_only", async () => {
+    // Q-151: Rs 585 bill, cash first, card Rs 700 added. The Rs 115 above the bill could only
+    // come back as cash, but no cash was paid: refused, nothing sent.
     let api = await bill585();
     chooseMethod(/^cash$/i);
     addSplitPayment(2, "card", "700", "CARD-7");
-    typeReceived("1000");
-    await act(async () => {});
-    const shown = screen.queryByTestId("change");
-    if (shown !== null) {
-      const change = Number(paisa(shown));
-      expect(change).toBeGreaterThanOrEqual(0);
-      expect(change).toBeLessThanOrEqual(100000);
-    }
     await pay();
     expect(api.completeSale).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert").textContent).toMatch(/more than the bill/i);
+    expect(screen.getByRole("alert").textContent).toMatch(/only be given from a cash payment/i);
     cleanup();
 
-    // Exactly the total is refused too: the first method would take nothing.
+    // Exactly the total goes through: the first method takes nothing.
     api = await bill585();
     chooseMethod(/^cash$/i);
     addSplitPayment(2, "card", "585", "CARD-8");
-    await pay();
-    expect(api.completeSale).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert").textContent).toMatch(/more than the bill/i);
-
-    // Below the total it goes through.
-    fireEvent.change(within(splitPayment(2)).getByLabelText(/^amount/i), { target: { value: "584" } });
+    await waitFor(() => expect(changeShown()).toBe("0"));
     await pay();
     expect(api.completeSale).toHaveBeenCalledTimes(1);
-    expect(lastDraft(api).tenders).toEqual([
-      { method: "cash", amount_paisa: 100 },
-      { method: "card", amount_paisa: 58400, reference: "CARD-8" },
-    ]);
+    expect(lastDraft(api).tenders).toEqual([{ method: "card", amount_paisa: 58500, reference: "CARD-8" }]);
   });
 });
 
