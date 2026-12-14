@@ -744,3 +744,8 @@ Status: answered 2026-12-14 by the owner.
 ## Q-147 Q-146: Pack and unit names, and the next slice
 Answer (owner, 2026-12-14): the pack name ("Strip", "Box", "Bottle") is a new nullable `pack_name` column on catalogue packs, filled by the CSV import; a blank name keeps "Pack of N". The single-unit name comes from the linked concept's form (Tablet, Capsule, ml for liquids and so on, a fixed map in the POS); unlinked products keep "Unit"; no new column for it. Slice 10 builds Q-128 (one customer per phone, bill name), Q-129 (promo codes), Q-130 (Urdu), Q-131 (own name and photo) and these pack and unit names together, in one branch and one PR, after PR #14 is merged.
 Status: answered 2026-12-14 by the owner.
+
+## Q-148 Rule IDs for slice 10 tests
+Question (arbiter ESCALATE, 2026-12-14): no rule covers Urdu (Q-130), pack and unit names (Q-147) or users editing their own name and photo (Q-131), and every test must be named by a rule ID.
+Answer (owner, 2026-12-14): add LOC-1 (counter language) in `docs/rules/loc.md`, with its traceability row; pack and unit names are tested under CAT-1; own name and photo under PRM-1, which becomes `required` for that part only. The Customers screen and khata payments are not in slice 10; they come in their own slice with their own document type.
+Status: answered 2026-12-14 by the owner.
