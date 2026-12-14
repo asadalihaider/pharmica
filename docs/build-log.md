@@ -904,12 +904,13 @@ Server (PHPUnit):
 - `test_ACC_1_customer_app_role_updates_only_name_phone_and_limit`
 - `test_ACC_1_back_office_customer_statement_with_running_balance`
 
-Shell (cargo test):
-- `test_acc_1_khata_payment_saved_signed_and_queued`
-- `test_acc_1_khata_payment_refused_above_shown_balance`
-- `test_acc_1_khata_payment_refused_for_unknown_or_unlinked_customer`
-- `test_acc_4_khata_payment_non_cash_needs_reference`
-- `test_syn_6_shift_close_v3_counts_khata_payments`
+Shell (cargo test, `tests/khata_payments.rs`; shift and clock tests updated to version 3):
+- `test_ACC_1_khata_payment_saved_signed_and_queued` (receipt printed with the balance after)
+- `test_ACC_1_khata_payment_refused_above_shown_balance`
+- `test_ACC_1_khata_payment_refused_for_unknown_or_unlinked_customer`
+- `test_ACC_4_khata_payment_non_cash_needs_reference`
+- `test_SYN_6_shift_close_v3_counts_khata_payments`
+- `test_ACC_1_customer_rows_for_customers_screen` (last bill and alias from this counter's bills; bills carry `customer_id`)
 
 POS (Vitest):
 - `test_ACC_1_customers_screen_cards_rows_and_panel`
