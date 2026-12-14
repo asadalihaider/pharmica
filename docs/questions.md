@@ -773,3 +773,8 @@ Status: answered 2026-12-14 by the owner.
 Question (owner, 2026-12-14): a phone number should be digits only and in the standard mobile format.
 Answer (owner, 2026-12-14): the counter creates a customer only for a Pakistani mobile number, 11 digits starting 03 ("0300 1234567"); for 10 digits or more in another format the picker shows "Enter a mobile number of 11 digits starting with 03, e.g. 0300 1234567." and offers no new customer. Searching existing customers is unchanged (phone digits contained, or name). The server and contracts keep "digits only" (Q-128): customers already stored with another format stay as they are.
 Status: answered 2026-12-14 by the owner.
+
+## Q-153 ACC-4, Q-141, Q-151: Received and cash on a split payment
+Question (owner, 2026-12-14): with split payments the Received box disappears (Q-151), and cash cannot be added as a split payment when the first payment is cash, though customers often pay a small part in cash and the rest by card.
+Answer (owner, 2026-12-14): with split payments Received stays on screen, shows 0 and is disabled. Cash can always be added as a payment; when the first payment is cash too, the first takes the rest as before and the two cash amounts go out as one cash tender. Every other method is still used once per bill (Q-141). Change on split payments stays as Q-151.
+Status: answered 2026-12-14 by the owner.
