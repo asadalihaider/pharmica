@@ -302,7 +302,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
             </label>
             <div style={{ width: 380, height: 60, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 16px", border: "2px solid #6D4AFF", borderRadius: 14 }}>
               <span style={{ fontSize: 20, fontWeight: 600, color: "#6B7187" }}>Rs</span>
-              <input id="counted" inputMode="numeric" value={counted} onChange={(e) => setCounted(e.target.value)} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
+              <input id="counted" inputMode="numeric" value={counted} onChange={(e) => setCounted(e.target.value.replace(/\D/g, ""))} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
             </div>
             <div style={{ flex: 1 }} />
             <button
@@ -369,7 +369,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
             </label>
             <div style={{ width: 380, height: 60, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 16px", border: "2px solid #6D4AFF", borderRadius: 14 }}>
               <span style={{ fontSize: 20, fontWeight: 600, color: "#6B7187" }}>Rs</span>
-              <input id="float" inputMode="numeric" placeholder="0" value={float} onChange={(e) => setFloat(e.target.value)} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
+              <input id="float" inputMode="numeric" placeholder="0" value={float} onChange={(e) => setFloat(e.target.value.replace(/\D/g, ""))} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
             </div>
             {wrongClock && (
               <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 14px", borderRadius: 12, background: "#FFF3E6", color: "#9A4A0A", fontSize: 14 }}>
@@ -406,7 +406,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
         </label>
         <div style={{ height: 52, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 14px", background: "#F6F7FB", borderRadius: 12 }}>
           <span style={{ fontSize: 17, fontWeight: 600, color: "#6B7187" }}>Rs</span>
-          <input id="pamount" inputMode="numeric" value={payoutAmount} onChange={(e) => setPayoutAmount(e.target.value)} style={{ width: "100%", minWidth: 0, border: 0, background: "transparent", fontSize: 20, fontWeight: 600 }} />
+          <input id="pamount" inputMode="numeric" value={payoutAmount} onChange={(e) => setPayoutAmount(e.target.value.replace(/\D/g, ""))} style={{ width: "100%", minWidth: 0, border: 0, background: "transparent", fontSize: 20, fontWeight: 600 }} />
         </div>
         <span style={{ marginTop: 4, fontSize: 13, fontWeight: 500 }}>{t("Reason")}</span>
         <div role="group" aria-label={t("Reason")} style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>

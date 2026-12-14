@@ -217,7 +217,7 @@ export function LockScreen({
               autoFocus
               maxLength={6}
               value={pin}
-              onChange={(e) => setPin(e.target.value)}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
               onKeyDown={(e) => {
                 if (e.key === "Enter") void unlock();
               }}

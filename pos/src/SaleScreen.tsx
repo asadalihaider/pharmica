@@ -1013,7 +1013,7 @@ export function SaleScreen({
                           aria-label={t("Quantity")}
                           inputMode="numeric"
                           value={line.quantity}
-                          onChange={(e) => updateLine(line, { quantity: e.target.value })}
+                          onChange={(e) => updateLine(line, { quantity: e.target.value.replace(/\D/g, "") })}
                           style={{ width: 34, height: 24, border: 0, padding: 0, textAlign: "center", fontSize: 14, fontWeight: 600, color: "#1E2235", background: "transparent" }}
                         />
                         <button type="button" aria-label={t("One more")} onClick={() => step(line, 1)} style={{ width: 24, height: 24, border: 0, borderRadius: 6, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14 }}>
@@ -1060,7 +1060,7 @@ export function SaleScreen({
                 <label htmlFor="received" style={{ whiteSpace: "nowrap" }}>
                   {t("Received Rs")}
                 </label>
-                <input size={4} id="received" inputMode="numeric" value={received} onChange={(e) => setReceived(e.target.value)} style={{ ...boxInput, textAlign: "right", paddingRight: 6 }} />
+                <input size={4} id="received" inputMode="numeric" value={received} onChange={(e) => setReceived(e.target.value.replace(/\D/g, ""))} style={{ ...boxInput, textAlign: "right", paddingRight: 6 }} />
               </div>
             )}
             {(method === "card" || method === "transfer") && (
@@ -1071,7 +1071,7 @@ export function SaleScreen({
             {method === "credit" && <div style={{ ...box, background: "#F8F8FC" }}>{t("On khata")}</div>}
             <div style={box}>
               <label htmlFor="disc">{t("Discount")}</label>
-              <input size={4} id="disc" inputMode="numeric" placeholder="0" value={discount} onChange={(e) => setDiscount(e.target.value)} style={{ ...boxInput, textAlign: "right" }} />
+              <input size={4} id="disc" inputMode="numeric" placeholder="0" value={discount} onChange={(e) => setDiscount(e.target.value.replace(/\D/g, ""))} style={{ ...boxInput, textAlign: "right" }} />
               <div style={{ display: "flex", background: "#F1F2F7", borderRadius: 7, padding: 2 }}>
                 <button type="button" aria-pressed={!discountInPercent} onClick={() => setDiscountInPercent(false)} style={seg(!discountInPercent)}>
                   Rs
@@ -1120,7 +1120,7 @@ export function SaleScreen({
                   <label htmlFor={`amount-${s.id}`} style={{ whiteSpace: "nowrap" }}>
                     {t("Amount Rs")}
                   </label>
-                  <input size={4} id={`amount-${s.id}`} inputMode="numeric" value={s.amount} onChange={(e) => updateSplit(s.id, { amount: e.target.value })} style={{ ...boxInput, textAlign: "right" }} />
+                  <input size={4} id={`amount-${s.id}`} inputMode="numeric" value={s.amount} onChange={(e) => updateSplit(s.id, { amount: e.target.value.replace(/\D/g, "") })} style={{ ...boxInput, textAlign: "right" }} />
                   <button
                     type="button"
                     aria-label={t("Remove payment")}
