@@ -99,6 +99,7 @@ class RowLevelSecurityTest extends TestCase
             $device = $this->makeDevice($tenant);
             $this->makeEnrolmentCodeRow($tenant, $userId);
             $this->makeRecoveryKeyRows($tenant, $device);
+            $this->makePromoCodeRow($tenant);
             $this->makeBatch($tenant, $product['product_id']);
             $customer = $this->makeCustomer($tenant);
             $this->makePurchaseRows($tenant, $userId, $product);
@@ -136,6 +137,16 @@ class RowLevelSecurityTest extends TestCase
                 $this->assertEquals([(object) ['tenant_id' => $acmeId]], $visible, "{$table} leaks another tenant's rows.");
             }
         });
+    }
+
+    /** One promo code, with columns as in core-tables.md promo_codes (slice 10, Q-129). */
+    private function makePromoCodeRow(array $tenant): void
+    {
+        $this->fixture()->insert(
+            "insert into promo_codes (tenant_id, legal_entity_id, branch_id, code, percent_off, cap_paisa, valid_from, valid_to, active, created_at, updated_at)
+             values (?, ?, ?, 'PILOT10', 10, 10000, '2026-12-01', '2026-12-31', true, now(), now())",
+            [$tenant['tenant_id'], $tenant['legal_entity_id'], $tenant['branch_id']],
+        );
     }
 
     /** One unbound enrolment code, with columns as in core-tables.md enrolment_codes (Q-058). */

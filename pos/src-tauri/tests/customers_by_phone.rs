@@ -132,7 +132,7 @@ fn test_ACC_1_local_customer_linked_by_phone_from_credit_limits() {
         (10_000, 200, 9_800)
     );
     assert_eq!(
-        only(search(&mut rig, "1234567"), "by phone").customer,
+        only(search(&mut rig, "03001234567"), "by phone").customer,
         existing(IMRAN_ON_SERVER)
     );
 

@@ -144,7 +144,7 @@ class ProfileTest extends TestCase
         $this->assertNull($this->profileRow($noPin)->name);
 
         // No device token: 401.
-        $this->postJson('/api/v1/users/profile', $this->request($this->sana, '2468', 'Sana Khan', null))->assertStatus(401);
+        $this->withoutToken()->postJson('/api/v1/users/profile', $this->request($this->sana, '2468', 'Sana Khan', null))->assertStatus(401);
 
         $this->assertEquals($before, $this->profileRow($this->sana));
 

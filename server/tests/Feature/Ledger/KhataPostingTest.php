@@ -322,7 +322,7 @@ class KhataPostingTest extends TestCase
                 $this->cash(100),
                 ['method' => 'card', 'amount_paisa' => 100, 'reference' => 'C-1'],
                 $this->udhaar(296),
-            ], $this->newCustomer($uuid), body: ['cash_rounding_paisa' => -4, 'total_paisa' => 496]);
+            ], $this->newCustomer($uuid, phone: '0300123456'.$sequence), body: ['cash_rounding_paisa' => -4, 'total_paisa' => 496]);
 
             $this->failLedgerWritesOn($table);
             try {

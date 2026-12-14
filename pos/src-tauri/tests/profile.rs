@@ -105,6 +105,19 @@ fn test_PRM_1_my_profile_save_asks_for_pin_and_sends_name_and_photo() {
     assert_eq!(me(&mut rig).name, "Sana Khan");
     let tried = profile_requests(&rig).len();
     rig.server.with(|s| s.online = true);
+    // A real server re-sends the saved name (and no photo) with the user's new change_xid.
+    serve_cashiers(
+        &rig.server,
+        vec![
+            cashier_item(CASHIER_USER_ID, "Sana Khan", "cashier", PIN_HASH),
+            cashier_item(
+                MANAGER_USER_ID,
+                "manager@acme.example",
+                "manager",
+                PIN_1357_HASH,
+            ),
+        ],
+    );
     rig.pos().sync().expect("sync");
     assert_eq!(profile_requests(&rig).len(), tried, "not re-sent by a sync");
 
