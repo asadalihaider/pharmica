@@ -438,7 +438,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/ServerMeta"
         - type: object
-          required: [cursor, full, changes, posted_through, recovery_public_key, lease_public_key, lease, max_discount_percent]
+          required: [cursor, full, changes, posted_through, recovery_public_key, lease_public_key, lease, max_discount_percent, store_name]
           properties:
             max_discount_percent:
               type: integer
@@ -446,6 +446,10 @@ components:
               maximum: 100
               description: The store's bill discount limit in whole percent (default 0); sent on every response, full or incremental. The counter refuses a bill discount above it (PRM-2, Q-127, Q-132).
               x-rule: [PRM-2]
+            store_name:
+              type: string
+              description: The store's name (`tenants.name`); sent on every response, full or incremental. The counter shows it in the top bar and on the lock screen (Q-146).
+              x-rule: [SYN-5]
             lease_public_key:
               allOf: [{ $ref: "#/components/schemas/Base64Url" }]
               description: Ed25519 public key that verifies licence leases, also sent here so a device registered before slice 7 gets it at its next pull (SYN-4, Q-086).

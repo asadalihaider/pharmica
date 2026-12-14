@@ -38,6 +38,7 @@ Not tenant-owned; the application role reads only the row matching `app.tenant_i
 | `tax_profile` | text, `CHECK IN ('unregistered','registered')`, default `unregistered` | no | D10 (Q-094) |
 | `paid_through_date` | date | yes | SYN-4, PRM-6 (Q-078; null until billing records a payment, Q-083) |
 | `max_discount_percent` | integer, `CHECK BETWEEN 0 AND 100`, default 0 | no | PRM-2 (Q-127, Q-132; the owner sets it on the store screen, column `UPDATE` for the application role; sent at the top level of `/sync/state`) |
+| `name` | text, not null | no | TEN-2, SYN-5 (Q-146; set by `tenants:create --name`, default the slug; the owner changes it on the store screen, column `UPDATE` for the application role; sent as `store_name` in `/sync/state`) |
 
 `expires_at` of a lease is the earlier of `issued_at` + 14 days and the end of `paid_through_date` + `LICENCE_GRACE_DAYS` (config, default 7), in Asia/Karachi. While `paid_through_date` is null, only the 14-day cap applies (Q-083).
 
