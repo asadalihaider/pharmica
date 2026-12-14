@@ -18,6 +18,8 @@ pub struct Cashier {
     pub user_id: i64,
     pub name: String,
     pub role: String,
+    /// The user's photo as base64url (a square JPEG or PNG), or None (PRM-1, Q-131).
+    pub photo: Option<String>,
 }
 
 /// Whether a role may change the device's settings, such as the journal folder (Q-088).

@@ -17,7 +17,7 @@ use crate::Error;
 /// Name of the database key in secure storage.
 pub const DATABASE_KEY: &str = "pharmica-pos-database-key";
 
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 
 const SCHEMA: &str = "
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -137,6 +137,23 @@ const SCHEMA_V5: &str = "
     ALTER TABLE products ADD COLUMN pinned_at_ms INTEGER;
 ";
 
+/// Schema version 6 (slice 10; ACC-1, PRM-1, PRM-2, CAT-1, LOC-1; Q-128 to Q-131, Q-147): the
+/// catalogue name of each pack, the photo of each cashier (base64url as `/sync/state` sends it)
+/// and the store's promo codes, active or not. The counter's language is a `meta` entry.
+const SCHEMA_V6: &str = "
+    ALTER TABLE packs ADD COLUMN pack_name TEXT;
+    ALTER TABLE cashiers ADD COLUMN photo TEXT;
+    CREATE TABLE promo_codes (
+        id INTEGER PRIMARY KEY,
+        code TEXT NOT NULL,
+        percent_off INTEGER NOT NULL,
+        cap_paisa INTEGER NOT NULL,
+        valid_from TEXT NOT NULL,
+        valid_to TEXT NOT NULL,
+        active INTEGER NOT NULL
+    );
+";
+
 /// A document the shell holds (SYN-5).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeldDocument {
@@ -202,7 +219,8 @@ impl LocalDb {
             }
             let step = |from: i64, sql: &'static str| if version < from { sql } else { "" };
             // An existing database lacks state that only a full pull fills in (customer names and
-            // phones from version 3, cashiers from version 4): drop the state cursor so the next
+            // phones from version 3, cashiers from version 4, pack names, photos and promo codes
+            // from version 6): drop the state cursor so the next
             // pull is a full pull (SYN-5, Q-074, Q-075, Q-079).
             let refill = if version >= 1 {
                 "DELETE FROM meta WHERE key = 'cursor';"
@@ -210,12 +228,13 @@ impl LocalDb {
                 ""
             };
             conn.execute_batch(&format!(
-                "BEGIN IMMEDIATE; {} {} {} {} {} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;",
+                "BEGIN IMMEDIATE; {} {} {} {} {} {} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;",
                 step(1, SCHEMA),
                 step(2, SCHEMA_V2),
                 step(3, SCHEMA_V3),
                 step(4, SCHEMA_V4),
                 step(5, SCHEMA_V5),
+                step(6, SCHEMA_V6),
             ))?;
         }
 

@@ -13,8 +13,8 @@ use crate::printer::Printer;
 use crate::transport::HttpTransport;
 use crate::{
     Bill, BillDetail, BillDiscount, Cashier, CatalogPack, ClockCheck, CompletedPayout,
-    CustomerInput, CustomerSummary, Identity, PayoutInput, Pos, SaleInput, SaleLineInput, Shift,
-    ShiftClosing, ShiftSummary, TenderInput, TodaySales,
+    CustomerInput, CustomerSummary, Identity, PayoutInput, Pos, PromoCode, SaleInput,
+    SaleLineInput, Shift, ShiftClosing, ShiftSummary, TenderInput, TodaySales,
 };
 
 type Shell = Arc<Mutex<Pos>>;
@@ -34,6 +34,12 @@ struct SaleDraft {
     cash_rounding_paisa: i64,
     #[serde(default)]
     bill_discount: Option<BillDiscount>,
+    /// The name printed on the bill (ACC-1, Q-128).
+    #[serde(default)]
+    bill_name: Option<String>,
+    /// The promo code applied, as stored (PRM-2, Q-129).
+    #[serde(default)]
+    promo_code: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -125,6 +131,8 @@ async fn complete_sale(
             customer: sale.customer,
             cash_rounding_paisa: sale.cash_rounding_paisa,
             bill_discount: sale.bill_discount,
+            bill_name: sale.bill_name,
+            promo_code: sale.promo_code,
         };
         let done = pos.complete_sale(&input)?;
         Ok(Completed {
@@ -380,6 +388,41 @@ async fn set_journal_folder(shell: tauri::State<'_, Shell>, folder: String) -> R
     .await
 }
 
+/// This counter's language, "en" or "ur" (LOC-1, Q-130).
+#[tauri::command]
+async fn language(shell: tauri::State<'_, Shell>) -> Result<String, String> {
+    with_shell(shell.inner().clone(), |pos| pos.language()).await
+}
+
+/// Chooses this counter's language; anyone at the counter may (LOC-1, Q-130).
+#[tauri::command]
+async fn set_language(shell: tauri::State<'_, Shell>, language: String) -> Result<(), String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.set_language(&language)
+    })
+    .await
+}
+
+/// The store's promo codes, active or not, applied offline (PRM-2, Q-129).
+#[tauri::command]
+async fn promo_codes(shell: tauri::State<'_, Shell>) -> Result<Vec<PromoCode>, String> {
+    with_shell(shell.inner().clone(), |pos| pos.promo_codes()).await
+}
+
+/// The signed-in user's own name and photo, online and checked with their PIN (PRM-1, Q-131).
+#[tauri::command]
+async fn update_profile(
+    shell: tauri::State<'_, Shell>,
+    name: String,
+    photo: Option<String>,
+    pin: String,
+) -> Result<Cashier, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.update_profile(&name, photo.as_deref(), &pin)
+    })
+    .await
+}
+
 /// No receipt printer on this platform; sales are still saved.
 #[cfg(not(windows))]
 struct NoPrinter;
@@ -453,7 +496,11 @@ pub fn run() {
             unlock,
             status,
             may_change_settings,
-            set_journal_folder
+            set_journal_folder,
+            language,
+            set_language,
+            promo_codes,
+            update_profile
         ])
         .run(tauri::generate_context!())
         .expect("error while running the PharmicaPro shell");

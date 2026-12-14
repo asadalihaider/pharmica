@@ -194,6 +194,48 @@ pub struct SaleInput {
     /// (PRM-2, Q-127).
     #[serde(default)]
     pub bill_discount: Option<BillDiscount>,
+    /// The name printed on this bill, such as a family member buying on the customer's khata:
+    /// 1 to 80 characters, sent as `bill_name` and printed on the receipt (ACC-1, Q-128).
+    #[serde(default)]
+    pub bill_name: Option<String>,
+    /// A promo code as stored (upper case), applied offline: its amount is added to the bill
+    /// discount and spread with it, and it does not count against the store's limit (PRM-2,
+    /// Q-129, Q-150).
+    #[serde(default)]
+    pub promo_code: Option<String>,
+}
+
+/// A promo code of the store from `/sync/state` (sync-api.yaml PromoCodeItem; PRM-2, Q-129):
+/// dates are inclusive business dates, "YYYY-MM-DD".
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromoCode {
+    pub id: i64,
+    pub code: String,
+    pub percent_off: i64,
+    pub cap_paisa: i64,
+    pub valid_from: String,
+    pub valid_to: String,
+    pub active: bool,
+}
+
+/// Longest bill name (sale.schema.json bill_name, Q-128).
+const MAX_BILL_NAME_CHARS: usize = 80;
+
+/// The counter languages (LOC-1, Q-130).
+const LANGUAGES: [&str; 2] = ["en", "ur"];
+
+/// The promo on a bill: `min(cap, floor((subtotal - bill discount) x percent / 100))` (Q-150).
+fn promo_paisa(code: &PromoCode, after_discount: i64) -> i64 {
+    let share =
+        i128::from(after_discount.max(0)) * i128::from(code.percent_off.clamp(0, 100)) / 100;
+    i64::try_from(share)
+        .unwrap_or(i64::MAX)
+        .min(code.cap_paisa.max(0))
+}
+
+/// The digits of a phone number, everything else dropped (Q-128, Q-150).
+fn phone_digits(phone: &str) -> String {
+    phone.chars().filter(char::is_ascii_digit).collect()
 }
 
 /// A bill discount as the cashier types it: paisa, or a whole percent of the subtotal (Q-127).
@@ -382,6 +424,8 @@ pub struct CatalogPack {
     pub pack_price_paisa: i64,
     /// The product's dosage form; None for a product with no concept (Q-136).
     pub form: Option<String>,
+    /// The pack's catalogue name ("Strip", "Box", "Bottle"); None shows "Pack of N" (CAT-1, Q-147).
+    pub pack_name: Option<String>,
 }
 
 struct PricedLine {
@@ -550,7 +594,7 @@ impl Pos {
     /// Packs that can be sold, from synced state.
     pub fn catalog(&self) -> Result<Vec<CatalogPack>, Error> {
         let sql = format!(
-            "SELECT k.id, k.product_id, p.name, k.gtin, k.pack_units, {MRP_SQL}, pp.selling_price_paisa, p.form
+            "SELECT k.id, k.product_id, p.name, k.gtin, k.pack_units, {MRP_SQL}, pp.selling_price_paisa, p.form, k.pack_name
              FROM packs k JOIN products p ON p.id = k.product_id
              LEFT JOIN pack_prices pp ON pp.pack_id = k.id
              ORDER BY p.pinned_at_ms IS NULL, p.pinned_at_ms, p.name, k.product_id, k.id"
@@ -568,6 +612,7 @@ impl Pos {
                 r.get::<_, i64>(7)?,
                 r.get::<_, Option<i64>>(8)?,
                 r.get::<_, Option<String>>(9)?,
+                r.get::<_, Option<String>>(10)?,
             ))
         })?;
         let mut packs = Vec::new();
@@ -583,6 +628,7 @@ impl Pos {
                 reference,
                 branch,
                 form,
+                pack_name,
             ) = row?;
             let mrp = pack_mrp(batch_mrp, pack_units, largest, reference)?;
             packs.push(CatalogPack {
@@ -593,6 +639,7 @@ impl Pos {
                 pack_units,
                 pack_price_paisa: pack_price(branch, mrp),
                 form,
+                pack_name,
             });
         }
         Ok(packs)
@@ -649,6 +696,20 @@ impl Pos {
         if sale.cash_rounding_paisa.abs() > MAX_MONEY {
             return Err(Error::Invalid("cash rounding out of range".into()));
         }
+        let bill_name = match sale.bill_name.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(name) if name.chars().count() > MAX_BILL_NAME_CHARS => {
+                return Err(Error::Invalid(format!(
+                    "a name on the bill is at most {MAX_BILL_NAME_CHARS} characters"
+                )))
+            }
+            Some(name) => Some(name.to_string()),
+        };
+        let promo = sale
+            .promo_code
+            .as_deref()
+            .map(|code| self.promo_for(code))
+            .transpose()?;
         let mut lines = sale
             .lines
             .iter()
@@ -663,6 +724,12 @@ impl Pos {
             subtotal,
             self.max_discount_percent()?,
         )?;
+        // The promo comes after the typed discount and is spread with it; the store's limit
+        // checks the typed discount only (PRM-2, Q-129, Q-150).
+        let promo_off = promo
+            .as_ref()
+            .map_or(0, |code| promo_paisa(code, subtotal - discount));
+        let discount = discount + promo_off;
         let amounts: Vec<i64> = lines.iter().map(|l| l.amount_paisa).collect();
         for (line, share) in lines.iter_mut().zip(spread_discount(&amounts, discount)) {
             line.discount_paisa = share;
@@ -730,6 +797,12 @@ impl Pos {
         if let Some(customer) = customer {
             body["customer"] = customer;
         }
+        if let Some(name) = &bill_name {
+            body["bill_name"] = json!(name);
+        }
+        if let Some(code) = &promo {
+            body["promo_code"] = json!(code.code);
+        }
 
         let saved = self.save_document(
             &identity,
@@ -793,6 +866,8 @@ impl Pos {
                 .collect(),
             discount_paisa: discount,
             total_paisa,
+            bill_name,
+            promo_code: promo.map(|code| code.code),
         };
         let printed = self.printer.print(&printer::escpos(&receipt, true)).is_ok();
 
@@ -1028,6 +1103,14 @@ impl Pos {
             lines,
             discount_paisa,
             total_paisa: int(body, "total_paisa")?,
+            bill_name: body
+                .get("bill_name")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            promo_code: body
+                .get("promo_code")
+                .and_then(Value::as_str)
+                .map(str::to_string),
         };
         self.printer
             .print(&printer::escpos(&receipt, false))
@@ -1359,11 +1442,18 @@ impl Pos {
     /// Customers whose name or phone contains `query`, ignoring case: the synced customers
     /// and this device's customers not yet linked to a server ID (SYN-1, Q-073, Q-075). A
     /// linked customer appears once, as the existing customer. Never calls the transport.
+    ///
+    /// A query with digits is a phone search: the customers whose phone holds those digits,
+    /// spaces and dashes ignored on both sides. Any other query searches names (Q-150).
     pub fn search_customers(&self, query: &str) -> Result<Vec<CustomerSummary>, Error> {
         let needle = query.trim().to_lowercase();
+        let digits = phone_digits(&needle);
         let matches = |name: &str, phone: Option<&str>| {
-            name.to_lowercase().contains(&needle)
-                || phone.is_some_and(|p| p.to_lowercase().contains(&needle))
+            if digits.is_empty() {
+                name.to_lowercase().contains(&needle)
+            } else {
+                phone.is_some_and(|p| phone_digits(p).contains(&digits))
+            }
         };
         let identity = self.identity()?;
         let mut found = Vec::new();
@@ -1883,7 +1973,7 @@ impl Pos {
             tx.execute_batch(
                 "DELETE FROM products; DELETE FROM packs; DELETE FROM pack_prices;
                  DELETE FROM batches; DELETE FROM stock; DELETE FROM credit_limits;
-                 DELETE FROM cashiers;",
+                 DELETE FROM cashiers; DELETE FROM promo_codes;",
             )?;
         }
         for p in list(changes, "products") {
@@ -1904,15 +1994,16 @@ impl Pos {
         }
         for k in list(changes, "packs") {
             tx.execute(
-                "INSERT OR REPLACE INTO packs (id, product_id, gtin, pack_units, conversion_version, reference_mrp_paisa)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT OR REPLACE INTO packs (id, product_id, gtin, pack_units, conversion_version, reference_mrp_paisa, pack_name)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
                     int(k, "id")?,
                     int(k, "product_id")?,
                     k.get("gtin").and_then(Value::as_str),
                     int(k, "pack_units")?,
                     int(k, "conversion_version")?,
-                    int(k, "reference_mrp_paisa")?
+                    int(k, "reference_mrp_paisa")?,
+                    k.get("pack_name").and_then(Value::as_str)
                 ],
             )?;
         }
@@ -1967,15 +2058,29 @@ impl Pos {
                 )?;
             }
         }
-        // Cashiers who can unlock the POS offline; a full pull replaces them (SYN-7, Q-079).
+        // A customer created on this device whose phone a server customer already had posts
+        // against that customer and never arrives by its client_uuid: it is linked by the
+        // phone's digits instead (Q-128, Q-149).
+        link_local_customers_by_phone(&tx)?;
+        // Cashiers who can unlock the POS offline; a full pull replaces them (SYN-7, Q-079),
+        // with their names and photos (PRM-1, Q-131).
         for c in list(changes, "cashiers") {
+            keep_cashier(&tx, c)?;
+        }
+        // Every promo code of the store, active or not; a re-sent code replaces the one kept
+        // (PRM-2, Q-129).
+        for p in list(changes, "promo_codes") {
             tx.execute(
-                "INSERT OR REPLACE INTO cashiers (user_id, name, role, pin_hash) VALUES (?1, ?2, ?3, ?4)",
+                "INSERT OR REPLACE INTO promo_codes (id, code, percent_off, cap_paisa, valid_from, valid_to, active)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
-                    int(c, "user_id")?,
-                    string(c, "name")?,
-                    string(c, "role")?,
-                    string(c, "pin_hash")?
+                    int(p, "id")?,
+                    string(p, "code")?,
+                    int(p, "percent_off")?,
+                    int(p, "cap_paisa")?,
+                    string(p, "valid_from")?,
+                    string(p, "valid_to")?,
+                    boolean(p, "active")
                 ],
             )?;
         }
@@ -2192,15 +2297,138 @@ impl Pos {
         let mut stmt = self
             .db
             .conn
-            .prepare("SELECT user_id, name, role FROM cashiers ORDER BY name, user_id")?;
+            .prepare("SELECT user_id, name, role, photo FROM cashiers ORDER BY name, user_id")?;
         let rows = stmt.query_map([], |r| {
             Ok(Cashier {
                 user_id: r.get(0)?,
                 name: r.get(1)?,
                 role: r.get(2)?,
+                photo: r.get(3)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The user who unlocked the POS changes their own display name and photo (PRM-1, Q-131,
+    /// Q-149): online only and never queued, checked on the server with their PIN. On success the
+    /// answer's cashier is kept like a `/sync/state` cashiers item, so the new name and photo show
+    /// at once; a refusal changes nothing kept. `photo` is base64url, None to remove it.
+    pub fn update_profile(
+        &mut self,
+        name: &str,
+        photo: Option<&str>,
+        pin: &str,
+    ) -> Result<Cashier, Error> {
+        let Some(user_id) = self.lock.user(self.clock.monotonic()) else {
+            return Err(Error::Locked);
+        };
+        let identity = self.require_identity()?;
+        self.lock.input(self.clock.monotonic());
+        let body = serde_json::to_vec(&json!({
+            "user_id": user_id,
+            "pin": pin,
+            "name": name,
+            "photo": photo,
+        }))?;
+        let (status, raw) = self.call(
+            "POST",
+            "/users/profile",
+            Vec::new(),
+            Some(identity.device_token.clone()),
+            Some(body),
+        )?;
+        let reply = Self::ok_json(status, &raw)?;
+        let cashier = reply
+            .get("cashier")
+            .filter(|c| c.is_object())
+            .ok_or_else(|| Error::Protocol("cashier missing".into()))?;
+        let tx = self.db.conn.transaction()?;
+        keep_cashier(&tx, cashier)?;
+        tx.commit()?;
+        Ok(Cashier {
+            user_id: int(cashier, "user_id")?,
+            name: string(cashier, "name")?,
+            role: string(cashier, "role")?,
+            photo: nullable_string(cashier, "photo")?.map(str::to_string),
+        })
+    }
+
+    /// This counter's language, "en" or "ur"; "en" until one is chosen (LOC-1, Q-130). Kept in
+    /// the device database and never sent to the server.
+    pub fn language(&self) -> Result<String, Error> {
+        Ok(self
+            .db
+            .meta("language")?
+            .filter(|l| LANGUAGES.contains(&l.as_str()))
+            .unwrap_or_else(|| "en".to_string()))
+    }
+
+    /// Chooses this counter's language: "en" or "ur". Anyone at the counter may (LOC-1).
+    pub fn set_language(&mut self, language: &str) -> Result<(), Error> {
+        if !LANGUAGES.contains(&language) {
+            return Err(Error::Invalid(format!(
+                "the language is en or ur, not {language:?}"
+            )));
+        }
+        self.db.set_meta("language", language)
+    }
+
+    /// The store's promo codes from `/sync/state`, active or not, for the sale screen (PRM-2).
+    pub fn promo_codes(&self) -> Result<Vec<PromoCode>, Error> {
+        let mut stmt = self.db.conn.prepare(
+            "SELECT id, code, percent_off, cap_paisa, valid_from, valid_to, active FROM promo_codes ORDER BY code",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(PromoCode {
+                id: r.get(0)?,
+                code: r.get(1)?,
+                percent_off: r.get(2)?,
+                cap_paisa: r.get(3)?,
+                valid_from: r.get(4)?,
+                valid_to: r.get(5)?,
+                active: r.get::<_, i64>(6)? != 0,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The promo code a sale names, when it is kept, active and the bill's business date is from
+    /// its first to its last day (PRM-2, Q-129, Q-150); otherwise the sale is refused.
+    fn promo_for(&self, code: &str) -> Result<PromoCode, Error> {
+        let valid_text = !code.is_empty()
+            && code.len() <= 20
+            && code
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+        let invalid = || Error::Invalid(format!("the promo code {code} is not valid"));
+        if !valid_text {
+            return Err(invalid());
+        }
+        let promo = self
+            .promo_codes()?
+            .into_iter()
+            .find(|p| p.code == code)
+            .ok_or_else(invalid)?;
+        let date = self.next_business_date()?;
+        if !promo.active || date < promo.valid_from || date > promo.valid_to {
+            return Err(invalid());
+        }
+        Ok(promo)
+    }
+
+    /// The business date a document saved now gets: the open shift's, else today's local date,
+    /// as the shift a sale opens would have (SYN-8, Q-064).
+    fn next_business_date(&self) -> Result<String, Error> {
+        let open: Option<String> = self
+            .db
+            .conn
+            .query_row(
+                "SELECT business_date FROM shifts WHERE closing_doc_id IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(open.unwrap_or_else(|| clock::local(self.clock.wall(), self.utc_offset_minutes).1))
     }
 
     /// Whether the POS is unlocked by an owner or manager, who may change its settings (Q-088).
@@ -2697,6 +2925,55 @@ fn new_customer_summary(client_uuid: String, name: String, phone: String) -> Cus
         balance_paisa: 0,
         credit_remaining_paisa: 0,
     }
+}
+
+/// Keeps one sync-api.yaml CashierItem, from `/sync/state` or a profile change (SYN-7, PRM-1).
+fn keep_cashier(tx: &rusqlite::Transaction<'_>, c: &Value) -> Result<(), Error> {
+    tx.execute(
+        "INSERT OR REPLACE INTO cashiers (user_id, name, role, pin_hash, photo) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            int(c, "user_id")?,
+            string(c, "name")?,
+            string(c, "role")?,
+            string(c, "pin_hash")?,
+            nullable_string(c, "photo")?
+        ],
+    )?;
+    Ok(())
+}
+
+/// Links each local customer not yet linked to the cached customer whose phone has the same
+/// digits (Q-128, Q-149).
+fn link_local_customers_by_phone(tx: &rusqlite::Transaction<'_>) -> Result<(), Error> {
+    let unlinked: Vec<(String, String)> = {
+        let mut stmt =
+            tx.prepare("SELECT client_uuid, phone FROM local_customers WHERE customer_id IS NULL")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    if unlinked.is_empty() {
+        return Ok(());
+    }
+    let synced: Vec<(i64, String)> = {
+        let mut stmt = tx.prepare(
+            "SELECT customer_id, phone FROM credit_limits WHERE phone IS NOT NULL ORDER BY customer_id",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    for (client_uuid, phone) in unlinked {
+        let digits = phone_digits(&phone);
+        if digits.is_empty() {
+            continue;
+        }
+        if let Some((customer_id, _)) = synced.iter().find(|(_, p)| phone_digits(p) == digits) {
+            tx.execute(
+                "UPDATE local_customers SET customer_id = ?1 WHERE client_uuid = ?2",
+                params![customer_id, client_uuid],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn set_meta_in(tx: &rusqlite::Transaction<'_>, key: &str, value: &str) -> Result<(), Error> {
