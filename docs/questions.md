@@ -698,3 +698,17 @@ Status: answered 2026-12-14 (bug fix).
 ## Q-139 Slice 9: Screen tweaks after trying the app
 Answer (owner, 2026-12-14, after using the app on the Mac): the lock screen lists the counter's staff as cards (name from the email until slice 13) with the PIN as six boxes and a number pad; a Log out button sits in the top bar (log out and lock both lock the counter, SYN-7); popovers open under their button and close on an outside click or Esc; dialogs close on a backdrop click or Esc. UI only; no rule change.
 Status: answered 2026-12-14 by the owner.
+
+## Q-140 SYN-2, Q-077: Journal folder on the counter's own disk
+Question: the shell refuses a journal folder on the database's volume (Q-077), so on a Mac with no USB stick the owner cannot set one; the owner asked about Google Drive.
+Options seen: (1) accept any folder, including a Google Drive for desktop folder (the journal is sealed, so a cloud copy is safe), with a warning banner when it is on the database's volume; (2) keep the refusal; (3) built-in Google Drive upload (sign-in, API, new dependency).
+Status: answered 2026-12-14 by the owner: option 1. SYN-2 in docs/rules/syn.md amended. A same-volume folder is written to as usual and reports `journal_status` `ok` (no contract change); the counter shows a non-blocking banner saying the journal is on the same disk. The server sync stays the off-site copy.
+
+## Q-141 ACC-4, Q-134, Q-138: Split payment controls
+Question: on the counter an added payment cannot be removed, cash can be chosen twice, and payments larger than the bill left the first method with a negative share, so the change showed negative.
+Answer (orchestrator, 2026-12-14, within ACC-4 and Q-134; owner asked for a fix): each added payment has a Remove button; each method appears once on a bill (a method already used is disabled in the other selects, including the first method); the first method takes the rest, and added payments that reach or pass the bill total are refused ("payments add up to more than the bill"); Received belongs to the one cash payment, change = Received − that cash amount, never negative (Received below it is refused, Q-138).
+Status: answered 2026-12-14; owner to confirm on the Mac.
+
+## Q-142 Slice 9: More screen tweaks after trying the app
+Answer (owner, 2026-12-14): the Bills and Shift screens fill the full width; Log out is an icon-only button at the bottom of the left menu (as in the design) that locks the counter, and the top-bar Log out button goes; a product already on the bill keeps a highlighted border on its card. Amends Q-139.
+Status: answered 2026-12-14 by the owner.
