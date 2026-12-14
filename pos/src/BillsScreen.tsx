@@ -21,6 +21,8 @@ export type Bill = {
   synced: boolean;
   /** The bill's customer by name; null or absent for a walk-in. */
   customer_name?: string | null;
+  /** The bill's customer, when the counter knows the server ID (the Customers screen's filter). */
+  customer_id?: number | null;
   /** How many lines the bill has. */
   item_count?: number;
   /** Tender methods, each once, in the order paid. */
@@ -111,11 +113,16 @@ export function BillsScreen({
   api,
   refreshKey = 0,
   businessDate = localYmd(),
+  customer = null,
+  onClearCustomer,
 }: {
   api: BillsApi;
   refreshKey?: number;
   /** The counter's business date, YYYY-MM-DD (Q-145); the local date when not given. */
   businessDate?: string;
+  /** Only this customer's bills, on any day (the Customers screen's "See this customer's bills"). */
+  customer?: { customer_id: number; name: string } | null;
+  onClearCustomer?(): void;
 }) {
   const [bills, setBills] = useState<Bill[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -138,7 +145,9 @@ export function BillsScreen({
 
   const q = search.trim().toLowerCase();
   const shown = (bills ?? []).filter(
-    (b) => onDay(b, day, businessDate) && (q === "" || b.receipt_number.toLowerCase().includes(q) || (b.customer_name ?? "walk-in").toLowerCase().includes(q)),
+    (b) =>
+      (customer !== null ? b.customer_id === customer.customer_id : onDay(b, day, businessDate)) &&
+      (q === "" || b.receipt_number.toLowerCase().includes(q) || (b.customer_name ?? "walk-in").toLowerCase().includes(q)),
   );
 
   // The first bill shown is selected by default.
@@ -175,7 +184,7 @@ export function BillsScreen({
   const bill = shown.find((b) => b.doc_id === selected) ?? null;
   const shownTotal = shown.reduce((sum, b) => sum + BigInt(b.total_paisa), 0n);
   const waiting = shown.filter((b) => !b.synced).length;
-  const word = t(DAYS.find((d) => d.value === day)?.word ?? "");
+  const word = customer !== null ? t("for {name}", { name: customer.name }) : t(DAYS.find((d) => d.value === day)?.word ?? "");
   const summary = `${t(shown.length === 1 ? "{n} bill {when}" : "{n} bills {when}", { n: shown.length, when: word })} · ${rupees(shownTotal)}${waiting > 0 ? ` · ${t("{n} waiting to upload", { n: waiting })}` : ""}`;
 
   return (
@@ -189,13 +198,22 @@ export function BillsScreen({
             </svg>
             <input aria-label={t("Search bills")} value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("Search bill number or customer")} style={{ flex: 1, border: 0, padding: 0, fontSize: 14, background: "transparent" }} />
           </div>
-          <div role="group" aria-label={t("When")} style={{ display: "flex", padding: 3, borderRadius: 12, background: "#ECEEF4" }}>
-            {DAYS.map((d) => (
-              <button key={d.value} type="button" aria-pressed={day === d.value} onClick={() => setDay(d.value)} style={seg(day === d.value)}>
-                {t(d.label)}
+          {customer !== null ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "3px 3px 3px 14px", borderRadius: 12, background: "#F1EDFF", fontSize: 13, fontWeight: 500, color: "#5536E0" }}>
+              <span>{t("Bills for {name}", { name: customer.name })}</span>
+              <button type="button" onClick={() => onClearCustomer?.()} style={seg(true)}>
+                {t("Show all bills")}
               </button>
-            ))}
-          </div>
+            </div>
+          ) : (
+            <div role="group" aria-label={t("When")} style={{ display: "flex", padding: 3, borderRadius: 12, background: "#ECEEF4" }}>
+              {DAYS.map((d) => (
+                <button key={d.value} type="button" aria-pressed={day === d.value} onClick={() => setDay(d.value)} style={seg(day === d.value)}>
+                  {t(d.label)}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <div style={{ background: "#FFFFFF", border: "1px solid #ECEEF4", borderRadius: 16, boxShadow: "0 1px 2px rgba(30,34,53,.04)", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           <div style={{ display: "grid", gridTemplateColumns: COLUMNS, gap: 10, padding: "12px 18px", borderBottom: "1px solid #ECEEF4", fontSize: 11, fontWeight: 600, letterSpacing: ".5px", color: "#8A90A6" }}>
