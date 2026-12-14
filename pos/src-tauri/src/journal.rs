@@ -22,6 +22,9 @@ use sha2::{Digest, Sha256};
 pub struct JournalStatus {
     pub status: String,
     pub since: String,
+    /// The journal folder is on the database's own volume, so it does not survive that disk
+    /// failing (Q-140); false when no folder is set.
+    pub same_volume: bool,
 }
 
 /// A libsodium sealed box of `plaintext` to a 32-byte X25519 public key.
