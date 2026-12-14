@@ -681,6 +681,7 @@ Status: answered 2026-12-14 by the owner: option 1. The folder still goes throug
 ## Q-136 CAT-1: Medicines shown on the counter, and the form icon
 Question: the counter should open on the store's regular medicines, and product cards should show the dosage form.
 Answer (owner, 2026-12-14): an owner or manager turns on "Show on counter" per product for their branch in the back office (`tenant_products.pinned_at`; any number; first come, first served). `/sync/state` sends `pinned_at` and the concept's `form` on each product. With no search typed, the counter shows pinned products first (oldest `pinned_at` first), then the rest by name, up to a per-counter "Medicines on screen" number in the POS settings (default 24); the product panel scrolls. A search lists all matches. Added to slice 9 at the owner's request.
+Details (orchestrator, 2026-12-14, within the owner's answer): a pin change is re-sent through the existing change tracking, a `change_xid` on `tenant_products` set by the same trigger pattern as `products` (Q-054); "Medicines on screen" is stored on the counter like its other POS settings and changed by the same people who may change them (`may_change_settings`).
 Status: answered 2026-12-14 by the owner.
 
 ## Q-137 Slice 9: Right side of the Bills and Shift screens
@@ -691,4 +692,5 @@ Status: answered 2026-12-14 by the owner.
 ## Q-138 ACC-4: Change on a split payment
 Question: with Received 1000 and a split of cash 85 and JazzCash 500 on a 585 bill, the counter showed change of 1000.
 Answer: change is Received minus the cash part of the bill only (here 1000 − 85 = 915); Received below the cash part is refused. A bug fix inside ACC-4 and Q-134, no rule change.
+The Received field shows whenever any payment on the bill is cash, not only when cash is the first method.
 Status: answered 2026-12-14 (bug fix).

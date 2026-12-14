@@ -235,6 +235,7 @@ Primary key `id`. Classification is not stored on the concept; it lives per rule
 - `CHECK (activated_at IS NULL OR trade_price_paisa IS NOT NULL)`: a product needs a trade price when it is activated (STK-7).
 - The application role may update `activated_at`, so a product first received on an invoice can be activated later (Q-121).
 - The application role may insert a row and update `pinned_at`, so a product with no row yet can be pinned (Q-136).
+- `change_xid` (xid8, set by trigger on insert and update, as on `products`) re-sends a product in an incremental `/sync/state` when its pin changes (Q-136).
 
 ### `batches`
 
