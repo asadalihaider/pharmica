@@ -782,7 +782,9 @@ describe("SaleScreen (slice 9, added round)", () => {
     fireEvent.change(screen.getByLabelText(/payment reference/i), { target: { value: "CARD-1" } });
     addSplitPayment(2, "jazzcash", "300", "JC-1");
     addSplitPayment(3, "cash", "500");
-    expect(screen.queryByLabelText(/^received/i)).toBeNull();
+    // Received stays on screen, 0 and disabled (Q-153).
+    expect((screen.getByLabelText(/^received/i) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText(/^received/i) as HTMLInputElement).value).toBe("0");
     await waitFor(() => expect(changeShown()).toBe("21500"));
 
     // The card takes nothing; the cash tender is what the shop keeps (Rs 500 less Rs 215).
@@ -793,6 +795,22 @@ describe("SaleScreen (slice 9, added round)", () => {
       { method: "cash", amount_paisa: 28500 },
     ]);
     for (const n of numbersIn(lastDraft(api))) expect(Number.isInteger(n)).toBe(true);
+    cleanup();
+
+    // Q-153: cash first and cash added (Rs 100) with card Rs 400: cash takes the rest (Rs 85),
+    // and the two cash amounts go out as one cash payment of Rs 185.
+    const again = { ...counterApi(), catalog: vi.fn(async () => bill) };
+    render(<SaleScreen api={again} />);
+    await addProduct(/augmentin/i);
+    chooseMethod(/^cash$/i);
+    addSplitPayment(2, "card", "400", "CARD-2");
+    addSplitPayment(3, "cash", "100");
+    await pay();
+    expect(again.completeSale).toHaveBeenCalledTimes(1);
+    expect(lastDraft(again).tenders).toEqual([
+      { method: "cash", amount_paisa: 18500 },
+      { method: "card", amount_paisa: 40000, reference: "CARD-2" },
+    ]);
   });
 });
 
@@ -825,7 +843,9 @@ describe("SaleScreen split payment controls (Q-141)", () => {
     chooseMethod(/^cash$/i);
     addSplitPayment(2, "card", "400", "CARD-1");
     // Split payments do not use Received (Q-151); no change on Rs 585 paid exactly.
-    expect(screen.queryByLabelText(/^received/i)).toBeNull();
+    // Received stays on screen, 0 and disabled (Q-153).
+    expect((screen.getByLabelText(/^received/i) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText(/^received/i) as HTMLInputElement).value).toBe("0");
     await waitFor(() => expect(changeShown()).toBe("0"));
 
     fireEvent.click(within(splitPayment(2)).getByRole("button", { name: /remove payment/i }));
@@ -843,15 +863,15 @@ describe("SaleScreen split payment controls (Q-141)", () => {
   it("test_ACC_4_split_payment_method_used_once", async () => {
     await bill585();
 
-    // Cash first: cash cannot be chosen again.
+    // Cash first: cash can still be added (Q-153), card is free.
     chooseMethod(/^cash$/i);
     addSplitPayment(2, "card", "100", "CARD-2");
-    expect(methodOption(2, /^cash$/i).disabled).toBe(true);
+    expect(methodOption(2, /^cash$/i).disabled).toBe(false);
     expect(methodOption(2, /^card$/i).disabled).toBe(false);
 
-    // A third payment: neither cash (first) nor card (payment 2).
+    // A third payment: not card (payment 2); cash still allowed (Q-153).
     addSplitPayment(3, "jazzcash", "100", "JC-3");
-    expect(methodOption(3, /^cash$/i).disabled).toBe(true);
+    expect(methodOption(3, /^cash$/i).disabled).toBe(false);
     expect(methodOption(3, /^card$/i).disabled).toBe(true);
     expect(methodOption(3, /^jazzcash$/i).disabled).toBe(false);
     expect(methodOption(3, /^easypaisa$/i).disabled).toBe(false);

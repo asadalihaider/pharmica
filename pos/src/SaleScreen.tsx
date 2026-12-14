@@ -696,21 +696,22 @@ export function SaleScreen({
   /** The method the first payment uses, as an added payment's method names it (credit has none). */
   const firstUsed: SplitMethod | null = method === "cash" ? "cash" : method === "card" ? "card" : method === "transfer" ? wallet : null;
 
-  /** Each method once per bill: used by the first payment or by another added payment. */
+  /** Each method once per bill: used by the first payment or by another added payment. Cash can
+   *  always be added, even when the first payment is cash: the two go out as one cash payment (Q-153). */
   function usedElsewhere(id: number): Set<SplitMethod> {
     const used = new Set<SplitMethod>();
-    if (firstUsed !== null) used.add(firstUsed);
+    if (firstUsed !== null && firstUsed !== "cash") used.add(firstUsed);
     for (const s of splits) if (s.id !== id) used.add(s.method);
     return used;
   }
 
   /** The methods no payment on the bill uses yet. */
-  const freeMethods = SPLIT_METHODS.filter((m) => m.value !== firstUsed && !splits.some((s) => s.method === m.value));
+  const freeMethods = SPLIT_METHODS.filter((m) => (m.value === "cash" || m.value !== firstUsed) && !splits.some((s) => s.method === m.value));
 
   /** A first-payment method an added payment already uses (a transfer needs a free provider). */
   function firstMethodTaken(m: Method): boolean {
     if (m === "transfer") return WALLETS.every((w) => splits.some((s) => s.method === w.value));
-    return m !== "credit" && splits.some((s) => s.method === m);
+    return m !== "credit" && m !== "cash" && splits.some((s) => s.method === m);
   }
 
   function addSplit() {
@@ -773,6 +774,13 @@ export function SaleScreen({
       tenders.push(tender);
     }
 
+    // Cash first and cash added are one cash payment (Q-153).
+    const cashTenders = tenders.filter((t) => t.method === "cash");
+    if (cashTenders.length > 1) {
+      const cashTotal = cashTenders.reduce((sum, t) => sum + t.amount_paisa, 0);
+      tenders.splice(0, tenders.length, ...tenders.filter((t) => t.method !== "cash"));
+      tenders.unshift({ method: "cash", amount_paisa: cashTotal });
+    }
     const methodsUsed = tenders.map((t) => t.method);
     if (new Set(methodsUsed).size !== methodsUsed.length) return t("Each payment method can be used only once on a bill. Remove the repeated payment.");
 
@@ -1059,12 +1067,12 @@ export function SaleScreen({
             </div>
           )}
           <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 }}>
-            {takesCash && (
+            {(takesCash || (hasSplits && (method === "cash" || splits.some((s) => s.method === "cash")))) && (
               <div style={box}>
                 <label htmlFor="received" style={{ whiteSpace: "nowrap" }}>
                   {t("Received Rs")}
                 </label>
-                <input size={4} id="received" inputMode="numeric" value={received} onChange={(e) => setReceived(e.target.value.replace(/\D/g, ""))} style={{ ...boxInput, textAlign: "right", paddingRight: 6 }} />
+                <input size={4} id="received" inputMode="numeric" disabled={hasSplits} value={hasSplits ? "0" : received} onChange={(e) => setReceived(e.target.value.replace(/\D/g, ""))} style={{ ...boxInput, textAlign: "right", paddingRight: 6 }} />
               </div>
             )}
             {(method === "card" || method === "transfer") && (
