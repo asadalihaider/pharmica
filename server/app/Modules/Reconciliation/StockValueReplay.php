@@ -210,14 +210,14 @@ final class StockValueReplay
         }
 
         foreach ($db->select(
-            "select i.document_id, i.tax_profile, l.product_id, l.billed_packs, l.bonus_packs, l.rate_paisa, l.discount_paisa, l.tax_paisa,
+            'select i.document_id, i.tax_profile, l.product_id, l.billed_packs, l.bonus_packs, l.rate_paisa, l.discount_paisa, l.tax_paisa,
                     p.pack_units, q.packs as quick_packs, q.rate_paisa as quick_rate, qp.pack_units as quick_pack_units
              from supplier_invoices i
              join supplier_invoice_lines l on l.tenant_id = i.tenant_id and l.supplier_invoice_id = i.id
              join packs p on p.id = l.pack_id
              left join quick_receive_lines q on q.tenant_id = l.tenant_id and q.id = l.quick_receive_line_id
              left join packs qp on qp.id = q.pack_id
-             where i.tenant_id = ? and i.branch_id = ? order by i.document_id, l.line_no", $b) as $l) {
+             where i.tenant_id = ? and i.branch_id = ? order by i.document_id, l.line_no', $b) as $l) {
             $productId = (int) $l->product_id;
             $documents[$productId][(int) $l->document_id] = 'purchase';
             $in['invoice'][$productId][(int) $l->document_id][] = [

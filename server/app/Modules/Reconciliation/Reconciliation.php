@@ -2,7 +2,9 @@
 
 namespace App\Modules\Reconciliation;
 
+use App\Modules\Stock\ReceivingAccess;
 use App\Modules\Tenancy\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\DatabaseManager;
 
 /**
@@ -29,7 +31,43 @@ final class Reconciliation
         private readonly DatabaseManager $db,
         private readonly LedgerChecks $ledgers,
         private readonly StockValueReplay $stockValue,
+        private readonly ReceivingAccess $access,
     ) {}
+
+    /** A run the owner starts from the back office, now (Q-183). */
+    public function runNow(User $by): void
+    {
+        $this->access->authorize($by, 'run reconciliation');
+        if ($by->role !== 'owner') {
+            throw new AuthorizationException('Only the owner can run reconciliation now.');
+        }
+        $this->run('manual', $by);
+    }
+
+    /**
+     * The latest run for the user's branch, with its differences in check order; null before any.
+     *
+     * @return array{started_at: string, trigger: string, difference_count: int, differences: list<object>}|null
+     */
+    public function latest(User $user): ?array
+    {
+        $tenancy = $this->access->authorize($user, 'see reconciliation');
+        $db = $this->db->connection();
+        $run = $db->selectOne(
+            'select id, started_at, trigger, difference_count from reconciliation_runs where tenant_id = ? and branch_id = ? order by id desc limit 1',
+            [$tenancy->tenant_id, $tenancy->branch_id],
+        );
+        if ($run === null) {
+            return null;
+        }
+        $differences = $db->select(
+            'select check_name, subject, expected, found from reconciliation_differences where tenant_id = ? and run_id = ?
+             order by array_position(?::text[], check_name), id',
+            [$tenancy->tenant_id, $run->id, '{'.implode(',', self::CHECKS).'}'],
+        );
+
+        return ['started_at' => (string) $run->started_at, 'trigger' => $run->trigger, 'difference_count' => (int) $run->difference_count, 'differences' => $differences];
+    }
 
     /**
      * @param  'nightly'|'manual'  $trigger
