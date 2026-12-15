@@ -134,6 +134,19 @@ describe("Returns (slice 12)", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/last 30 days/i);
   });
 
+  it("test_RET_1_returns_screen_shows_units_already_returned", async () => {
+    // Augmentin: 2 sold, 1 left, so 1 came back before; a fully returned line says so and its
+    // + is off (owner testing slice 12, 2026-12-15).
+    const done = structuredClone(bill);
+    done.lines[0].remaining_base_units = 0;
+    const api = returnsApi({ findBill: vi.fn(async () => done) });
+    render(<ReturnsScreen api={api} />);
+    await findBill();
+    expect(screen.getByTestId(`returned-${LINE_B}`).textContent).toMatch(/1 returned/i);
+    expect(screen.getByTestId(`returned-${LINE_A}`).textContent).toMatch(/all returned/i);
+    expect((screen.getByRole("button", { name: /more panadol/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("test_RET_1_refund_records_return_and_prints_slip", async () => {
     const api = returnsApi();
     render(<ReturnsScreen api={api} />);
