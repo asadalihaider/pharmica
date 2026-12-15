@@ -985,7 +985,7 @@ Insert-only. One run per branch each night, or when the owner runs it (ACC-2, Q-
 
 `reconciliation_runs`: tenancy columns, `id`, `started_at`, `finished_at`, `trigger` (`CHECK IN ('nightly','manual')`), `started_by_user_id` (null when nightly), `difference_count` (integer). Primary key `(tenant_id, id)`.
 
-`reconciliation_differences`: tenancy columns, `id`, `run_id`, `check` (`CHECK IN ('stock_quantity','stock_value','lots','khata','distributor','shift_closing')`), `subject` (text, for example `product 12 saleable`), `expected` (text), `found` (text), `details` (jsonb). Primary key `(tenant_id, id)`; FK `(tenant_id, run_id)` → `reconciliation_runs`.
+`reconciliation_differences`: tenancy columns, `id`, `run_id`, `check_name` (`CHECK IN ('stock_quantity','stock_value','lots','khata','distributor','shift_closing')`), `subject` (text, for example `product 12 saleable`), `expected` (text), `found` (text), `details` (jsonb). Primary key `(tenant_id, id)`; FK `(tenant_id, run_id)` → `reconciliation_runs`.
 
 The checks, per branch:
 
