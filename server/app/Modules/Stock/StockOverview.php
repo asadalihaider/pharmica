@@ -112,14 +112,14 @@ final class StockOverview
         $db = $this->db->connection();
 
         $newest = $db->select(
-            "select distinct on (l.product_id) l.product_id, p.brand_name as name, coalesce(b.printed_mrp_paisa, l.printed_mrp_paisa) as mrp,
+            'select distinct on (l.product_id) l.product_id, p.brand_name as name, coalesce(b.printed_mrp_paisa, l.printed_mrp_paisa) as mrp,
                     (select k.reference_mrp_paisa from packs k where k.product_id = l.product_id order by k.pack_units desc, k.id limit 1) as reference,
                     coalesce((select c.counted from product_costs c where c.tenant_id = l.tenant_id and c.branch_id = l.branch_id and c.product_id = l.product_id), false) as counted
              from receipt_lots l
              join products p on p.id = l.product_id
              left join batches b on b.tenant_id = l.tenant_id and b.id = l.batch_id
              where l.branch_id = ? and l.replaced_by_correction_id is null and not l.not_printed
-             order by l.product_id, l.received_at desc, l.id desc",
+             order by l.product_id, l.received_at desc, l.id desc',
             [$branchId],
         );
         $estimate = $this->shelf->forProducts($branchId, array_map(fn ($r) => (int) $r->product_id, $newest));
