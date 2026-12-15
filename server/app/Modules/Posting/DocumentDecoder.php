@@ -20,8 +20,11 @@ final class DocumentDecoder
     private const BODY_SCHEMAS = [
         'sale' => [1 => 'sale.v1.schema.json'],
         'payout' => [1 => 'payout.v1.schema.json'],
-        'shift_close' => [1 => 'shift_close.v1.schema.json', 2 => 'shift_close.v2.schema.json', 3 => 'shift_close.v3.schema.json'],
+        'shift_close' => [1 => 'shift_close.v1.schema.json', 2 => 'shift_close.v2.schema.json', 3 => 'shift_close.v3.schema.json', 4 => 'shift_close.v4.schema.json'],
         'khata_payment' => [1 => 'khata_payment.v1.schema.json'],
+        'return' => [1 => 'return.v1.schema.json'],
+        'sale_void' => [1 => 'sale_void.v1.schema.json'],
+        'sale_cancel' => [1 => 'sale_cancel.v1.schema.json'],
     ];
 
     private const ENVELOPE = <<<'JSON'
@@ -31,7 +34,7 @@ final class DocumentDecoder
                          "captured_offline", "occurred_at", "business_date", "shift_id", "body"],
             "properties": {
                 "doc_id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
-                "doc_type": { "enum": ["sale", "payout", "shift_close", "khata_payment"] },
+                "doc_type": { "enum": ["sale", "payout", "shift_close", "khata_payment", "return", "sale_void", "sale_cancel"] },
                 "schema_version": { "type": "integer", "minimum": 1 },
                 "install_epoch": { "type": "integer", "minimum": 1 },
                 "device_sequence": { "type": "integer", "minimum": 1 },

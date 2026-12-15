@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pharmicapro.invalid/contracts/sale_void.schema.json",
+  "title": "Sale void document body, schema_version 1",
+  "description": "The `body` of an envelope with doc_type = sale_void and schema_version = 1 (envelope.md). Reverses a synced bill (RET-3): online only, approved through POST /approvals (action void_bill). Every unit of the bill not already returned goes back to saleable stock at the original line's cost, since the goods never left the counter (Q-162). Money is integer paisa. Status: frozen 2026-12-15 by Q-162 (slice 12). Changes need a questions.md entry.",
+  "x-doc-type": "sale_void",
+  "x-schema-version": 1,
+  "x-rule": [
+    "RET-3",
+    "PRM-2",
+    "ACC-1",
+    "ACC-4",
+    "TXN-3",
+    "TXN-4"
+  ],
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "cashier_user_id",
+    "original",
+    "reason",
+    "tenders",
+    "total_paisa",
+    "approval_id"
+  ],
+  "properties": {
+    "cashier_user_id": {
+      "description": "User who did it.",
+      "x-rule": [
+        "PRM-2",
+        "AUD-1"
+      ],
+      "$ref": "#/$defs/server_id"
+    },
+    "original": {
+      "$ref": "#/$defs/original"
+    },
+    "reason": {
+      "description": "Why, in the cashier's words or a reason picked on the counter.",
+      "x-rule": [
+        "RET-3"
+      ],
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "approval_id": {
+      "description": "The approval for action void_bill. Posting checks it again: APPROVAL_MISSING, SELF_APPROVAL as for returns (PRM-2, Q-162).",
+      "x-rule": [
+        "RET-3",
+        "PRM-2"
+      ],
+      "$ref": "#/$defs/uuid"
+    },
+    "customer": {
+      "$ref": "#/$defs/customer"
+    },
+    "tenders": {
+      "description": "The refund of what was paid and not yet returned: the udhaar part lowers the khata, the rest is paid back in cash (Q-162). Empty when nothing is left to refund.",
+      "x-rule": [
+        "ACC-4",
+        "RET-3"
+      ],
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "$ref": "#/$defs/tender"
+      }
+    },
+    "total_paisa": {
+      "description": "Minus the total refunded; the tenders add up to it.",
+      "x-rule": [
+        "ACC-4",
+        "RET-3"
+      ],
+      "type": "integer",
+      "minimum": -1000000000000,
+      "maximum": 0
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "tenders": {
+            "contains": {
+              "properties": {
+                "method": {
+                  "const": "udhaar"
+                }
+              },
+              "required": [
+                "method"
+              ]
+            }
+          }
+        },
+        "required": [
+          "tenders"
+        ]
+      },
+      "then": {
+        "required": [
+          "customer"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "server_id": {
+      "description": "An ID assigned by the server.",
+      "x-rule": [
+        "TXN-1"
+      ],
+      "type": "integer",
+      "minimum": 1
+    },
+    "uuid": {
+      "description": "A UUID created on the device.",
+      "x-rule": [
+        "TXN-2"
+      ],
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "original": {
+      "description": "The bill returned against: the sale's doc_id and its receipt number as printed. The sale may come from any counter of the store within 90 days (RET-1).",
+      "x-rule": [
+        "RET-1"
+      ],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sale_doc_id",
+        "receipt_number"
+      ],
+      "properties": {
+        "sale_doc_id": {
+          "x-rule": [
+            "RET-1"
+          ],
+          "$ref": "#/$defs/uuid"
+        },
+        "receipt_number": {
+          "x-rule": [
+            "RET-1"
+          ],
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        }
+      }
+    },
+    "customer": {
+      "description": "The bill's customer, required when a tender is udhaar. Only a customer known to the server; an unknown customer_id posts against the suspense customer with UNKNOWN_CUSTOMER (TXN-1).",
+      "x-rule": [
+        "ACC-1",
+        "TXN-1"
+      ],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "customer_id"
+      ],
+      "properties": {
+        "kind": {
+          "const": "existing",
+          "x-rule": [
+            "ACC-1"
+          ]
+        },
+        "customer_id": {
+          "x-rule": [
+            "ACC-1",
+            "TXN-1"
+          ],
+          "$ref": "#/$defs/server_id"
+        }
+      }
+    },
+    "tender": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-rule": [
+        "ACC-4",
+        "RET-1"
+      ],
+      "required": [
+        "method",
+        "amount_paisa"
+      ],
+      "properties": {
+        "method": {
+          "description": "Refunds are paid in cash, or lower the customer's khata (udhaar) up to the bill's udhaar amount (Q-162).",
+          "x-rule": [
+            "ACC-4",
+            "RET-1"
+          ],
+          "enum": [
+            "cash",
+            "udhaar"
+          ]
+        },
+        "amount_paisa": {
+          "description": "Negative: paid back to the customer, or taken off their khata.",
+          "x-rule": [
+            "ACC-4"
+          ],
+          "type": "integer",
+          "minimum": -1000000000000,
+          "maximum": -1
+        }
+      }
+    }
+  }
+}

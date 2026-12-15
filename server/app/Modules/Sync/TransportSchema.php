@@ -25,7 +25,7 @@ final class TransportSchema
             "required": ["doc_id", "doc_type", "schema_version", "install_epoch", "device_sequence", "bytes", "signature"],
             "properties": {
                 "doc_id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
-                "doc_type": { "type": "string", "enum": ["sale", "payout", "shift_close", "khata_payment"] },
+                "doc_type": { "type": "string", "enum": ["sale", "payout", "shift_close", "khata_payment", "return", "sale_void", "sale_cancel"] },
                 "schema_version": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
                 "install_epoch": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
                 "device_sequence": { "type": "integer", "minimum": 1 },
