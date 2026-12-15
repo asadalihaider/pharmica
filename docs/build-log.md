@@ -20,11 +20,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 8 | Store setup | merged | |
 | 9 | POS screens | merged (asadalihaider/pharmica#14); manual acceptance pending | b6504e9 |
 | 10 | Customers by phone, promo codes, Urdu, own profile, pack names | merged (asadalihaider/pharmica#15); manual acceptance pending on Windows | 0c0680c |
-| 11 | Counter error handling, customers and khata payments | PR open, waiting for owner review and merge; branch `slice-11-errors-customers-khata`; manual acceptance pending on Windows | |
+| 11 | Counter error handling, customers and khata payments | merged (asadalihaider/pharmica#16); manual acceptance pending on Windows | 1de9436 |
+| 12 | Returns, exchanges, voids and cancellations | in progress; branch `slice-12-returns` | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 11. Order after it (Q-157): returns, then the web back-office slices, then the prescription module. From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 12 (returns). Order after it (Q-157): the web back-office slices, then the prescription module. From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -944,3 +945,65 @@ Owner testing on the dev server (2026-12-15):
 - Tests fixes 4 to 7 carry these tests; fix 6 updates the unlinked-customer test that Q-160 supersedes.
 
 Final checks: server 297 tests, pint, `rules:check` and migration checksums pass; shell 112 cargo tests, `cargo fmt --check` and clippy pass; POS 71 Vitest tests and `tsc --noEmit` pass. PR opened; manual acceptance pending on Windows (khata payment receipt on the thermal printer).
+
+### Slice 12: Returns, exchanges, voids and cancellations (RET-1, RET-2, RET-3, PRM-2; Q-162)
+
+Branch: `slice-12-returns`, base commit 1de9436 (main after PR #16). Built in the main session (Q-157). Owner answers: Q-162 (3522734, 7ed0000); RET-2 and PRM-2 amended: approvals by permission, online, own PIN allowed and flagged `SELF_APPROVAL`. RET-4 (purchase returns, expiry credits) moves to the web stock and purchases slice.
+
+#### Plan
+
+Contracts first (one commit): `return.schema.json` (version 1; returns with a bill, without a bill, and exchanges as one document), `sale_cancel.schema.json`, `sale_void.schema.json`, `shift_close.v4.schema.json` (real refunds); envelope and sync `doc_type`s; `POST /approvals`; `/sync/state` gains `bills` (the store's sale bills and lines of the last 90 days with returned quantities) and `offline_refund_cap_paisa`; core tables `sale_bills`, `sale_lines`, `return_lines` (quarantine lots), `approvals`, `tenants.offline_refund_cap_paisa`; flags `APPROVAL_MISSING`; posting fact `WRITE_OFF`.
+
+- **Server:** permissions in code (owner and manager: `approve_return_without_bill`, `void_bill`, `release_quarantine`); `POST /approvals` (PIN, permission, rate limits, recorded); sale posting records `sale_bills` and `sale_lines`; `ReturnPoster` (returned units into quarantine at the original line's cost, `COGS_REVERSAL`; without a bill at average cost; new exchange lines as a sale; signed tenders, udhaar refunds lower the khata; held while the original sale is not posted; `DOUBLE_REFUND` above the line's quantity; approval checked, `APPROVAL_MISSING`, `SELF_APPROVAL`); `SaleVoidPoster` and `SaleCancelPoster` (remaining units back to saleable at the original cost); shift_close v4; web Quarantine screen (release to saleable at the lot's cost, or write off) and the offline refund cap in store settings.
+- **Shell (Rust):** store bills from state kept 90 days; `find_bill` (own and other counters' bills, remaining quantities); `record_return` (refund per line from the paid amount, remainder on the last return, udhaar part to khata, rest cash, offline refund cap per shift, refund slip); exchanges through the sale (`complete_sale` with a return credit becomes one `return` document); `cancel_sale` for an unsynced own bill with a reason; `request_approval` (online only) for returns without a bill and voids; `void_sale` (online, approved); shift closing v4.
+- **POS (React):** Returns screen as Returns.dc.html (bill number, lines with − / +, refund panel, Refund button, slip toast, Exchange, "No bill?" with product, quantity, reason and approval); approval dialog (user and PIN); Bills screen gains Return items, Cancel bill (unsynced) and Void bill (synced); credit row on the sale screen for an exchange; closed shift shows refunds; Urdu text.
+
+#### Test list
+
+Server (PHPUnit):
+- `test_RET_1_sale_posting_records_bill_and_lines`
+- `test_RET_1_return_puts_units_into_quarantine_at_original_line_cost`
+- `test_RET_1_return_refund_tenders_and_khata_reduction`
+- `test_RET_1_return_held_until_original_sale_posts`
+- `test_RET_1_returns_above_sold_quantity_flagged_double_refund`
+- `test_RET_1_exchange_is_one_document_with_return_and_new_lines`
+- `test_RET_1_state_sends_store_bills_of_last_90_days_with_returned_quantities`
+- `test_RET_1_quarantine_release_moves_stock_to_saleable_at_lot_cost`
+- `test_RET_1_quarantine_write_off_posts_write_off_fact`
+- `test_RET_1_quarantine_screen_needs_permission`
+- `test_RET_1_offline_refund_cap_set_in_store_settings_and_sent_to_devices`
+- `test_RET_2_return_without_bill_goes_to_quarantine_at_average_cost`
+- `test_RET_2_return_without_bill_without_valid_approval_flagged`
+- `test_RET_3_void_returns_remaining_units_to_saleable_and_refunds`
+- `test_RET_3_cancel_of_unsynced_bill_posts_after_its_sale`
+- `test_PRM_2_approval_needs_pin_and_permission`
+- `test_PRM_2_approval_by_own_pin_flagged_self_approval`
+- `test_PRM_2_approval_rate_limited`
+- `test_SYN_6_shift_close_v4_stored_with_refunds`
+- schema copies byte for byte for the new contracts (as earlier slices)
+
+Shell (cargo test, `tests/returns.rs`; shift tests move to version 4):
+- `test_RET_1_find_bill_from_store_bills_and_own_bills`
+- `test_RET_1_return_refund_from_paid_amount_with_remainder_on_last_return`
+- `test_RET_1_return_capped_at_remaining_quantity`
+- `test_RET_1_return_udhaar_part_lowers_khata_rest_in_cash`
+- `test_RET_1_offline_refunds_capped_per_shift`
+- `test_RET_1_exchange_saved_as_one_return_document`
+- `test_RET_1_store_bills_older_than_90_days_dropped`
+- `test_RET_2_return_without_bill_needs_reason_and_approval`
+- `test_RET_3_cancel_only_unsynced_own_bill_with_reason`
+- `test_RET_3_void_needs_online_approval`
+- `test_PRM_2_approval_refused_offline`
+- `test_SYN_6_shift_close_v4_counts_refunds`
+
+POS (Vitest):
+- `test_RET_1_returns_screen_find_bill_and_pick_quantities`
+- `test_RET_1_refund_records_return_and_prints_slip`
+- `test_RET_1_return_above_offline_cap_marks_field`
+- `test_RET_1_exchange_carries_credit_to_sale_screen`
+- `test_RET_2_no_bill_return_with_reason_and_approval`
+- `test_RET_3_bills_screen_cancel_and_void`
+- `test_PRM_2_approval_dialog_user_and_pin`
+- `test_SYN_6_closed_shift_shows_refunds`
+
+Manual acceptance pending (Windows): refund slip and void slip on the thermal printer; cash drawer opens for a cash refund.
