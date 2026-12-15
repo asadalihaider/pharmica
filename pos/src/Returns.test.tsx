@@ -254,15 +254,19 @@ describe("Returns (slice 12)", () => {
     expect(requestApproval).toHaveBeenCalledWith("void_bill", 8, "0000");
     expect(within(dialog).getByRole("alert").textContent).toMatch(/wrong pin/i);
     expect(onApproved).not.toHaveBeenCalled();
+    // A refused PIN is cleared, to be typed again.
+    expect((within(dialog).getByLabelText(/^pin$/i) as HTMLInputElement).value).toBe("");
 
     requestApproval.mockImplementationOnce(async () => {
-      throw "the server could not be reached: offline";
+      throw "server unreachable: offline";
     });
+    fireEvent.change(within(dialog).getByLabelText(/^pin$/i), { target: { value: "1357" } });
     fireEvent.click(within(dialog).getByRole("button", { name: /^approve$/i }));
     await act(async () => {});
     expect(within(dialog).getByRole("alert").textContent).toMatch(/server/i);
 
     requestApproval.mockImplementationOnce(async () => APPROVAL as never);
+    fireEvent.change(within(dialog).getByLabelText(/^pin$/i), { target: { value: "1357" } });
     fireEvent.click(within(dialog).getByRole("button", { name: /^approve$/i }));
     await act(async () => {});
     expect(onApproved).toHaveBeenCalledWith(APPROVAL);
