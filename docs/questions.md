@@ -857,3 +857,21 @@ Answer (owner, 2026-12-15): yes, the user's own PIN is fine when their role has 
 - The document is flagged `SELF_APPROVAL` when the approver is the user who started it, so it appears on the owner's exception report.
 - **Rule edit 2026-12-15** (owner's instruction): PRM-2 in docs/rules/prm.md now reads "discounts above limit, overrides, no-invoice returns, voids, adjustments and quarantine release need the approval of a user whose role has that permission, given online with their PIN (Q-162). The approver may be the user who started the action; such approvals are flagged and appear on an exception report."
 Status: answered 2026-12-15 by the owner (approvals by permission and online only; own PIN allowed); details by Claude.
+
+## Q-163 RET-1: return window set by the store
+Question (owner testing slice 12, 2026-12-15): "bills of the last 90 days can be returned" should be set by the tenant in the back office, not fixed. RET-1 fixes 90 days ("every device keeps 90 days of the store's sale lines").
+Options (Claude). Recommended first.
+(a) A store setting "Returns allowed within N days", 1 to 90, default 90, next to the offline refund cap in store settings. It is sent to the counters with the bills, and the counter refuses a return on an older bill with the same message as an unknown bill. Counters still keep 90 days of bills, so lowering the window needs no change on them. A window over 90 days would need counters to keep more bills, so it is not offered.
+(b) The same, but up to 365 days. Counters then keep a year of the store's bill lines (more data on each PC and a larger first sync).
+(c) Keep 90 days fixed.
+Rule edit if (a) or (b): RET-1 "every device keeps 90 days" becomes "every device keeps the store's return window (at most 90 days)".
+Status: open, asked 2026-12-15.
+
+## Q-164 SYN-3: receipt number prefix set by the store
+Question (owner testing slice 12, 2026-12-15): receipt numbers print as `B1-W1-E1-000012` (branch, counter, install epoch, sequence; SYN-3). The owner would like the store to set part of it per branch in the back office, with a default.
+Options (Claude). Recommended first.
+(a) The owner may rename the branch code (today `B1`), 1 to 6 letters or digits, unique in the store, in the back office. Default stays `B1`. The counter part (`W1`), the install epoch (`E1`) and the 6-digit sequence stay as they are, because they are what keeps every number unique (SYN-3). The new code reaches the counters on their next sync and applies to new receipts only; old receipts keep their numbers and can still be found and returned.
+(b) As (a), and the counter code (`W1`) can be renamed too, unique per branch.
+(c) A free receipt format (template). Not recommended: a format that drops the counter or epoch can repeat numbers after a restore.
+Multi-branch stays deferred (docs/deferred.md); with one branch, (a) is one code per store.
+Status: open, asked 2026-12-15.
