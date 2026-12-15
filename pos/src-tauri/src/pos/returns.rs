@@ -1027,13 +1027,25 @@ impl Pos {
         // Bills older than the store's return window are not found (RET-1, Q-163).
         let cutoff_ms =
             clock::unix_seconds(self.clock.wall()) * 1000 - self.return_window_days()? * 86_400_000;
+        // Digits alone ("13", "000013", "#13") are this counter's own bill with that sequence,
+        // the latest install first (Q-168).
+        let short = wanted.trim_start_matches('#').trim();
+        let (wanted, own_only) = match short.parse::<u64>() {
+            Ok(n) if !short.is_empty() && short.chars().all(|c| c.is_ascii_digit()) => {
+                (format!("%-{n:06}"), true)
+            }
+            _ => (wanted, false),
+        };
         let row = self
             .db
             .conn
             .query_row(
                 "SELECT device_id, doc_id, receipt_number, occurred_at, customer_id, total_paisa, udhaar_paisa, voided
-                 FROM bills WHERE upper(receipt_number) = ?1 AND occurred_at_ms >= ?2",
-                params![wanted, cutoff_ms],
+                 FROM bills
+                 WHERE (CASE WHEN ?3 THEN device_id = ?4 AND receipt_number LIKE ?1 ELSE upper(receipt_number) = ?1 END)
+                   AND occurred_at_ms >= ?2
+                 ORDER BY occurred_at_ms DESC LIMIT 1",
+                params![wanted, cutoff_ms, own_only, own_device],
                 |r| {
                     Ok((
                         r.get::<_, i64>(0)?,
