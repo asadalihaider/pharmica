@@ -44,10 +44,16 @@ final class SaleBills
         $this->releaseHeld($db, (int) $row->tenant_id, $document->doc_id);
     }
 
-    /** The bill of a posted sale or exchange, locked; null while it is not posted. */
-    public function lock(Connection $db, string $saleDocId): ?object
+    /**
+     * The bill of a posted sale or exchange, locked; null while it is not posted. A doc_id is
+     * unique per device only (TXN-2): two bills with it resolve by receipt number, else the first.
+     */
+    public function lock(Connection $db, object $original): ?object
     {
-        return $db->selectOne('select * from sale_bills where doc_id = ? for update', [$saleDocId]);
+        return $db->selectOne(
+            'select * from sale_bills where doc_id = ? order by (receipt_number = ?) desc, id limit 1 for update',
+            [$original->sale_doc_id, $original->receipt_number],
+        );
     }
 
     /** A line of the bill, locked; null when the bill has no such line. */
@@ -80,8 +86,8 @@ final class SaleBills
             : min(max(0, $remaining), intdiv((int) $line->cost_paisa * $units, $quantity));
 
         $db->update(
-            'update sale_lines set returned_base_units = ?, returned_cost_paisa = returned_cost_paisa + ? where tenant_id = ? and line_id = ?',
-            [$returned, $cost, $line->tenant_id, $line->line_id],
+            'update sale_lines set returned_base_units = ?, returned_cost_paisa = returned_cost_paisa + ? where tenant_id = ? and sale_bill_id = ? and line_id = ?',
+            [$returned, $cost, $line->tenant_id, $line->sale_bill_id, $line->line_id],
         );
         $line->returned_base_units = $returned;
         $line->returned_cost_paisa = (int) $line->returned_cost_paisa + $cost;

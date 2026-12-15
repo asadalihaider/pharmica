@@ -47,7 +47,7 @@ final class ReturnPoster
         $bill = null;
 
         if ($body->kind === 'with_bill') {
-            $bill = $this->bills->lock($db, $body->original->sale_doc_id);
+            $bill = $this->bills->lock($db, $body->original);
 
             if ($bill === null) {
                 return $this->recorder->hold($db, $row, $this->bills->underReview($db, $body->original->sale_doc_id));

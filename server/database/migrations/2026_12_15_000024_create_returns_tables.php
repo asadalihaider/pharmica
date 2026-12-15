@@ -66,12 +66,13 @@ return new class extends Migration
                 voided boolean NOT NULL DEFAULT false,
                 change_xid xid8 NOT NULL,
                 PRIMARY KEY (tenant_id, id),
-                CONSTRAINT sale_bills_doc_id_unique UNIQUE (tenant_id, doc_id),
+                CONSTRAINT sale_bills_doc_id_unique UNIQUE (tenant_id, device_id, doc_id),
                 FOREIGN KEY (tenant_id, legal_entity_id) REFERENCES legal_entities (tenant_id, id),
                 FOREIGN KEY (tenant_id, branch_id) REFERENCES branches (tenant_id, id),
                 FOREIGN KEY (tenant_id, document_id) REFERENCES documents (tenant_id, id),
                 FOREIGN KEY (tenant_id, customer_id) REFERENCES customers (tenant_id, id)
             );
+            CREATE INDEX sale_bills_doc_id ON sale_bills (tenant_id, doc_id);
             CREATE INDEX sale_bills_branch_occurred ON sale_bills (tenant_id, branch_id, occurred_at);
             CREATE INDEX sale_bills_change_xid ON sale_bills (tenant_id, change_xid);
             CREATE TRIGGER set_change_xid BEFORE INSERT OR UPDATE ON sale_bills
@@ -92,11 +93,10 @@ return new class extends Migration
                 returned_base_units bigint NOT NULL DEFAULT 0 CHECK (returned_base_units >= 0),
                 returned_cost_paisa bigint NOT NULL DEFAULT 0,
                 change_xid xid8 NOT NULL,
-                PRIMARY KEY (tenant_id, line_id),
+                PRIMARY KEY (tenant_id, sale_bill_id, line_id),
                 FOREIGN KEY (tenant_id, sale_bill_id) REFERENCES sale_bills (tenant_id, id),
                 FOREIGN KEY (tenant_id, batch_id) REFERENCES batches (tenant_id, id)
             );
-            CREATE INDEX sale_lines_bill ON sale_lines (tenant_id, sale_bill_id);
             CREATE INDEX sale_lines_change_xid ON sale_lines (tenant_id, change_xid);
             CREATE TRIGGER set_change_xid BEFORE INSERT OR UPDATE ON sale_lines
                 FOR EACH ROW EXECUTE FUNCTION set_change_xid();
@@ -116,7 +116,6 @@ return new class extends Migration
                 state text NOT NULL DEFAULT 'quarantine' CHECK (state IN ('quarantine', 'released', 'written_off')),
                 resolved_document_id bigint,
                 PRIMARY KEY (tenant_id, id),
-                CONSTRAINT return_lines_line_id_unique UNIQUE (tenant_id, line_id),
                 FOREIGN KEY (tenant_id, legal_entity_id) REFERENCES legal_entities (tenant_id, id),
                 FOREIGN KEY (tenant_id, branch_id) REFERENCES branches (tenant_id, id),
                 FOREIGN KEY (tenant_id, document_id) REFERENCES documents (tenant_id, id),
@@ -124,6 +123,7 @@ return new class extends Migration
                 FOREIGN KEY (tenant_id, batch_id) REFERENCES batches (tenant_id, id),
                 CONSTRAINT return_lines_resolved CHECK ((state = 'quarantine') = (resolved_document_id IS NULL))
             );
+            CREATE INDEX return_lines_document ON return_lines (tenant_id, document_id);
             CREATE INDEX return_lines_quarantine ON return_lines (tenant_id, branch_id) WHERE state = 'quarantine';
 
             -- A lot leaves quarantine once, and nothing else about it ever changes (RET-1, TXN-3).

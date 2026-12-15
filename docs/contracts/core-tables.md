@@ -701,7 +701,8 @@ Insert-only, except `change_xid`. One row per posted sale and per exchange (a `r
 | `voided` | boolean, default false | no | RET-3 (set by a posted void or cancellation; the only column updated besides `change_xid`) |
 | `change_xid` | xid8 | no | SYN-5 |
 
-- Primary key `(tenant_id, id)`; unique `(tenant_id, doc_id)`; index `(tenant_id, branch_id, occurred_at)`; FK `(tenant_id, document_id)` → `documents`.
+- Primary key `(tenant_id, id)`; unique `(tenant_id, device_id, doc_id)` (a `doc_id` is unique per device, TXN-2); index `(tenant_id, doc_id)`; index `(tenant_id, branch_id, occurred_at)`; FK `(tenant_id, document_id)` → `documents`.
+- A return, void or cancellation finds its bill by `original.sale_doc_id`; if two counters' bills share that `doc_id`, the one whose `receipt_number` matches `original.receipt_number`, else the first posted.
 
 ### `sale_lines`
 
@@ -722,7 +723,7 @@ One row per sale line (and per exchange new line), written with its `sale_bills`
 | `returned_cost_paisa` | bigint, default 0 | no | RET-1 (cost already reversed, so the last return takes the remainder) |
 | `change_xid` | xid8 | no | SYN-5 (set on insert and when `returned_*` changes; the line's bill is re-sent) |
 
-- Primary key `(tenant_id, line_id)`; FK `(tenant_id, sale_bill_id)` → `sale_bills`.
+- Primary key `(tenant_id, sale_bill_id, line_id)` (a `line_id` is only unique within its document); FK `(tenant_id, sale_bill_id)` → `sale_bills`.
 - A returned line's cost: `floor(cost_paisa x units / quantity_base_units)`, and the remainder `cost_paisa - returned_cost_paisa` when the units bring `returned_base_units` to the quantity or beyond (RET-1).
 
 ### `return_lines`
@@ -743,7 +744,7 @@ Quarantine lots: one row per returned line of a posted `return` (RET-1, RET-2). 
 | `state` | text, `CHECK IN ('quarantine','released','written_off')`, default `quarantine` | no | RET-1, STK-4 |
 | `resolved_document_id` | bigint | yes | RET-1 (the `quarantine_release` or `quarantine_write_off` back-office document) |
 
-- Primary key `(tenant_id, id)`; unique `(tenant_id, line_id)`. The application role may `UPDATE (state, resolved_document_id)` only, from `quarantine` (a trigger refuses any other change).
+- Primary key `(tenant_id, id)`; index `(tenant_id, document_id)`. The application role may `UPDATE (state, resolved_document_id)` only, from `quarantine` (a trigger refuses any other change).
 - Release (permission `release_quarantine`): a back-office `quarantine_release` document moves the units from `quarantine` to `saleable` and adds them to the product's cost state at `cost_paisa`, as a receipt (STK-3). Write-off: a `quarantine_write_off` document moves them from `quarantine` to `written_off` and posts a `WRITE_OFF` fact of `cost_paisa`. A whole lot at a time.
 
 ### `approvals`
