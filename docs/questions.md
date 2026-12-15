@@ -925,3 +925,15 @@ Question (owner, 2026-12-15): bill 14 (an exchange) can be returned, but nothing
 Covered by Q-165 (a): the exchange shows "Against B1-W1-E1-000011", and bill 11 shows "Exchanged on B1-W1-E1-000014". Answer here only if the owner wants it handled differently from Q-165.
 Answer (owner, 2026-12-15): as Q-165 (a).
 Status: answered 2026-12-15 by the owner.
+
+## Q-170 Q-157: the web back-office slices, their scope and order
+Question (Claude, 2026-12-15, before slice 13): Q-157 point 2 puts the rest on the web back office, and point 4 says "then the web back-office slices", but nothing splits them. Web Customers (list, limits, statements) is already built (slice 11, Q-158). Recall screens, prescription records and the controlled register need the prescription module (RX, SAF-3 to SAF-5, PRM-3, PRM-5), which comes after these.
+Options (Claude). Recommended first.
+(a) Three slices, in this order:
+  - 13 Web stock, purchases and distributor returns: stock by product and batch in each state (STK-4), purchase returns and expiry credits (RET-4), the recall list with blocking of expired and recalled batches at the sale (SAF-1).
+  - 14 Reports and reconciliation: daily sales, returns (Q-167) and khata reports by business date (ACC-5), nightly reconciliation (ACC-2).
+  - 15 Users, permissions and audit: hash-chained audit log and its viewer (AUD-1), permission settings per role, support access shown to the owner (PRM-4).
+(b) As (a), with reports last (after users, permissions and audit).
+(c) One large web slice covering all of (a).
+Answer (owner, 2026-12-15): (a).
+Status: answered 2026-12-15 by the owner.
