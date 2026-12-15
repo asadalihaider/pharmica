@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ApprovalController;
 use App\Http\Controllers\DeviceKeyBackupController;
 use App\Http\Controllers\DeviceRegistrationController;
 use App\Http\Controllers\SyncDocumentsController;
@@ -19,4 +20,6 @@ Route::middleware('tenant.device')->group(function () {
     Route::get('/sync/state', SyncStateController::class);
     // A user's own name and photo, checked with their PIN (PRM-1, Q-131).
     Route::post('/users/profile', UserProfileController::class);
+    // Approvals by a user with the permission, with their PIN, online only (PRM-2, Q-162).
+    Route::post('/approvals', ApprovalController::class);
 });
