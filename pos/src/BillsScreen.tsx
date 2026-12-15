@@ -5,11 +5,13 @@
 // Reading and reprinting save nothing and need no server. The list is read again after every
 // sync (`refreshKey`, Q-143). Slice 12 (RET-1, RET-3; Q-162): "Return items" opens the bill on
 // the Returns screen; a bill that has not synced can be cancelled with a reason, and a synced one
-// voided with a reason and an approval given online. Today,
+// voided with a reason and an approval given online. "Custom range" picks From and To on a
+// calendar, shown as "From – To" with a clear button back to Today (owner, 2026-12-15). Today,
 // Yesterday and This week go by the counter's business date (the open shift's, else the last
 // shift's), so a bill after midnight stays with its shift (Q-145).
 import { type CSSProperties, useCallback, useEffect, useState } from "react";
 import { ApprovalDialog, type ApprovalAction, type ApprovalUser } from "./ApprovalDialog";
+import { DateRangePicker } from "./DateRangePicker";
 import { METHOD_LABELS, addDays, dateLabel, localYmd, timeLabel, weekStartOf } from "./format";
 import { type Translate, useT } from "./i18n";
 import { rupees } from "./SaleScreen";
@@ -62,7 +64,10 @@ export type BillsApi = {
 /** A saved cancellation or void: what was refunded, and whether the slip printed. */
 export type Reversal = { receipt_number: string; refund_paisa: number; cash_refund_paisa: number; khata_refund_paisa: number; printed: boolean };
 
-type Day = "today" | "yesterday" | "week";
+type Day = "today" | "yesterday" | "week" | "range";
+
+/** A custom range of business dates, both ends included. */
+type Range = { from: string; to: string };
 
 // Labels and words are English keys of the i18n table.
 const DAYS: { value: Day; label: string; word: string }[] = [
@@ -125,8 +130,9 @@ function pill(ok: boolean): CSSProperties {
   };
 }
 
-function onDay(bill: Bill, day: Day, businessDate: string): boolean {
+function onDay(bill: Bill, day: Day, businessDate: string, range: Range | null): boolean {
   const date = bill.business_date;
+  if (day === "range") return range !== null && date >= range.from && date <= range.to;
   if (day === "today") return date === businessDate;
   if (day === "yesterday") return date === addDays(businessDate, -1);
   return date >= weekStartOf(businessDate) && date <= businessDate;
@@ -154,6 +160,8 @@ export function BillsScreen({
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<BillDetail | null>(null);
   const [day, setDay] = useState<Day>("today");
+  const [range, setRange] = useState<Range | null>(null);
+  const [picking, setPicking] = useState(false);
   const [search, setSearch] = useState("");
   const [printed, setPrinted] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -178,7 +186,7 @@ export function BillsScreen({
   const q = search.trim().toLowerCase();
   const shown = (bills ?? []).filter(
     (b) =>
-      (customer !== null ? b.customer_id === customer.customer_id : onDay(b, day, businessDate)) &&
+      (customer !== null ? b.customer_id === customer.customer_id : onDay(b, day, businessDate, range)) &&
       (q === "" || b.receipt_number.toLowerCase().includes(q) || (b.customer_name ?? "walk-in").toLowerCase().includes(q)),
   );
 
@@ -247,7 +255,13 @@ export function BillsScreen({
   const bill = shown.find((b) => b.doc_id === selected) ?? null;
   const shownTotal = shown.reduce((sum, b) => sum + BigInt(b.total_paisa), 0n);
   const waiting = shown.filter((b) => !b.synced).length;
-  const word = customer !== null ? t("for {name}", { name: customer.name }) : t(DAYS.find((d) => d.value === day)?.word ?? "");
+  const rangeText = range === null ? "" : `${dateLabel(range.from)} – ${dateLabel(range.to)}`;
+  const word =
+    customer !== null
+      ? t("for {name}", { name: customer.name })
+      : day === "range"
+        ? t("from {from} to {to}", { from: range ? dateLabel(range.from) : "", to: range ? dateLabel(range.to) : "" })
+        : t(DAYS.find((d) => d.value === day)?.word ?? "");
   const summary = `${t(shown.length === 1 ? "{n} bill {when}" : "{n} bills {when}", { n: shown.length, when: word })} · ${rupees(shownTotal)}${waiting > 0 ? ` · ${t("{n} waiting to upload", { n: waiting })}` : ""}`;
 
   return (
@@ -269,12 +283,60 @@ export function BillsScreen({
               </button>
             </div>
           ) : (
-            <div role="group" aria-label={t("When")} style={{ display: "flex", padding: 3, borderRadius: 12, background: "#ECEEF4" }}>
-              {DAYS.map((d) => (
-                <button key={d.value} type="button" aria-pressed={day === d.value} onClick={() => setDay(d.value)} style={seg(day === d.value)}>
-                  {t(d.label)}
-                </button>
-              ))}
+            <div style={{ position: "relative", display: "flex", gap: 8, alignItems: "center" }}>
+              <div role="group" aria-label={t("When")} style={{ display: "flex", padding: 3, borderRadius: 12, background: "#ECEEF4" }}>
+                {DAYS.map((d) => (
+                  <button
+                    key={d.value}
+                    type="button"
+                    aria-pressed={day === d.value}
+                    onClick={() => {
+                      setDay(d.value);
+                      setRange(null);
+                      setPicking(false);
+                    }}
+                    style={seg(day === d.value)}
+                  >
+                    {t(d.label)}
+                  </button>
+                ))}
+                {day === "range" && range !== null ? (
+                  <span style={{ ...seg(true), display: "flex", alignItems: "center", gap: 6, paddingInlineEnd: 6 }}>
+                    <button type="button" onClick={() => setPicking((open) => !open)} aria-label={t("Custom range")} aria-expanded={picking} style={{ border: 0, background: "transparent", padding: 0, color: "inherit", font: "inherit" }}>
+                      {rangeText}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t("Clear dates")}
+                      onClick={() => {
+                        setRange(null);
+                        setDay("today");
+                        setPicking(false);
+                      }}
+                      style={{ width: 22, height: 22, border: 0, borderRadius: 6, background: "#F1EDFF", color: "#5536E0", fontSize: 14, lineHeight: 1 }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ) : (
+                  <button type="button" aria-expanded={picking} onClick={() => setPicking((open) => !open)} style={seg(false)}>
+                    {t("Custom range")}
+                  </button>
+                )}
+              </div>
+              {picking && (
+                <DateRangePicker
+                  from={range?.from ?? null}
+                  to={range?.to ?? null}
+                  max={businessDate}
+                  onClose={() => setPicking(false)}
+                  onPick={(from, to) => {
+                    setRange({ from, to });
+                    setDay("range");
+                    setPicking(false);
+                  }}
+                />
+              )}
             </div>
           )}
         </div>
