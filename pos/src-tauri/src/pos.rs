@@ -326,10 +326,13 @@ pub struct CompletedKhataPayment {
 /// One customer on the counter's Customers screen (Customers.dc.html, Q-158): a customer the
 /// server sent, with the balance the counter shows (posted, plus its own unposted udhaar, less its
 /// own unposted khata payments), its latest bill on this counter and the latest other name it was
-/// billed as here.
+/// billed as here. A customer created here that the server has not sent yet has no customer_id,
+/// its client_uuid, `waiting_to_sync` and a limit and balance of 0 (Q-160).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CustomerRow {
-    pub customer_id: i64,
+    pub customer_id: Option<i64>,
+    pub client_uuid: Option<String>,
+    pub waiting_to_sync: bool,
     pub name: String,
     pub phone: Option<String>,
     pub limit_paisa: i64,
@@ -1440,8 +1443,8 @@ impl Pos {
 
     /// The customers the server sent, by name, for the counter's Customers screen (Q-158), with
     /// the balance the counter shows, their latest bill on this counter and the latest other name
-    /// they were billed as here. Customers created here and not yet linked are not listed: they
-    /// have no khata to pay. Never calls the transport.
+    /// they were billed as here; with them, customers created here that no `credit_limits` item
+    /// has linked yet, waiting to sync, with nothing on khata (Q-160). Never calls the transport.
     pub fn customer_rows(&self) -> Result<Vec<CustomerRow>, Error> {
         let cached: Vec<(i64, String, Option<String>, i64)> = {
             let mut stmt = self.db.conn.prepare(
@@ -1454,6 +1457,7 @@ impl Pos {
         // This counter's bills, newest first: the latest date and other bill name per customer.
         let mut last_bill: HashMap<i64, String> = HashMap::new();
         let mut alias: HashMap<i64, String> = HashMap::new();
+        let mut waiting_last_bill: HashMap<String, String> = HashMap::new();
         for doc in self.db.held_documents()?.into_iter().rev() {
             if doc.doc_type != "sale" {
                 continue;
@@ -1461,6 +1465,13 @@ impl Pos {
             let json: Value = serde_json::from_slice(&doc.bytes)?;
             let body = &json["body"];
             let Some(customer_id) = self.bill_customer_id(&body["customer"])? else {
+                if let Some(client_uuid) =
+                    body["customer"].get("client_uuid").and_then(Value::as_str)
+                {
+                    waiting_last_bill
+                        .entry(client_uuid.to_string())
+                        .or_insert_with(|| string(&json, "business_date").unwrap_or_default());
+                }
                 continue;
             };
             last_bill
@@ -1480,10 +1491,16 @@ impl Pos {
             }
         }
 
+        let cached_phones: Vec<String> = cached
+            .iter()
+            .filter_map(|c| c.2.as_deref().map(phone_digits))
+            .collect();
         let mut rows = Vec::with_capacity(cached.len());
         for (customer_id, name, phone, limit_paisa) in cached {
             rows.push(CustomerRow {
-                customer_id,
+                customer_id: Some(customer_id),
+                client_uuid: None,
+                waiting_to_sync: false,
                 balance_paisa: self.shown_balance(customer_id)?.unwrap_or(0),
                 name,
                 phone,
@@ -1492,6 +1509,37 @@ impl Pos {
                 alias: alias.remove(&customer_id),
             });
         }
+
+        // Created here, not linked yet; one whose phone the server already sent shows only once.
+        let local: Vec<(String, String, String)> = {
+            let mut stmt = self.db.conn.prepare(
+                "SELECT client_uuid, name, phone FROM local_customers WHERE customer_id IS NULL",
+            )?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        for (client_uuid, name, phone) in local {
+            if cached_phones.contains(&phone_digits(&phone)) {
+                continue;
+            }
+            rows.push(CustomerRow {
+                customer_id: None,
+                last_bill: waiting_last_bill.remove(&client_uuid),
+                client_uuid: Some(client_uuid),
+                waiting_to_sync: true,
+                name,
+                phone: Some(phone_digits(&phone)),
+                limit_paisa: 0,
+                balance_paisa: 0,
+                alias: None,
+            });
+        }
+        rows.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then(a.customer_id.cmp(&b.customer_id))
+        });
         Ok(rows)
     }
 
