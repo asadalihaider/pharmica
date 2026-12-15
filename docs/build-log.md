@@ -24,7 +24,7 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 12 | Returns, exchanges, voids and cancellations | merged (asadalihaider/pharmica#17) | |
 | 13a | Batches at receiving and the counter's shelf MRP | merged (asadalihaider/pharmica#18) | |
 | 13b | Stock screen, batch search, shelf checks and returns to a distributor | merged (asadalihaider/pharmica#19) | 2a254bc |
-| 14 | Reports and reconciliation | built, owner testing on dev; branch `slice-14-reports-reconciliation` | |
+| 14 | Reports and reconciliation | PR open; branch `slice-14-reports-reconciliation` | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
@@ -1386,3 +1386,5 @@ Checks: server 401 tests, pint, `rules:check` (37 required rules have tests) and
 - Reconciliation differences name the product, customer or distributor.
 
 Checks after the fixes: server 402 tests, pint, `rules:check` and migration checksums pass.
+
+Owner tested on the dev server (2026-12-15). PR opened for review.
