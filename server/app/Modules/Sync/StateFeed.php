@@ -171,8 +171,9 @@ final class StateFeed
             "select product_id from receipt_lots where branch_id = ? and change_xid >= ?::xid8
              union select product_id from batches where branch_id = ? and change_xid >= ?::xid8
              union select product_id from stock_balances where branch_id = ? and stock_state = 'saleable' and change_xid >= ?::xid8
-             union select product_id from product_costs where branch_id = ? and change_xid >= ?::xid8",
-            [$branchId, $cursor, $branchId, $cursor, $branchId, $cursor, $branchId, $cursor],
+             union select product_id from product_costs where branch_id = ? and change_xid >= ?::xid8
+             union select product_id from stock_marks where branch_id = ? and change_xid >= ?::xid8",
+            [$branchId, $cursor, $branchId, $cursor, $branchId, $cursor, $branchId, $cursor, $branchId, $cursor],
         ));
 
         $estimate = $this->shelf->forProducts($branchId, $products);
