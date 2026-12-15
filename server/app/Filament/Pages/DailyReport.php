@@ -2,11 +2,14 @@
 
 namespace App\Filament\Pages;
 
-use App\Filament\Pages\Concerns\ReportHtml;
+use App\Filament\Pages\Concerns\ReportLayout;
 use App\Modules\Reports\Reports;
 use Filament\Forms\Components\DatePicker;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Pages\Page;
-use Filament\Schemas\Components\Html;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Livewire\Attributes\Url;
 use UnitEnum;
@@ -17,7 +20,7 @@ use UnitEnum;
  */
 class DailyReport extends Page
 {
-    use ReportHtml;
+    use ReportLayout;
 
     protected static ?string $slug = 'daily-report';
 
@@ -32,81 +35,117 @@ class DailyReport extends Page
     #[Url]
     public ?string $date = null;
 
+    public function mount(): void
+    {
+        $this->date = self::date($this->date, self::today());
+    }
+
     public function content(Schema $schema): Schema
     {
         return $schema->components([
-            DatePicker::make('date')->label('Business date')->native(false)->displayFormat('j M Y')->maxDate(self::today())->live(),
-            Html::make(fn () => $this->report()),
+            Section::make()->schema([
+                Grid::make(['default' => 1, 'md' => 2])->schema([
+                    DatePicker::make('date')->label('Business date')->native(false)->displayFormat('j M Y')->closeOnDateSelection()->maxDate(self::today())->live(),
+                    TextEntry::make('status')->label('Day')->badge()
+                        ->state(fn () => $this->status())
+                        ->color(fn (string $state) => str_starts_with($state, 'Open') ? 'warning' : 'success'),
+                ]),
+            ]),
+            Group::make()->schema(fn () => $this->report()),
         ]);
     }
 
-    private function report(): string
+    private function data(): array
+    {
+        return app(Reports::class)->daily(self::date($this->date, self::today()), user: $this->user());
+    }
+
+    private function status(): string
+    {
+        $r = $this->data();
+        if ($r['status'] === 'open') {
+            return 'Open: figures so far';
+        }
+
+        return 'Closed '.($r['closed_by'] === 'timeout' ? 'after two nights' : 'with every shift closed');
+    }
+
+    /** @return list<mixed> */
+    private function report(): array
     {
         $date = self::date($this->date, self::today());
-        $r = app(Reports::class)->daily($date, user: $this->user());
+        $r = $this->data();
+        $sections = [];
 
-        $status = $r['status'] === 'open'
-            ? 'Open: figures so far.'
-            : 'Closed '.($r['closed_by'] === 'timeout' ? 'after two nights' : 'with every shift closed').'.';
-        $html = '<p class="text-lg font-semibold">'.e(self::day($date)).'</p><p>'.e($status).'</p>';
         if ($r['open_shifts'] !== []) {
-            $html .= '<p class="text-sm text-warning-600">Shifts still open when it closed: '.e(implode(', ', array_column($r['open_shifts'], 'counter'))).'.</p>';
+            $sections[] = Section::make('Shifts still open when the day closed')
+                ->description('Their documents for this day are listed under "Came in after the day closed" when they arrive.')
+                ->schema([TextEntry::make('open_shifts')->hiddenLabel()->state(implode(', ', array_column($r['open_shifts'], 'counter')))]);
         }
 
-        $html .= self::heading('Takings');
-        $html .= self::totals($r);
+        $sections[] = Section::make(self::day($date))->schema(self::totals('day', $r));
 
-        $html .= self::heading('By counter');
-        $html .= self::table(['Counter', 'Cashier', 'Sales', 'Net'], array_map(fn ($c) => [
-            (string) $c['counter'], $c['cashier'], (string) $c['sales'], self::money($c['net_paisa']),
-        ], $r['by_counter']));
+        array_push($sections, ...[
+            Section::make('By counter')->schema([self::rows('by_counter', ['counter' => 'Counter', 'cashier' => 'Cashier', 'sales' => 'Sales', 'net' => 'Net'], array_map(fn ($c) => [
+                'counter' => $c['counter'], 'cashier' => $c['cashier'], 'sales' => (string) $c['sales'], 'net' => self::money($c['net_paisa']),
+            ], $r['by_counter']), 'No sales.')]),
+            Section::make('Shift closings')->schema([self::rows('shifts', ['counter' => 'Counter', 'cashier' => 'Cashier', 'expected' => 'Expected cash', 'counted' => 'Counted', 'variance' => 'Variance'], array_map(fn ($s) => [
+                'counter' => $s['counter'], 'cashier' => $s['cashier'], 'expected' => self::money($s['expected_cash_paisa']),
+                'counted' => self::money($s['counted_cash_paisa']), 'variance' => self::money($s['variance_paisa']),
+            ], $r['shifts']), 'No shift closed yet.')]),
+        ]);
 
-        $html .= self::heading('Shift closings');
-        $html .= self::table(['Counter', 'Cashier', 'Expected cash', 'Counted', 'Variance'], array_map(fn ($s) => [
-            $s['counter'], $s['cashier'], self::money($s['expected_cash_paisa']), self::money($s['counted_cash_paisa']), self::money($s['variance_paisa']),
-        ], $r['shifts']));
-
-        $html .= self::heading('Flagged');
-        $html .= self::table(['Document', 'Receipt', 'Flags'], array_map(fn ($f) => [
-            str_replace('_', ' ', $f['doc_type']), (string) $f['receipt_number'], implode(', ', $f['codes']),
-        ], $r['flagged']));
+        $sections[] = Section::make('Flagged documents')->schema([self::rows('flagged', ['type' => 'Document', 'receipt' => 'Receipt', 'flags' => 'Flags'], array_map(fn ($f) => [
+            'type' => ucfirst(str_replace('_', ' ', $f['doc_type'])), 'receipt' => $f['receipt_number'], 'flags' => implode(', ', $f['codes']),
+        ], $r['flagged']), 'Nothing flagged.')]);
 
         if ($r['status'] === 'closed') {
-            $html .= self::heading('Came in after the day closed');
-            if ($r['late']['count'] > 0) {
-                $html .= self::totals($r['late']);
-            }
-            $html .= self::table(['Document', 'Receipt', 'Counter', 'Posted'], array_map(fn ($d) => [
-                str_replace('_', ' ', $d['doc_type']), (string) $d['receipt_number'], (string) $d['counter'], (string) $d['posted_at'],
-            ], $r['late']['documents']));
+            $sections[] = Section::make('Came in after the day closed')
+                ->description('Dated this day but posted after it closed, so not in the figures above.')
+                ->collapsible()
+                ->schema([
+                    ...($r['late']['count'] > 0 ? self::totals('late', $r['late']) : []),
+                    self::rows('late_documents', ['type' => 'Document', 'receipt' => 'Receipt', 'counter' => 'Counter', 'posted' => 'Posted'], array_map(fn ($d) => [
+                        'type' => ucfirst(str_replace('_', ' ', $d['doc_type'])), 'receipt' => $d['receipt_number'], 'counter' => $d['counter'], 'posted' => (string) $d['posted_at'],
+                    ], $r['late']['documents']), 'None.'),
+                ]);
         }
 
-        return $html;
+        return $sections;
     }
 
-    private static function totals(array $r): string
+    /** @return list<mixed> the figures of a set of documents */
+    private static function totals(string $name, array $r): array
     {
-        $rows = [
-            ['Sales', (string) $r['sales']['count']],
-            ['Gross', self::money($r['sales']['gross_paisa'])],
-            ['Discounts', self::money($r['sales']['discount_paisa'])],
-            ['Net sales', self::money($r['sales']['net_paisa'])],
-        ];
+        $tenders = [];
         foreach ($r['tenders'] as $method => $amount) {
-            $rows[] = ['Taken by '.$method, self::money($amount)];
+            $tenders[ucfirst($method)] = self::money($amount);
         }
 
-        return self::table(['', ''], [
-            ...$rows,
-            ['Returns, voids and cancellations', (string) $r['returns']['count']],
-            ['Refunded in cash', self::money($r['returns']['cash_paisa'])],
-            ['Taken off khata', self::money($r['returns']['khata_paisa'])],
-            ['Khata given', self::money($r['khata']['given_paisa'])],
-            ['Khata received', self::money($r['khata']['received_paisa'])],
-            ['Pay-outs', self::money($r['payouts_paisa'])],
-            ['Net takings', self::money($r['net_takings_paisa'])],
-            ['Cost of sales', self::money($r['cost_of_sales_paisa'])],
-            ['Margin', self::money($r['margin_paisa'])],
-        ]);
+        return [
+            self::figures("{$name}_sales", [
+                'Sales' => (string) $r['sales']['count'],
+                'Gross' => self::money($r['sales']['gross_paisa']),
+                'Discounts' => self::money($r['sales']['discount_paisa']),
+                'Net sales' => self::money($r['sales']['net_paisa']),
+            ], heading: 'Sales'),
+            ...($tenders === [] ? [] : [self::figures("{$name}_tenders", $tenders, heading: 'Paid by')]),
+            self::figures("{$name}_returns", [
+                'Returns, voids, cancellations' => (string) $r['returns']['count'],
+                'Refunded' => self::money($r['returns']['cash_paisa']),
+                'Taken off khata' => self::money($r['returns']['khata_paisa']),
+                'Customers paid on exchanges' => self::money($r['returns']['paid_paisa']),
+            ], heading: 'Returns'),
+            self::figures("{$name}_money", [
+                'Khata given' => self::money($r['khata']['given_paisa']),
+                'Khata received' => self::money($r['khata']['received_paisa']),
+                'Pay-outs' => self::money($r['payouts_paisa']),
+                'Net takings' => self::money($r['net_takings_paisa']),
+            ], heading: 'Khata and cash'),
+            self::figures("{$name}_margin", [
+                'Cost of sales' => self::money($r['cost_of_sales_paisa']),
+                'Margin' => self::money($r['margin_paisa']),
+            ], heading: 'Profit'),
+        ];
     }
 }

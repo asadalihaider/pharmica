@@ -2,12 +2,13 @@
 
 namespace App\Filament\Pages;
 
-use App\Filament\Pages\Concerns\ReportHtml;
+use App\Filament\Pages\Concerns\ReportLayout;
 use App\Modules\Reports\Reports;
 use Filament\Forms\Components\DatePicker;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Grid;
-use Filament\Schemas\Components\Html;
+use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Carbon;
 use Livewire\Attributes\Url;
@@ -16,7 +17,7 @@ use UnitEnum;
 /** Returns, exchanges, voids and cancellations over business dates (Q-167), owner and manager only. */
 class ReturnsReport extends Page
 {
-    use ReportHtml;
+    use ReportLayout;
 
     protected static ?string $slug = 'returns-report';
 
@@ -34,34 +35,74 @@ class ReturnsReport extends Page
     #[Url]
     public ?string $to = null;
 
+    public function mount(): void
+    {
+        $this->to = self::date($this->to, self::today());
+        $this->from = self::date($this->from, Carbon::parse($this->to)->subDays(6)->format('Y-m-d'));
+    }
+
     public function content(Schema $schema): Schema
     {
         return $schema->components([
-            Grid::make(2)->schema([
-                DatePicker::make('from')->label('From')->native(false)->displayFormat('j M Y')->live(),
-                DatePicker::make('to')->label('To')->native(false)->displayFormat('j M Y')->live(),
+            Section::make()->schema([
+                Grid::make(2)->schema([
+                    DatePicker::make('from')->label('From')->native(false)->displayFormat('j M Y')->closeOnDateSelection()->live(),
+                    DatePicker::make('to')->label('To')->native(false)->displayFormat('j M Y')->closeOnDateSelection()->live(),
+                ]),
             ]),
-            Html::make(fn () => $this->report()),
+            Group::make()->schema(fn () => $this->report()),
         ]);
     }
 
-    private function report(): string
+    /** @return list<mixed> */
+    private function report(): array
     {
         $to = self::date($this->to, self::today());
-        $from = self::date($this->from, Carbon::parse($to)->subDays(6)->format('Y-m-d'));
+        $from = self::date($this->from, $to);
         $r = app(Reports::class)->returns($from, $to, user: $this->user());
 
-        $html = '<p>'.e(self::day($from).' to '.self::day($to)).': '.e((string) $r['total']['count']).' documents, '.e(self::money($r['total']['refund_paisa'])).' refunded.</p>';
-        $html .= self::heading('Documents');
-        $html .= self::table(['Date', 'Kind', 'Receipt', 'Original', 'Counter', 'Cashier', 'Approved by', 'Cash', 'Khata', 'Flags', 'Reason'], array_map(fn ($x) => [
-            self::day($x['business_date']), ucfirst($x['kind']), (string) $x['receipt_number'], (string) $x['original_receipt'], (string) $x['counter'], $x['cashier'],
-            $x['approver'] ?? '—', self::money($x['refund_cash_paisa']), self::money($x['refund_khata_paisa']), implode(', ', $x['flags']), (string) $x['reason'],
-        ], $r['rows']));
-        $html .= self::heading('By day');
-        $html .= self::table(['Date', 'Documents', 'Refunded'], array_map(fn ($d, $x) => [self::day($d), (string) $x['count'], self::money($x['refund_paisa'])], array_keys($r['by_day']), $r['by_day']));
-        $html .= self::heading('By cashier');
-        $html .= self::table(['Cashier', 'Documents', 'Refunded'], array_map(fn ($c, $x) => [(string) $c, (string) $x['count'], self::money($x['refund_paisa'])], array_keys($r['by_cashier']), $r['by_cashier']));
+        $groups = fn (array $group, string $heading) => array_map(fn ($key, $x) => [
+            ($heading === 'Date' ? 'key' : 'who') => $heading === 'Date' ? self::day((string) $key) : (string) $key, 'count' => (string) $x['count'], 'refund' => self::money($x['refund_paisa']),
+        ], array_keys($group), $group);
 
-        return $html;
+        return [
+            Section::make(self::day($from).' to '.self::day($to))->schema([
+                self::figures('total', [
+                    'Documents' => (string) $r['total']['count'],
+                    'Refunded' => self::money($r['total']['refund_paisa']),
+                    'Customers paid on exchanges' => self::money($r['total']['paid_paisa']),
+                ], 3),
+            ]),
+            Section::make('Documents')->schema([
+                self::rows('documents', [
+                    'date' => 'Date', 'kind' => 'Kind', 'receipt' => 'Receipt', 'original' => 'Original bill', 'who' => 'Counter · cashier',
+                    'approver' => 'Approved by', 'refund' => 'Refunded', 'paid' => 'Customer paid', 'flags' => 'Flags', 'reason' => 'Reason',
+                ], array_map(fn ($x) => [
+                    'date' => Carbon::parse($x['business_date'])->format('j M'),
+                    'kind' => ucfirst($x['kind']),
+                    'receipt' => $x['receipt_number'],
+                    'original' => $x['original_receipt'],
+                    'who' => trim(($x['counter'] ?? '').' · '.$x['cashier'], ' ·'),
+                    'approver' => $x['approver'],
+                    'refund' => self::refund($x['refund_cash_paisa'], $x['refund_khata_paisa']),
+                    'paid' => $x['paid_paisa'] === 0 ? null : self::money($x['paid_paisa']),
+                    'flags' => $x['flags'] === [] ? null : implode(', ', $x['flags']),
+                    'reason' => $x['reason'],
+                ], $r['rows']), 'No returns in these dates.'),
+            ]),
+            Section::make('By day')->collapsible()->schema([self::rows('by_day', ['key' => 'Date', 'count' => 'Documents', 'refund' => 'Refunded'], $groups($r['by_day'], 'Date'))]),
+            Section::make('By cashier')->collapsible()->schema([self::rows('by_cashier', ['who' => 'Cashier', 'count' => 'Documents', 'refund' => 'Refunded'], $groups($r['by_cashier'], 'Cashier'))]),
+        ];
+    }
+
+    /** Money paid back and khata taken off, together; null when neither. */
+    private static function refund(int $money, int $khata): ?string
+    {
+        $parts = array_filter([
+            $money === 0 ? null : self::money($money),
+            $khata === 0 ? null : self::money($khata).' off khata',
+        ]);
+
+        return $parts === [] ? null : implode(' + ', $parts);
     }
 }

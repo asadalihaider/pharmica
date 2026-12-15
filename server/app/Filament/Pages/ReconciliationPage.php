@@ -2,13 +2,16 @@
 
 namespace App\Filament\Pages;
 
-use App\Filament\Pages\Concerns\ReportHtml;
+use App\Filament\Pages\Concerns\ReportLayout;
 use App\Modules\Reconciliation\Reconciliation;
 use Filament\Actions\Action;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
-use Filament\Schemas\Components\Html;
+use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Carbon;
 use UnitEnum;
 
@@ -19,7 +22,7 @@ use UnitEnum;
  */
 class ReconciliationPage extends Page
 {
-    use ReportHtml;
+    use ReportLayout;
 
     protected static ?string $slug = 'reconciliation';
 
@@ -33,7 +36,7 @@ class ReconciliationPage extends Page
 
     public function content(Schema $schema): Schema
     {
-        return $schema->components([Html::make(fn () => $this->report())]);
+        return $schema->components([Group::make()->schema(fn () => $this->report())]);
     }
 
     protected function getHeaderActions(): array
@@ -51,21 +54,35 @@ class ReconciliationPage extends Page
         ];
     }
 
-    private function report(): string
+    /** @return list<mixed> */
+    private function report(): array
     {
         $run = app(Reconciliation::class)->latest($this->user());
         if ($run === null) {
-            return '<p>No run yet. Reconciliation runs every night at 2:30.</p>';
+            return [Section::make('No run yet')->description('Reconciliation runs every night at 2:30.')];
         }
 
-        $html = '<p>'.e(($run['trigger'] === 'manual' ? 'Run by the owner' : 'Nightly run').', '.Carbon::parse($run['started_at'])->setTimezone('Asia/Karachi')->format('j M Y, g:i a')).': '
-            .e($run['difference_count'] === 0 ? 'everything reconciles.' : "{$run['difference_count']} difference(s).").'</p>';
+        $sections = [
+            Section::make(($run['trigger'] === 'manual' ? 'Run by the owner, ' : 'Nightly run, ').Carbon::parse($run['started_at'])->setTimezone('Asia/Karachi')->format('j M Y, g:i a'))
+                ->description('Each check compares what is stored with what its documents add up to. Nothing is corrected here.')
+                ->schema([
+                    TextEntry::make('result')->hiddenLabel()->badge()
+                        ->state($run['difference_count'] === 0 ? 'Everything reconciles' : "{$run['difference_count']} difference(s)")
+                        ->color($run['difference_count'] === 0 ? 'success' : 'danger'),
+                ]),
+        ];
         foreach (Reconciliation::CHECKS as $check) {
             $rows = array_values(array_filter($run['differences'], fn ($d) => $d->check_name === $check));
-            $html .= self::heading(Reconciliation::LABELS[$check]);
-            $html .= self::table(['What', 'From the documents', 'Stored'], array_map(fn ($d) => [$d->subject, $d->expected, $d->found], $rows), 'No differences.');
+            $sections[] = Section::make(Reconciliation::LABELS[$check])
+                ->icon($rows === [] ? Heroicon::OutlinedCheckCircle : Heroicon::OutlinedExclamationTriangle)
+                ->iconColor($rows === [] ? 'success' : 'danger')
+                ->collapsed($rows === [])
+                ->collapsible()
+                ->schema([self::rows("check_{$check}", ['name' => 'Name', 'subject' => 'What', 'expected' => 'From the documents', 'found' => 'Stored'], array_map(fn ($d) => [
+                    'name' => $d->name, 'subject' => $d->subject, 'expected' => $d->expected, 'found' => $d->found,
+                ], $rows), 'No differences.')]);
         }
 
-        return $html;
+        return $sections;
     }
 }
