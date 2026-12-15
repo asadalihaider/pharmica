@@ -211,14 +211,10 @@ fn test_ACC_1_khata_payment_refused_for_unknown_or_unlinked_customer() {
         .create_customer("Sara Ahmed", "03214567890")
         .expect("create");
     assert!(matches!(local.customer, CustomerInput::New { .. }));
-    assert!(
-        rig.pos()
-            .customer_rows()
-            .unwrap()
-            .iter()
-            .all(|c| c.name != "Sara Ahmed"),
-        "only server customers are listed"
-    );
+    // Listed as waiting to sync (Q-160), with no server ID to take a payment against.
+    let rows = rig.pos().customer_rows().unwrap();
+    let sara = rows.iter().find(|c| c.name == "Sara Ahmed").unwrap();
+    assert!(sara.waiting_to_sync && sara.customer_id.is_none());
 
     let mut bad_cashier = payment(100, "cash", None);
     bad_cashier.cashier_user_id = 0;
@@ -447,8 +443,22 @@ fn test_ACC_1_customer_rows_include_waiting_to_sync_customers() {
     serve_customers(
         &rig.server,
         vec![
-            credit_limit_item(IMRAN, "Imran Ali", Some("03001234567"), None, 1_000_000, 245_000),
-            credit_limit_item(9, "Zainab Malik", Some("03007654321"), Some(&client_uuid), 0, 0),
+            credit_limit_item(
+                IMRAN,
+                "Imran Ali",
+                Some("03001234567"),
+                None,
+                1_000_000,
+                245_000,
+            ),
+            credit_limit_item(
+                9,
+                "Zainab Malik",
+                Some("03007654321"),
+                Some(&client_uuid),
+                0,
+                0,
+            ),
         ],
     );
     rig.pos().sync().unwrap();
