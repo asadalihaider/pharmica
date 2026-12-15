@@ -17,7 +17,7 @@ use crate::Error;
 /// Name of the database key in secure storage.
 pub const DATABASE_KEY: &str = "pharmica-pos-database-key";
 
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 
 const SCHEMA: &str = "
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -219,6 +219,16 @@ const SCHEMA_V8: &str = "
     ALTER TABLE shifts ADD COLUMN offline_refund_paisa INTEGER NOT NULL DEFAULT 0;
 ";
 
+/// Schema version 9 (slice 13a; STK-2, SAF-2; Q-175, Q-176): the server's shelf estimate per
+/// product, which prices a line whose batch is not confirmed.
+const SCHEMA_V9: &str = "
+    CREATE TABLE shelf_mrps (
+        product_id INTEGER PRIMARY KEY,
+        lowest_mrp_paisa INTEGER,
+        reference_counts INTEGER NOT NULL
+    );
+";
+
 /// A document the shell holds (SYN-5).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeldDocument {
@@ -287,7 +297,7 @@ impl LocalDb {
             let step = |from: i64, sql: &'static str| if version < from { sql } else { "" };
             // An existing database lacks state that only a full pull fills in (customer names and
             // phones from version 3, cashiers from version 4, pack names, photos and promo codes
-            // from version 6, the store's bills from version 8): drop the state cursor so the next
+            // from version 6, the store's bills from version 8, shelf MRPs from version 9): drop the state cursor so the next
             // pull is a full pull (SYN-5, Q-074, Q-075, Q-079).
             let refill = if version >= 1 {
                 "DELETE FROM meta WHERE key = 'cursor';"
@@ -295,7 +305,7 @@ impl LocalDb {
                 ""
             };
             conn.execute_batch(&format!(
-                "BEGIN IMMEDIATE; {} {} {} {} {} {} {} {} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;",
+                "BEGIN IMMEDIATE; {} {} {} {} {} {} {} {} {} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;",
                 step(1, SCHEMA),
                 step(2, SCHEMA_V2),
                 step(3, SCHEMA_V3),
@@ -304,6 +314,7 @@ impl LocalDb {
                 step(6, SCHEMA_V6),
                 step(7, SCHEMA_V7),
                 step(8, SCHEMA_V8),
+                step(9, SCHEMA_V9),
             ))?;
         }
 
