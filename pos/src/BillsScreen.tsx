@@ -3,10 +3,13 @@
 // This week and by a search. The right side shows the selected bill (lines, tenders, total) read
 // from the stored document, with a reprint from it. The first bill is selected by default.
 // Reading and reprinting save nothing and need no server. The list is read again after every
-// sync (`refreshKey`, Q-143). "Return items" waits for the returns slice (Q-126). Today,
+// sync (`refreshKey`, Q-143). Slice 12 (RET-1, RET-3; Q-162): "Return items" opens the bill on
+// the Returns screen; a bill that has not synced can be cancelled with a reason, and a synced one
+// voided with a reason and an approval given online. Today,
 // Yesterday and This week go by the counter's business date (the open shift's, else the last
 // shift's), so a bill after midnight stays with its shift (Q-145).
 import { type CSSProperties, useCallback, useEffect, useState } from "react";
+import { ApprovalDialog, type ApprovalAction, type ApprovalUser } from "./ApprovalDialog";
 import { METHOD_LABELS, addDays, dateLabel, localYmd, timeLabel, weekStartOf } from "./format";
 import { type Translate, useT } from "./i18n";
 import { rupees } from "./SaleScreen";
@@ -48,7 +51,16 @@ export type BillsApi = {
   /** One stored bill's detail (the shell's bill_detail); without it the right side shows totals only. */
   detail?(docId: string): Promise<BillDetail>;
   reprint(docId: string): Promise<void>;
+  /** Cancels a bill of this counter not yet synced (RET-3). */
+  cancel?(receiptNumber: string, reason: string): Promise<Reversal>;
+  /** Voids a synced bill with an approval (RET-3, PRM-2). */
+  voidBill?(receiptNumber: string, reason: string, approvalId: string): Promise<Reversal>;
+  cashiers?(): Promise<ApprovalUser[]>;
+  requestApproval?(action: ApprovalAction, approverUserId: number, pin: string): Promise<string>;
 };
+
+/** A saved cancellation or void: what was refunded, and whether the slip printed. */
+export type Reversal = { receipt_number: string; refund_paisa: number; cash_refund_paisa: number; khata_refund_paisa: number; printed: boolean };
 
 type Day = "today" | "yesterday" | "week";
 
@@ -78,6 +90,17 @@ function paidBy(methods: string[] | undefined, t: Translate): string {
   if (!methods || methods.length === 0) return "";
   return methods.map((m) => t(METHOD_LABELS[m] ?? m)).join(" + ");
 }
+
+const sideButton: CSSProperties = {
+  height: 40,
+  padding: "0 12px",
+  border: "1px solid #E3E6EF",
+  borderRadius: 11,
+  background: "#FFFFFF",
+  color: "#1E2235",
+  fontSize: 13,
+  fontWeight: 500,
+};
 
 function seg(on: boolean): CSSProperties {
   return {
@@ -115,6 +138,7 @@ export function BillsScreen({
   businessDate = localYmd(),
   customer = null,
   onClearCustomer,
+  onReturn,
 }: {
   api: BillsApi;
   refreshKey?: number;
@@ -123,6 +147,8 @@ export function BillsScreen({
   /** Only this customer's bills, on any day (the Customers screen's "See this customer's bills"). */
   customer?: { customer_id: number; name: string } | null;
   onClearCustomer?(): void;
+  /** "Return items": the bill on the Returns screen. */
+  onReturn?(receiptNumber: string): void;
 }) {
   const [bills, setBills] = useState<Bill[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -131,6 +157,12 @@ export function BillsScreen({
   const [search, setSearch] = useState("");
   const [printed, setPrinted] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Cancelling or voiding the selected bill: its reason, and the approval dialog for a void.
+  const [reversing, setReversing] = useState<"cancel" | "void" | null>(null);
+  const [reason, setReason] = useState("");
+  const [approving, setApproving] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const t = useT();
 
   const load = useCallback(() => {
@@ -179,6 +211,37 @@ export function BillsScreen({
     } catch (e) {
       setError(t("Not reprinted: {error}", { error: message(e) }));
     }
+  }
+
+  async function reverse(target: Bill, approvalId?: string) {
+    setApproving(false);
+    setBusy(true);
+    setError(null);
+    try {
+      const done =
+        approvalId === undefined
+          ? await api.cancel!(target.receipt_number, reason.trim())
+          : await api.voidBill!(target.receipt_number, reason.trim(), approvalId);
+      const key = approvalId === undefined ? "Bill {number} cancelled. {amount} refunded." : "Bill {number} voided. {amount} refunded.";
+      setNotice(`${t(key, { number: target.receipt_number, amount: rupees(BigInt(done.refund_paisa)) })}${done.printed ? "" : ` ${t("The slip did not print.")}`}`);
+      setReversing(null);
+      setReason("");
+      load();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function confirmReversal(target: Bill) {
+    if (reason.trim() === "") {
+      setError(t("Type the reason."));
+      return;
+    }
+    setError(null);
+    if (reversing === "void") setApproving(true);
+    else void reverse(target);
   }
 
   const bill = shown.find((b) => b.doc_id === selected) ?? null;
@@ -235,6 +298,8 @@ export function BillsScreen({
                   setSelected(b.doc_id);
                   setPrinted(null);
                   setError(null);
+                  setReversing(null);
+                  setReason("");
                 }}
                 style={{ width: "100%", display: "grid", gridTemplateColumns: COLUMNS, gap: 10, alignItems: "center", padding: "12px 18px", border: 0, borderBottom: "1px solid #F3F4F8", background: b.doc_id === selected ? "#F6F3FF" : "#FFFFFF", textAlign: "start", fontSize: 14 }}
               >
@@ -331,6 +396,58 @@ export function BillsScreen({
             >
               {printed === bill.doc_id ? t("Printed ✓") : t("Reprint receipt")}
             </button>
+            <div style={{ display: "flex", gap: 8 }}>
+              {onReturn && (
+                <button type="button" onClick={() => onReturn(bill.receipt_number)} style={{ ...sideButton, flex: 1 }}>
+                  {t("Return items")}
+                </button>
+              )}
+              {!bill.synced && api.cancel && (
+                <button type="button" onClick={() => { setReversing("cancel"); setError(null); }} style={{ ...sideButton, flex: 1, color: "#D6334F" }}>
+                  {t("Cancel bill")}
+                </button>
+              )}
+              {bill.synced && api.voidBill && (
+                <button type="button" onClick={() => { setReversing("void"); setError(null); }} style={{ ...sideButton, flex: 1, color: "#D6334F" }}>
+                  {t("Void bill")}
+                </button>
+              )}
+            </div>
+            {reversing !== null && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 12, borderRadius: 12, background: "#FFF5F7" }}>
+                <span style={{ fontSize: 13, color: "#6B7187" }}>
+                  {reversing === "cancel"
+                    ? t("The units go back on the shelf and what was paid is refunded. The bill has not synced, so no approval is needed.")
+                    : t("The units go back on the shelf and what was paid is refunded. A void needs an approval while the counter is online.")}
+                </span>
+                <label htmlFor="reversal-reason" style={{ fontSize: 13, fontWeight: 500, color: "#4A5068" }}>
+                  {t("Reason")}
+                </label>
+                <input id="reversal-reason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} style={{ height: 40, boxSizing: "border-box", border: "1px solid #E3E6EF", borderRadius: 10, padding: "0 12px", fontSize: 14 }} />
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button type="button" onClick={() => setReversing(null)} style={{ ...sideButton, flex: 1 }}>
+                    {t("Keep the bill")}
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => confirmReversal(bill)} style={{ ...sideButton, flex: 1, border: 0, background: "#D6334F", color: "#FFFFFF" }}>
+                    {reversing === "cancel" ? t("Confirm cancel") : t("Ask for approval")}
+                  </button>
+                </div>
+              </div>
+            )}
+            {notice && (
+              <p role="status" style={{ margin: 0, fontSize: 13, color: "#0E8A5F" }}>
+                {notice}
+              </p>
+            )}
+            {approving && api.cashiers && api.requestApproval && (
+              <ApprovalDialog
+                action="void_bill"
+                cashiers={api.cashiers}
+                requestApproval={api.requestApproval}
+                onApproved={(id) => void reverse(bill, id)}
+                onClose={() => setApproving(false)}
+              />
+            )}
           </>
         )}
       </aside>
