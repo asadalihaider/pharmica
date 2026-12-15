@@ -146,7 +146,7 @@ class AuditLogTest extends TestCase
         $this->assertSame($this->acme['branch_id'], (int) $events[0]->branch_id);
         $this->assertSame($this->owner, (int) $events[1]->actor_user_id, 'a wrong password for a known user names the user');
         $this->assertNull($events[2]->actor_user_id);
-        $this->assertNull($events[2]->branch_id);
+        $this->assertSame($this->acme['branch_id'], (int) $events[2]->branch_id, 'with no user, the store\'s first branch (TEN-3)');
         $this->assertSame(['email' => 'nobody@acme.example'], $this->decoded($events[2]->after));
         foreach ($events as $event) {
             $this->assertStringNotContainsString('horse', (string) $event->after.$event->before.$event->reason, 'passwords are never logged');

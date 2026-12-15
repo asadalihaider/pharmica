@@ -1008,7 +1008,7 @@ Insert-only: the application role has `SELECT, INSERT` only (AUD-1). One row per
 | Column | Type | Null | Rule |
 |---|---|---|---|
 | `tenant_id` | bigint | no | TEN-3 |
-| `legal_entity_id`, `branch_id` | bigint | yes | TEN-3 (the actor's; null when the event has no user or device, e.g. a failed sign-in with an unknown email or a nightly job) |
+| `legal_entity_id`, `branch_id` | bigint | no | TEN-3 (the actor's; when the event has no user or device, e.g. a failed sign-in with an unknown email or a nightly job, the tenant's first branch) |
 | `id` | bigint, identity | no | AUD-1 |
 | `occurred_at` | timestamptz, default `now()` | no | AUD-1 |
 | `actor_user_id` | bigint | yes | AUD-1 (the tenant user; for support, the tenant's `support` user) |

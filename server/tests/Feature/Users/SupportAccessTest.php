@@ -19,6 +19,7 @@ use Illuminate\Testing\TestResponse;
 use Tests\Support\AuditFixtures;
 use Tests\Support\CostingFixtures;
 use Tests\Support\DeviceFixtures;
+use Tests\Support\HardeningFixtures;
 use Tests\Support\ProfileFixtures;
 use Tests\Support\StoreSetupFixtures;
 use Tests\TestCase;
@@ -34,7 +35,7 @@ use Tests\TestCase;
  */
 class SupportAccessTest extends TestCase
 {
-    use AuditFixtures, CostingFixtures, DeviceFixtures, ProfileFixtures, StoreSetupFixtures;
+    use AuditFixtures, CostingFixtures, DeviceFixtures, HardeningFixtures, ProfileFixtures, StoreSetupFixtures;
 
     private array $acme;
 
@@ -248,7 +249,7 @@ class SupportAccessTest extends TestCase
         // Even with a PIN forced in, it is never sent to a counter.
         $this->fixture()->update('update users set pin_hash = ? where id = ?', [self::cheapPinHash('1234'), $support->id]);
         $device = $this->makeDevice($this->acme);
-        $cashiers = $this->state($device)->assertOk()->json('cashiers');
+        $cashiers = $this->state($device)->assertOk()->json('changes.cashiers');
         $this->assertNotContains((int) $support->id, array_map(fn ($c) => (int) $c['user_id'], $cashiers));
 
         // It cannot sign in itself, and its role cannot be changed.

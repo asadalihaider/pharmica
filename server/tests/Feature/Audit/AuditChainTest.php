@@ -107,6 +107,8 @@ class AuditChainTest extends TestCase
 
     public function test_AUD_1_chain_links_windows_and_catches_up_missed_days(): void
     {
+        // No digest here: sending one is an event at the real clock's time, which would fill an "empty" day.
+        $this->fixture()->update("update tenants set audit_digest = 'off'");
         $this->event('a.one', '2026-12-12 12:00:00+05');
         $this->artisan('audit:chain', ['--today' => '2026-12-14'])->assertSuccessful();
         $this->assertSame(['2026-12-12', '2026-12-13'], array_column($this->auditWindows($this->acme), 'window_date'));
