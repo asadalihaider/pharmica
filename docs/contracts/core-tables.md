@@ -927,8 +927,9 @@ Insert-only. One row per business date closed in a branch (ACC-5, Q-181).
   - `all_shifts_closed`: every device with a posted document dated D has, as its last posted document dated D (highest install epoch, then device sequence), a `shift_close`;
   - `timeout`: otherwise, once D is at least two days before today. `open_shifts` lists each such device's last shift dated D (the envelope's `shift_id`).
 - Days are closed oldest first; a day with no documents is not recorded.
-- A document is late when a `business_days` row exists for its branch and business date at posting. Stage 2 flags it `LATE_DOCUMENT` (`details` `{"closed_at": …}`), read in the posting transaction.
-- A closed day's figures are its documents posted at or before `closed_at`; later ones are its late documents.
+- A document is late when a `business_days` row exists for its branch and business date at posting. Stage 2 flags it `LATE_DOCUMENT` (`details` `{"closed_at": …}`), read in the posting transaction. Posting holds a shared advisory lock on the branch's days and closing an exclusive one, so a day never closes while one of its documents is posting.
+- A closed day's figures are its documents not flagged `LATE_DOCUMENT`; the flagged ones are its late documents.
+- Index `documents (tenant_id, branch_id, business_date)`.
 
 ### `supplier_payments`
 
