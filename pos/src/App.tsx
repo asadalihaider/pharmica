@@ -46,7 +46,7 @@ import {
   ShiftPanel,
   type ShiftSummary,
 } from "./ShiftPanel";
-import { type ShellStatus, StatusBanners } from "./StatusBanners";
+import { OldShiftBanner, type ShellStatus, StatusBanners } from "./StatusBanners";
 import { type TodaySales, TodaySalesModal } from "./TodaySalesModal";
 
 type Identity = { device_id: number; branch_code: string; device_code: string; install_epoch: number };
@@ -894,6 +894,7 @@ export function App() {
             {accountButton}
           </header>
           {shellStatus && <StatusBanners status={shellStatus} />}
+          <OldShiftBanner businessDate={shift?.business_date ?? null} today={localYmd()} onOpenShift={() => setView("shift")} />
           <div className="content" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
             {/* Kept mounted on every screen, so the sale in progress is not lost. */}
             <div hidden={view !== "sale"} style={{ flex: 1, minHeight: 0, display: view === "sale" ? "flex" : undefined }}>
