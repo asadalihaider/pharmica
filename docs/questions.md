@@ -943,21 +943,24 @@ Question (Claude, 2026-12-15): RET-4 credits the distributor "at the billed rate
 Options (Claude). Recommended first.
 (a) Against a supplier invoice: the manager picks the supplier and one of its posted invoices, then returns lines from it. The rate is that line's billed rate per pack, and quantities are capped at what the invoice brought in less earlier returns. Units leave saleable stock (or a whole quarantine lot) at average cost. The credit is stored on the return; distributor balances come with the reports slice (ACC-2).
 (b) Free lines: supplier, product, pack, packs and rate, with the rate prefilled from the supplier's latest invoice for that product and editable. Stock bought before go-live can be returned too. Otherwise as (a).
-Status: open.
+Answer (owner, 2026-12-15): free lines, in the same send-then-credit shape as Q-172: one return document to a distributor with a reason per line (saleable, expired, damaged, recall). The units go to with supplier at once; the distributor's credit is entered later, and only then is the supplier owed less. The credit is the total the distributor credited per line, entered by the user (bonus units and taxes such as advance income tax are often not credited at the billed rate). The suggested figure is the net rate after trade discount. When a batch is given, the quantity is capped at what that supplier delivered of that batch, less earlier returns. RET-4's wording changes to match (Q-171, Q-172).
+Status: answered 2026-12-15 by the owner.
 
 ## Q-172 RET-4, STK-4: expiry stock sent back and its credit (slice 13)
 Question (Claude, 2026-12-15): RET-4 records expiry stock sent back as "with supplier" and posts the distributor's later credit as a purchase return. deferred.md forbids expiry-claim workflow states.
 Options (Claude). Recommended first.
 (a) Two documents only: "Send expired stock" moves the units from saleable (or a whole quarantine lot) to with supplier, holding their average cost. "Record credit" closes the whole consignment at once with the amount the distributor credited (zero if refused): the units leave with supplier, and the difference from the held cost goes to `PURCHASE_RETURN_VARIANCE`. No partial credits and no other states.
 (b) As (a), but credits may arrive in parts, each closing some lines.
-Status: open.
+Answer (owner, 2026-12-15): (a), with three additions that add no stages. Credit is entered per line, because each company approves its claim separately, often months apart. A credit of zero closes a rejected line as a full loss. An open claims list shows each open line's age and value; the value stays in with supplier at cost until it is credited. Replacement stock instead of a credit is entered as a credit plus a normal purchase.
+Status: answered 2026-12-15 by the owner.
 
 ## Q-173 SAF-1, RX-5, STK-2: recalls in slice 13
 Question (Claude, 2026-12-15): Q-170 put recalls in slice 13. But the counter never captures a batch yet (no scan or pick, Q-061), stock balances are per product only (Q-013), and recall records are not in the contract (core-tables §20). Blocking a recalled batch at the sale can only work once batches are scanned or picked.
 Options (Claude). Recommended first.
 (a) Recall records on the web now. The owner or manager enters product, batch numbers and reason. `/sync/state` sends `recalled = true`, and the counter's lowest-MRP rule skips recalled and expired batches. "Pull from shelf" is a back-office document that moves units from saleable to quarantine. Records cannot be deleted (RX-5 retention). Blocking at a scanned or picked batch comes with batch capture in the prescription module (it also needs SAF-4 batches).
 (b) Leave recalls to the prescription module, together with batch capture; slice 13 covers stock and distributor returns only.
-Status: open.
+Answer (owner, 2026-12-15): blocking waits for batch scanning (not the prescription module as such; if the two ship apart, recalls follow scanning). Slice 13 keeps a batch search on the Stock screen (who supplied a batch, when, how much, and what was returned) and the "recall" reason on returns to a distributor. No recall records and no promise of blocking.
+Status: answered 2026-12-15 by the owner.
 
 ## Q-174 STK-2, STK-4: the web Stock screen and "presumed gone" (slice 13)
 Question (Claude, 2026-12-15): Stock.dc.html lists MEDICINE, ON HAND, IN PACKS, BATCHES · NEAREST EXPIRY and STATUS. Its Receive and Count tabs already exist on the web (Quick receive, Counts). Nearest expiry should skip batches presumed gone, but STK-2's "plus a margin" has no value, and presumed gone has not been built.
@@ -965,4 +968,13 @@ Options (Claude). Recommended first.
 (a) One row per product: saleable on hand, in packs, quarantine, with supplier, and nearest expiry among batches not presumed gone. Status is one of Out, Negative, Uncounted, or Expires within 90 days. A row opens the product's movements. Presumed gone uses a margin of 10 % of the batch's received units, and it is also sent to counters (`presumed_gone`, now always false).
 (b) As (a) with no margin (0 units).
 (c) As (a) without presumed gone: nearest expiry from every received batch not past its expiry.
+Answer (owner, 2026-12-15): a margin, but worked back from stock on hand, not forward from sales. Current saleable stock is allocated to the latest receipts, newest first; older batches the allocation does not reach, beyond the margin, are presumed gone. The margin is 10 % of the batch's received units or a few units, whichever is larger. Known facts override the estimate: a return to a distributor that names a batch counts against that batch, and a user who checks the shelf can mark a batch as gone. The screen labels nearest expiry and presumed gone as estimated. Branch transfers must carry batch and expiry when they are built (deferred.md).
+Status: answered 2026-12-15 by the owner.
+
+## Q-175 STK-2, CAT-1, Q-174: batch, expiry and printed MRP at receiving (slice 13)
+Question (Claude, 2026-12-15): no back-office screen records a batch. Supplier invoice and quick-receive lines have a nullable `batch_id`, but nothing asks for a batch number, expiry or printed MRP, so the `batches` table stays empty. The batch search (Q-173), presumed gone and nearest expiry (Q-174), and the counter's lowest-MRP rule all need it. `batches.printed_mrp_paisa` is required and is the authoritative MRP for the counter (SAF-2).
+Options (Claude). Recommended first.
+(a) Supplier invoice lines require batch number, expiry and printed MRP (distributor invoices print all three). Quick-receive lines ask for them but may leave them blank. Printed MRP is prefilled from the pack's reference MRP and can be edited. The same batch number and expiry for the same product reuse the batch row. Stock received earlier, and opening stock, stays without a batch and takes its share of the allocation (Q-174) without showing as a batch.
+(b) As (a), but optional on invoices too.
+Margin "a few units": one pack of the size received.
 Status: open.
