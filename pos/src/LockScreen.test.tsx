@@ -12,6 +12,9 @@
 // UI: a "Cashier" select with one option per cashier (value = user_id, text = name), a "PIN"
 // field of type password, and an "Unlock" button. The PIN is sent exactly as typed, as a string
 // (a leading 0 matters). A refusal shows a role="alert" message and keeps the screen locked.
+// Q-161: the 6th digit (the longest PIN) tries to unlock without pressing Unlock, typed or from
+// the keypad; while the shell checks, the Unlock button is disabled, aria-busy, and shows a
+// spinner (data-testid="unlock-spinner") with "Unlocking…".
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LockScreen } from "./LockScreen";
@@ -56,5 +59,47 @@ describe("LockScreen", () => {
     expect(typeof userId).toBe("number");
     expect(typeof sent).toBe("string");
     expect(onUnlocked).toHaveBeenCalledTimes(1);
+  });
+
+  it("test_SYN_7_sixth_pin_digit_unlocks_and_button_shows_working", async () => {
+    let finish: () => void = () => {};
+    const api = {
+      cashiers: vi.fn(async () => [{ user_id: 6, name: "sana@acme.example" }]),
+      unlock: vi.fn(
+        (_userId: number, _pin: string) =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      ),
+    };
+    const onUnlocked = vi.fn();
+    render(<LockScreen api={api} onUnlocked={onUnlocked} />);
+    await act(async () => {});
+
+    // Five digits wait; the sixth tries at once.
+    const pin = screen.getByLabelText(/pin/i);
+    fireEvent.change(pin, { target: { value: "04215" } });
+    expect(api.unlock).not.toHaveBeenCalled();
+    fireEvent.change(pin, { target: { value: "042159" } });
+    expect(api.unlock).toHaveBeenCalledWith(6, "042159");
+
+    // Working: disabled, busy, a spinner.
+    const button = screen.getByRole("button", { name: /unlock/i }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByTestId("unlock-spinner")).toBeTruthy();
+    expect(button.textContent).toContain("Unlocking…");
+
+    await act(async () => finish());
+    expect(onUnlocked).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("unlock-spinner")).toBeNull();
+    cleanup();
+
+    // From the keypad too.
+    render(<LockScreen api={api} onUnlocked={onUnlocked} />);
+    await act(async () => {});
+    for (const d of ["1", "2", "3", "4", "5", "6"]) fireEvent.click(screen.getByRole("button", { name: d }));
+    expect(api.unlock).toHaveBeenLastCalledWith(6, "123456");
+    await act(async () => finish());
   });
 });

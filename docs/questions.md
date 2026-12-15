@@ -830,3 +830,8 @@ Status: answered 2026-12-15 by the owner.
 Question (owner testing slice 11, 2026-12-15): a customer created at the counter is found by the sale screen at once, but the Customers screen listed only customers the server has sent, so a new customer was missing there until the bill reached the server and the next sync brought them back.
 Answer (owner, 2026-12-15): the Customers screen also lists customers created on this counter that the server has not sent yet, by name with the others, marked "Waiting to sync". Their limit and balance are 0; their panel says "Waiting to sync. Khata payments can be taken after the next sync.", takes no payment and has no bills link. Once a `credit_limits` item links them (by client_uuid, or by phone under Q-149) they show once, as the server's customer.
 Status: answered 2026-12-15 by the owner.
+
+## Q-161 SYN-7: unlocking from the PIN screen
+Question (owner testing slice 11, 2026-12-15): after typing the PIN the screen gives no sign that it is checking, so it looks stuck, and the cashier must still press Unlock.
+Answer (owner, 2026-12-15): the 6th digit (the longest PIN, Q-079) tries to unlock without pressing Unlock, whether typed or from the keypad; shorter PINs still use Unlock or Enter. While the shell checks the PIN the Unlock button is disabled and shows a small spinner with "Unlocking…".
+Status: answered 2026-12-15 by the owner.
