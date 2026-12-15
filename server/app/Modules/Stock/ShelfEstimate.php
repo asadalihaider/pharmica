@@ -132,7 +132,7 @@ final class ShelfEstimate
      * @param  list<object>  $lots  newest first
      * @param  list<object>  $marks  old_stock_gone and the latest batch_seen per batch
      * @param  array<int, int>  $returned  units returned from saleable by batch id
-     * @return array{lowest_mrp_paisa: ?int, reference_counts: bool, batches: array<int, bool>}
+     * @return array{lowest_mrp_paisa: ?int, reference_counts: bool, old_stock: bool, batches: array<int, bool>}
      */
     private function estimate(array $lots, array $marks, array $returned, int $onHand, bool $counted, int $largestPackUnits): array
     {
@@ -213,6 +213,6 @@ final class ShelfEstimate
             }
         }
 
-        return ['lowest_mrp_paisa' => $lowest, 'reference_counts' => $referenceCounts, 'batches' => $batches];
+        return ['lowest_mrp_paisa' => $lowest, 'reference_counts' => $referenceCounts, 'old_stock' => $oldStock, 'batches' => $batches];
     }
 }
