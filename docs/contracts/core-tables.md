@@ -136,7 +136,7 @@ Primary key `(tenant_id, device_id, install_epoch)`. Insert-only.
 - If creating a code hits a unique violation, the server generates a new code and retries, up to 5 times (Q-026).
 
 ### Function `lock_branch_for_device_code(p_branch_id bigint)`
-Takes the branch row lock for assigning a new device code, with no `UPDATE` grant on `branches` (SYN-3, Q-051, Q-056).
+Takes the branch row lock for assigning a new device code, with no `UPDATE` grant on `branches` other than `UPDATE (code)` for the owner's rename (SYN-3, Q-051, Q-056, Q-164).
 
 - `SECURITY DEFINER`, owned by `pharmica_owner`, with a fixed `search_path`; `EXECUTE` granted only to the application role.
 - Runs `SELECT 1 FROM branches WHERE tenant_id = <app.tenant_id, read as in the policies> AND id = p_branch_id FOR UPDATE`, and raises an error if no row matches, so it can never lock another tenant's branch. Returns void.
