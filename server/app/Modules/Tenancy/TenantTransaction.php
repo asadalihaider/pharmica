@@ -80,7 +80,7 @@ final class TenantTransaction
      * Binds the authenticated back-office user to the open transaction and sets their role.
      * A user from another tenant is refused (the application wall; RLS already hides them).
      */
-    public function bindUser(Authenticatable $user): void
+    public function bindUser(Authenticatable $user, ?int $staffUserId = null): void
     {
         if ($this->current === null) {
             return; // not inside a tenant transaction (for example, a test acting as a user)
@@ -95,7 +95,21 @@ final class TenantTransaction
             (string) $user->role,
             (int) $user->legal_entity_id,
             (int) $user->branch_id,
+            $staffUserId,
         ));
+    }
+
+    /**
+     * Makes the rest of the open transaction read-only, so PostgreSQL refuses any change (a
+     * read-only support grant, PRM-4, Q-187). It cannot be undone inside the transaction.
+     */
+    public function makeReadOnly(): void
+    {
+        if ($this->current === null) {
+            throw new MissingTenantContext('Only a tenant transaction can be made read-only.');
+        }
+
+        $this->connection()->statement('SET TRANSACTION READ ONLY');
     }
 
     public function bindDevice(int $deviceId, int $installEpoch, int $legalEntityId, int $branchId): void
