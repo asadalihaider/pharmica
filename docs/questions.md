@@ -1014,3 +1014,35 @@ Options (Claude). Recommended first.
 Answer (owner, 2026-12-15): (c), enforced at sync. Counters report at every `/sync/state` call. The server sends `batches` and `shelf_mrps` only to a device whose latest call reported that it has the price fix. Any other counter gets no batches and keeps pricing at the reference MRP, as before slice 13a. The store's "Batches at receiving" switch has no precondition; the Devices screen shows which counters are outdated. Two tills may show different prices until the old one updates; the old one charges what it charges today. Checked by Claude: `/sync/state` is built per device (`StateFeed::pull` gets the device's context), so it can filter. The price rule lives in the shell (Rust, `pos.rs`), not in the React POS, so the shell reports a plain capability, `shelf-mrp`, together with its version for the Devices screen. A device that gains the capability gets `batches` and `shelf_mrps` in full on its next pull, whatever its cursor; a device that stops reporting it stops receiving them.
 RET-4 additions: the owner's wording (sentence 1 with the STK-4 states named, sentence 2 with part quantities, sentence 3 replaced), written to ret.md. "Net billed cost" replaces "net billed rate after trade discount" as the one term.
 Status: answered 2026-12-15 by the owner.
+
+## Q-177 RET-4, ACC-1, D9: where "the supplier is owed less" is kept (slice 13b)
+Question (Claude, 2026-12-15): RET-4 says that once a credit is entered, the supplier is owed less by the credit note total. But no distributor ledger exists (core-tables §20 "distributor ledgers: their own slices"), and supplier payments are not recorded anywhere, so there is no balance to reduce.
+Options (Claude). Recommended first.
+(a) The credit is a document (credit note number, date, amount) stored with the return line. Distributor dues (invoices less credits, and later payments) are worked out from documents in the reports slice (14, ACC-2), where the distributor sub-ledger (D9) is built.
+(b) A supplier ledger table now (invoices plus, credits minus) with a balance on the Suppliers screen. Without payments, that balance only ever grows.
+Answer (owner, 2026-12-15): (a).
+Status: answered 2026-12-15 by the owner.
+
+## Q-178 RET-4, D10: tax in a credit note for a registered store (slice 13b)
+Question (Claude, 2026-12-15): RET-4 says a registered retailer's variance excludes recoverable input tax, "which is recorded separately". The credit note total may include sales tax, but nothing says how the tax part is known.
+Options (Claude). Recommended first.
+(a) For a registered store, the credit form also asks "of which sales tax" (default 0). The tax part is posted as a negative `INPUT_TAX` fact, and the variance is (credit − tax) against the cost held. An unregistered store sees no tax field, and the whole credit is compared with the cost held.
+(b) No tax field: the credit note total is always compared with the cost held, whatever the profile.
+Answer (owner, 2026-12-15): (a).
+Status: answered 2026-12-15 by the owner.
+
+## Q-179 RET-4, STK-4, RET-1: part of a quarantine lot (slice 13b)
+Question (Claude, 2026-12-15): RET-4 lets a line leave "a quarantine lot", and lets an open line be cancelled "in whole or for part". But a quarantine lot (`return_lines`) is released or written off whole (Q-162), and its units cannot be changed.
+Options (Claude). Recommended first.
+(a) A line from quarantine sends a whole lot. Cancelling it puts the whole lot back in quarantine as it was, and a credit closes it. Part quantities, both sent and cancelled, apply to lines from saleable stock only. RET-4 gains a note.
+(b) Part of a lot: a lot records how many units went to the distributor; release, write-off and returns act on what is left; a part cancel adds the units back to the lot.
+Answer (owner, 2026-12-15): (a). RET-4 gains the note.
+Status: answered 2026-12-15 by the owner.
+
+## Q-180 STK-2, Q-176: does a shelf-check batch take a share of stock on hand? (slice 13b)
+Question (Claude, 2026-12-15): Q-176 point 6 says a batch seen at a shelf check "relabels existing stock" and adds nothing to on hand. It does not say whether those units push older lots out of the allocation.
+Options (Claude). Recommended first.
+(a) No share: the seen batch adds its MRP and expiry while it is live, and every other lot stays reached as before. It can only lower the counter's price, never raise it (the Q-176 safe default).
+(b) Its seen quantity takes the newest share of on hand, so older lots may drop out and the price may rise.
+Answer (owner, 2026-12-15): (a).
+Status: answered 2026-12-15 by the owner.

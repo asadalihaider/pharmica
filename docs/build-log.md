@@ -1150,3 +1150,119 @@ Checks:
 - The dev database has migration 000027.
 
 Owner tested on the dev server (2026-12-15). PR #18 opened for review.
+
+### Slice 13b: Stock screen, batch search, shelf checks and returns to a distributor (STK-2, STK-4, RET-4; Q-173 to Q-176)
+
+Branch: `slice-13b-stock-returns`, base commit df57aa2 (main after PR #18). Built in the main session (Q-157). Questions Q-177 to Q-180 were answered by the owner on 2026-12-15, each with the recommended option (a), so the plan below stands. RET-4 gains the Q-179 note.
+
+#### Plan
+
+Contracts first (one commit), in core-tables.md:
+- doc_types `supplier_return`, `supplier_return_credit` and `supplier_return_cancel`;
+- new tables `supplier_returns`, `supplier_return_lines`, `supplier_return_settlements` and `stock_marks`;
+- `return_lines.state` gains `with_supplier` (Q-179 a);
+- a flags.md wording for `PURCHASE_RETURN_VARIANCE` that matches the amended RET-4;
+- the estimate's known facts.
+
+Design taken by Claude within RET-4 and Q-171 to Q-176:
+- **Return to a distributor (`supplier_return`).** One document per supplier, with one or more lines. Each line has:
+  - product, pack and packs (stored as units), and a reason (saleable, expired, damaged, recalled);
+  - an optional batch;
+  - where the units come from: saleable stock, or a whole quarantine lot.
+
+  Saleable units leave at average cost (at the rate for an uncounted product, as a sale's COGS). A quarantine lot leaves at the lot's cost. The units move to `with_supplier`, and the line keeps that cost as the cost held. No posting fact at sending.
+- **Caps.**
+  - A saleable line returns no more than saleable on hand (a counted product; an uncounted one has no known quantity).
+  - A named batch returns no more than that supplier delivered of it (its live receipt lots), less earlier returns not cancelled.
+- **Credit (`supplier_return_credit`).** Per line, entered with the credit note number, date and amount. It closes all of the line's open units.
+  - Variance = cost held of those units − (credit − tax), posted as `PURCHASE_RETURN_VARIANCE` on the line (positive is a loss). The line keeps its reason, so reports can split expiry losses from rate differences.
+  - A registered store enters the tax part, which posts as a negative `INPUT_TAX` (Q-178 a).
+  - A credit of zero closes the line as a full loss.
+  - The suggested credit is the net billed cost per unit (billed packs × rate − discount, over billed plus bonus units) of the receipt drawn on, times the units. That receipt is the batch's latest lot from that supplier (its invoice line, or its quick-receive rate if not yet settled), else that supplier's latest invoice line for the product.
+- **Cancel (`supplier_return_cancel`).**
+  - A saleable line: some or all of its open units go back to saleable, into the cost state at their share of the cost held. Shares are rounded so that the last share takes the remainder.
+  - A quarantine line: the whole lot goes back to quarantine.
+- **Open claims.** Every line with open units, showing supplier, product, reason, units, cost held and age in days.
+- **Shelf checks (`stock_marks`, no stock movement):**
+  - *batch gone*: the batch's lots received before the mark are not reached;
+  - *old stock gone*: the old-stock virtual lot is not reached, even for an uncounted product;
+  - *batch seen*: number, expiry, MRP and quantity seen. The batch is found or created as at receiving. It is live until units sold since the sighting pass the quantity seen plus its margin (10 % or one largest pack), or saleable on hand reaches 0. While live, its MRP takes part in `shelf_mrps` and its batch is not presumed gone. It takes no share of on hand (Q-180 a).
+
+  A later receipt of the same batch makes it live again.
+- **Estimate, known facts.** A return from saleable that names a batch takes its units off that batch's lots, oldest lot first, before on hand is allocated. A cancel gives them back.
+- **Stock screen (web, owner and manager)**, one row per product. Columns:
+  - saleable on hand, in packs, quarantine, with supplier;
+  - nearest expiry among batches not presumed gone, marked "estimated";
+  - status: Out, Negative, Uncounted, or Expires within 90 days.
+
+  A note gives the date from which expiry is known (the first receipt lot). A row opens the product's movements, and gives shelf-check actions: mark batch gone, mark old stock gone, add a batch seen.
+- **Priced below newest batch.** A list of products whose counter price (lowest shelf MRP, or the reference while it counts) is below the MRP of their newest live lot. Each shows a reason: old stock, uncounted, not printed, or an older batch.
+- **Batch search.** A batch number shows, per product: who supplied it, when, units, MRP, expiry and what was returned. Above the results: "Batch records begin on <date>". When nothing matches, it falls back to the product's purchases by supplier and date.
+
+Parts:
+- **Server:** a migration; `SupplierReturns` (send, credit, cancel, suggested credit, caps); `StockMarks`; `ShelfEstimate` takes marks, sightings and batch returns; `StockOverview` (rows, priced below newest, batch search).
+- **Back office:**
+  - a Returns to distributor resource (list and create), an Open claims screen with Record credit and Cancel;
+  - a Stock page with Priced below newest and the movements view;
+  - a Batch search page.
+- **Shell and POS:** no change. `shelf_mrps` and `presumed_gone` already carry the new facts.
+
+#### Test list
+
+Server (PHPUnit):
+- `test_RET_4_return_moves_units_to_with_supplier_at_average_cost`
+- `test_RET_4_uncounted_product_returns_at_rate`
+- `test_RET_4_return_capped_at_saleable_on_hand`
+- `test_RET_4_quarantine_lot_returned_whole_at_its_cost`
+- `test_RET_4_batch_return_capped_at_supplier_deliveries_less_returns`
+- `test_RET_4_credit_posts_variance_with_line_reason`
+- `test_RET_4_zero_credit_closes_line_as_full_loss`
+- `test_RET_4_registered_credit_tax_posts_negative_input_tax`
+- `test_RET_4_suggested_credit_from_batch_receipt_else_latest_invoice`
+- `test_RET_4_part_cancel_returns_units_at_cost_held`
+- `test_RET_4_cancel_quarantine_line_restores_lot`
+- `test_RET_4_open_claims_list_age_and_value`
+- `test_RET_4_screens_send_credit_and_cancel`
+- `test_STK_2_batch_return_counts_against_that_batch`
+- `test_STK_2_batch_marked_gone_until_received_again`
+- `test_STK_2_old_stock_marked_gone_drops_reference`
+- `test_STK_2_batch_seen_live_until_sold_through`
+- `test_STK_2_stock_screen_rows_status_and_expiry_known_from`
+- `test_STK_2_priced_below_newest_batch_lists_reason`
+- `test_STK_2_batch_search_shows_supply_and_returns_else_purchases`
+- `test_STK_4_with_supplier_and_quarantine_shown_per_product`
+- `test_STK_2_batch_seen_gone_when_stock_reaches_zero`
+- `test_STK_2_stock_screens_need_owner_or_manager`
+- `test_STK_2_stock_page_shows_rows_estimate_and_priced_below`
+- `test_STK_2_shelf_check_actions_record_marks`
+- `test_STK_2_batch_search_page_shows_supplier`
+- RLS: tenant isolation for `supplier_returns`, `supplier_return_lines`, `supplier_return_settlements` and `stock_marks`
+
+Manual acceptance pending: none beyond earlier slices.
+
+#### Result (2026-12-15)
+
+All tests in the list pass. Tests first: "Slice 13b tests", then one fix. Fix 1 renamed a test helper that clashed with a fixture method. It also took dates from the database clock, which stamps documents, lots and returns, instead of the test's clock (a returned date is set back in the fixture to test the age).
+
+- **Migration `000028`:**
+  - new document types `supplier_return`, `supplier_return_credit` and `supplier_return_cancel`;
+  - `return_lines` gains the state `with_supplier`. Its trigger now also lets a lot come back from `with_supplier` to quarantine (Q-179).
+  - new tables `supplier_returns`, `supplier_return_lines`, `supplier_return_settlements` and `stock_marks`, with RLS. `stock_marks` has change tracking.
+- **Server:**
+  - `SupplierReturns` (send, credit, cancel, suggested credit, open lines). Settlements are serialised on the product's `with_supplier` balance row, because the lines are insert-only.
+  - `StockMarks`.
+  - `ShelfEstimate` takes known facts:
+    - named returns take units off the batch's lots, oldest first, and a lot left with nothing is not reached;
+    - marks change only whether lots are reached;
+    - a sighting is live until sold through (sales posted after it) or stock reaches 0.
+  - `StateFeed` re-sends a product when its marks change.
+  - `StockOverview` (rows, expiry known from, priced below newest, batch search, movements).
+- **Back office:**
+  - **Stock:** rows, "estimated" nearest expiry, priced below newest batch with the reason, movements per product, and the shelf-check actions Batch gone, Old stock gone and Batch seen.
+  - **Batch search.**
+  - **Returns to distributor:** the open claims list (with age and value, Record credit with a suggested amount and the tax part for a registered store, and Cancel) and the create form (from the shelf, or a whole quarantine lot).
+- **Shell and POS:** no change.
+
+Checks: server 371 tests, pint, `rules:check` (35 required rules have tests) and migration checksums pass. The shell and POS are unchanged since slice 13a (135 cargo tests, 85 Vitest tests). The dev database has migration 000028.
+
+Owner tested on the dev server (2026-12-15). PR opened for review.
