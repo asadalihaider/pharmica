@@ -32,7 +32,7 @@ use Tests\TestCase;
  * action, outcome, reason, tenant, branch, subject and before/after. A refusal is written on a
  * second connection, so it survives the command's rollback. Device documents are not events.
  * Action names used here: sign_in, user.create, user.role, user.pin, user.disable,
- * setting.discount_limit, setting.audit_digest, document.purchase, approval. A setting saved
+ * setting.discount_limit, setting.return_window, document.purchase, approval. A setting saved
  * unchanged writes no event.
  */
 class AuditLogTest extends TestCase
@@ -184,13 +184,12 @@ class AuditLogTest extends TestCase
 
         // The store screen: only the changed setting is an event.
         $this->onPanel($this->acme, $this->owner, fn () => Livewire::test(StoreSettings::class)
-            ->fillForm(['audit_digest' => 'weekly'])
+            ->fillForm(['return_window_days' => 30])
             ->call('save')
             ->assertHasNoFormErrors());
-        $this->assertSame('weekly', $this->tenantBySlug('acme')->audit_digest);
         $this->assertCount(1, $this->auditEvents($this->acme, 'setting.discount_limit'), 'an unchanged setting is not an event');
-        [$digest] = $this->auditEvents($this->acme, 'setting.audit_digest');
-        $this->assertSame([['audit_digest' => 'daily'], ['audit_digest' => 'weekly']], [$this->decoded($digest->before), $this->decoded($digest->after)]);
+        [$window] = $this->auditEvents($this->acme, 'setting.return_window');
+        $this->assertSame([['return_window_days' => 90], ['return_window_days' => 30]], [$this->decoded($window->before), $this->decoded($window->after)]);
     }
 
     public function test_AUD_1_back_office_document_logged_device_document_not(): void

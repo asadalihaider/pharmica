@@ -2,11 +2,11 @@
 
 namespace Tests\Feature\Audit;
 
-use App\Filament\Pages\AuditLog;
 use App\Mail\AuditDigest;
 use App\Modules\Audit\Audit;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
-use Livewire\Livewire;
 use Tests\Support\AuditFixtures;
 use Tests\Support\CostingFixtures;
 use Tests\Support\SalesFixtures;
@@ -14,17 +14,18 @@ use Tests\Support\StoreSetupFixtures;
 use Tests\TestCase;
 
 /**
- * Slice 15: the daily hash chain and the owner's digest (AUD-1; Q-185; core-tables.md section 19f
- * `audit_windows` and `tenants.audit_digest`).
+ * Slice 15: the daily hash chain, the owners' fingerprint email and the activity summary (AUD-1;
+ * Q-185, Q-188; core-tables.md section 19f `audit_windows` and `tenants.activity_summary`).
  *
  * `audit:chain --today=D` closes, per tenant, every day before D without a window, oldest first,
  * starting at the day of the tenant's first audit or inbox row (or the day before D when it has
  * none). Days are in Asia/Karachi. A window's hash is SHA-256 of the previous hash (32 zero bytes
  * first), then each audit row's line hash in id order, then each inbox sha256 in id order. After
- * chaining, the digest email (App\Mail\AuditDigest, public `storeName` and `days`, each day an array
- * with `date` and `hash` in hex) goes to the tenant's enabled owners: daily for the day before D,
- * or weekly on Mondays for the 7 days before D, or never ("off"). 2026-12-14 and 2026-12-21 are
- * Mondays.
+ * chaining, one email (App\Mail\AuditDigest, public `storeName`, `days`, each day an array with
+ * `date` and `hash` in hex, and `activity`, null for fingerprints only) goes to the tenant's enabled
+ * owners: with the activity summary off, the fingerprints for the 7 days before D on Mondays; weekly,
+ * the summary for those 7 days on Mondays; daily, the summary for the day before D. 2026-12-14 and
+ * 2026-12-21 are Mondays. The audit trail is Netrex's: no tenant screen; `audit:trail` under a grant.
  */
 class AuditChainTest extends TestCase
 {
@@ -107,8 +108,9 @@ class AuditChainTest extends TestCase
 
     public function test_AUD_1_chain_links_windows_and_catches_up_missed_days(): void
     {
-        // No digest here: sending one is an event at the real clock's time, which would fill an "empty" day.
-        $this->fixture()->update("update tenants set audit_digest = 'off'");
+        // No email here (the 14th is a Monday): sending one is an event at the real clock's time,
+        // which would fill an "empty" day. With no enabled owner, nothing is sent.
+        $this->fixture()->update('update users set disabled_at = now() where id = ?', [$this->owner]);
         $this->event('a.one', '2026-12-12 12:00:00+05');
         $this->artisan('audit:chain', ['--today' => '2026-12-14'])->assertSuccessful();
         $this->assertSame(['2026-12-12', '2026-12-13'], array_column($this->auditWindows($this->acme), 'window_date'));
@@ -151,63 +153,110 @@ class AuditChainTest extends TestCase
             ->assertFailed();
     }
 
-    public function test_AUD_1_digest_email_daily_weekly_or_off(): void
+    public function test_AUD_1_fingerprints_emailed_weekly_to_every_owner(): void
     {
         Mail::fake();
         $this->makeUser($this->acme, 'owner', 'second-owner@acme.example');
         $gone = $this->makeUser($this->acme, 'owner', 'gone@acme.example');
         $this->fixture()->update('update users set disabled_at = now() where id = ?', [$gone]);
         $this->makeUser($this->acme, 'manager');
-        $bravo = $this->makeTenant('bravo');
-        $this->makeUser($bravo, 'owner');
-        $this->fixture()->update("update tenants set audit_digest = 'weekly' where id = ?", [$bravo['tenant_id']]);
-        $charlie = $this->makeTenant('charlie');
-        $this->makeUser($charlie, 'owner');
-        $this->fixture()->update("update tenants set audit_digest = 'off' where id = ?", [$charlie['tenant_id']]);
-        $this->assertSame('daily', $this->tenantBySlug('acme')->audit_digest, 'daily is the default');
+        $this->assertSame('off', $this->tenantBySlug('acme')->activity_summary, 'the activity summary is off by default');
+        $this->event('a.one', '2026-12-13 12:00:00+05');
 
-        // Tuesday the 15th: acme's daily digest for the 14th; nothing weekly.
+        // Tuesday the 15th: no email.
         $this->artisan('audit:chain', ['--today' => '2026-12-15'])->assertSuccessful();
-        Mail::assertSent(AuditDigest::class, 2);
-        Mail::assertSent(AuditDigest::class, function (AuditDigest $mail) {
-            $window = $this->auditWindows($this->acme)[0];
+        Mail::assertNothingSent();
 
-            return $mail->hasTo('owner@acme.example')
-                && $mail->storeName === 'Acme Pharmacy'
-                && $mail->days === [['date' => '2026-12-14', 'hash' => $window->hash, 'audit_count' => (int) $window->audit_count, 'inbox_count' => 0, 'support_sessions' => 0]];
-        });
+        // Monday the 21st: the fingerprints of the 14th to the 20th, to each enabled owner, no activity.
+        $this->artisan('audit:chain', ['--today' => '2026-12-21'])->assertSuccessful();
+        Mail::assertSent(AuditDigest::class, 2);
+        $byDate = array_column(array_map(fn ($w) => (array) $w, $this->auditWindows($this->acme)), 'hash', 'window_date');
+        Mail::assertSent(AuditDigest::class, fn (AuditDigest $mail) => $mail->hasTo('owner@acme.example')
+            && $mail->storeName === 'Acme Pharmacy'
+            && $mail->activity === null
+            && array_column($mail->days, 'date') === ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20']
+            && $mail->days[0]['hash'] === $byDate['2026-12-14']);
         Mail::assertSent(AuditDigest::class, fn (AuditDigest $mail) => $mail->hasTo('second-owner@acme.example'));
         Mail::assertNotSent(AuditDigest::class, fn (AuditDigest $mail) => $mail->hasTo('gone@acme.example') || $mail->hasTo('manager@acme.example'));
         $this->assertCount(1, $this->auditEvents($this->acme, 'audit.digest_sent'));
-
-        // Monday the 21st: acme daily for the 20th; bravo weekly for the 14th to the 20th; charlie never.
-        $this->artisan('audit:chain', ['--today' => '2026-12-21'])->assertSuccessful();
-        Mail::assertSent(AuditDigest::class, fn (AuditDigest $mail) => $mail->hasTo('owner@acme.example') && array_column($mail->days, 'date') === ['2026-12-20']);
-        Mail::assertSent(AuditDigest::class, fn (AuditDigest $mail) => $mail->hasTo('owner@bravo.example') && array_column($mail->days, 'date') === [
-            '2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20',
-        ]);
-        Mail::assertNotSent(AuditDigest::class, fn (AuditDigest $mail) => $mail->hasTo('owner@charlie.example'));
-        Mail::assertSent(AuditDigest::class, 5);
     }
 
-    public function test_AUD_1_audit_page_is_owner_only_and_checks_chain(): void
+    public function test_AUD_1_activity_summary_daily_or_weekly_set_by_netrex(): void
     {
-        $manager = $this->makeUser($this->acme, 'manager');
-        $this->event('user.role', '2026-12-13 12:00:00+05');
+        Mail::fake();
+        $bravo = $this->makeTenant('bravo');
+        $this->makeUser($bravo, 'owner');
+
+        // Netrex sets it by an operator command; the application role cannot.
+        $this->artisan('tenant:activity-summary', ['--tenant' => 'acme', '--frequency' => 'daily'])->assertSuccessful();
+        $this->artisan('tenant:activity-summary', ['--tenant' => 'bravo', '--frequency' => 'weekly'])->assertSuccessful();
+        $this->artisan('tenant:activity-summary', ['--tenant' => 'acme', '--frequency' => 'hourly'])->assertFailed();
+        $this->artisan('tenant:activity-summary', ['--tenant' => 'nobody', '--frequency' => 'daily'])->assertFailed();
+        $this->assertSame('daily', $this->tenantBySlug('acme')->activity_summary);
+        try {
+            $this->asUser($this->acme, $this->owner, fn () => DB::update("update tenants set activity_summary = 'off'"));
+            $this->fail('The application role changed the activity summary.');
+        } catch (QueryException $e) {
+            $this->assertStringContainsString('permission denied', $e->getMessage());
+        }
+        $this->assertStringNotContainsString('Activity summary', $this->pageText($this->acme, $this->owner, '/admin/store-settings'), 'not on the store screen');
+
+        // Activity on the 14th (Karachi): a sale, a wrong PIN, a failed sign-in, a setting change.
+        $product = $this->makeProduct();
+        $device = $this->makeDevice($this->acme);
+        $this->sendSale($device, $this->sale($device, 1, [$this->saleLine($product['product_id'], $product['pack_id'], 1)]))->assertOk();
+        $this->fixture()->update("update documents set business_date = '2026-12-14' where tenant_id = ?", [$this->acme['tenant_id']]);
+        $total = (int) json_decode($this->fixture()->selectOne(
+            "select convert_from(i.raw_bytes, 'UTF8') as raw from documents d join inbox i on i.tenant_id = d.tenant_id and i.id = d.inbox_id where d.tenant_id = ? and d.doc_type = 'sale'",
+            [$this->acme['tenant_id']],
+        )->raw)->body->total_paisa;
+        $this->asUser($this->acme, $this->owner, fn () => app(Audit::class)->refused('approval', 'wrong_pin'));
+        $this->asUser($this->acme, $this->owner, fn () => app(Audit::class)->refused('sign_in', 'bad_password'));
+        $this->event('setting.return_window', '2026-12-14 11:00:00+05');
+        foreach ($this->auditEvents($this->acme) as $e) {
+            $this->backdateEvent((int) $e->id, '2026-12-14 12:00:00+05');
+        }
+
+        // Tuesday the 15th: acme's daily summary for the 14th; bravo (weekly) nothing.
         $this->artisan('audit:chain', ['--today' => '2026-12-15'])->assertSuccessful();
+        Mail::assertSent(AuditDigest::class, 1);
+        Mail::assertSent(AuditDigest::class, function (AuditDigest $mail) use ($total) {
+            return $mail->hasTo('owner@acme.example')
+                && array_column($mail->days, 'date') === ['2026-12-14']
+                && $mail->activity['sales'] === 1
+                && $mail->activity['sales_paisa'] === $total
+                && $mail->activity['wrong_pins'] === 1
+                && $mail->activity['failed_sign_ins'] === 1
+                && $mail->activity['setting_changes'] === 1
+                && $mail->activity['returns'] === 0
+                && $mail->activity['support_grants'] === 0;
+        });
 
-        $this->assertSame(403, $this->statusFor($this->acme, $manager, '/admin/audit-log'));
-        $text = $this->pageText($this->acme, $this->owner, '/admin/audit-log');
-        $this->assertStringContainsString('user.role', $text);
-        $this->assertStringContainsString(substr($this->auditWindows($this->acme)[0]->hash, 0, 16), $text, 'the windows and their hashes are listed');
+        // Monday the 21st: acme daily for the 20th, bravo weekly for the 14th to the 20th.
+        $this->artisan('audit:chain', ['--today' => '2026-12-21'])->assertSuccessful();
+        Mail::assertSent(AuditDigest::class, fn (AuditDigest $mail) => $mail->hasTo('owner@acme.example') && array_column($mail->days, 'date') === ['2026-12-20'] && $mail->activity['sales'] === 0);
+        Mail::assertSent(AuditDigest::class, fn (AuditDigest $mail) => $mail->hasTo('owner@bravo.example') && $mail->activity !== null && count($mail->days) === 7);
+        Mail::assertSent(AuditDigest::class, 3);
+    }
 
-        $this->onPanel($this->acme, $this->owner, fn () => Livewire::test(AuditLog::class)
-            ->callAction('checkChain')
-            ->assertNotified('Audit chain intact'));
+    public function test_AUD_1_audit_trail_not_a_tenant_screen_netrex_reads_it_under_grant(): void
+    {
+        $this->event('user.role', '2026-12-13 12:00:00+05');
+        $this->assertSame(404, $this->statusFor($this->acme, $this->owner, '/admin/audit-log'), 'no audit page for the owner');
 
-        $this->fixture()->update("update audit_events set reason = 'changed' where tenant_id = ?", [$this->acme['tenant_id']]);
-        $this->onPanel($this->acme, $this->owner, fn () => Livewire::test(AuditLog::class)
-            ->callAction('checkChain')
-            ->assertNotified('Audit chain broken'));
+        $staff = $this->staffUser();
+        $this->artisan('audit:trail', ['--tenant' => 'acme', '--staff' => 'ali@netrex.example'])
+            ->expectsOutputToContain('no active support grant')
+            ->assertFailed();
+        $this->assertSame([], $this->auditEvents($this->acme, 'audit.view'));
+
+        $this->grantSupport($this->acme, $this->owner);
+        $this->artisan('audit:trail', ['--tenant' => 'acme', '--staff' => 'ali@netrex.example'])
+            ->expectsOutputToContain('user.role')
+            ->assertSuccessful();
+        $this->artisan('audit:trail', ['--tenant' => 'acme', '--staff' => 'nobody@netrex.example'])->assertFailed();
+
+        [$view] = $this->auditEvents($this->acme, 'audit.view');
+        $this->assertSame($staff, (int) $view->staff_user_id, 'each reading names the staff member');
     }
 }

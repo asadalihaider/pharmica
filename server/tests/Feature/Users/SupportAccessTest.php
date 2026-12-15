@@ -31,7 +31,7 @@ use Tests\TestCase;
  * Netrex staff are global accounts made by operator commands. A staff member signs in on a store's
  * login page only while the owner's grant is active, and then acts as the store's one `support`
  * user, read-only unless the grant allows changes. Every sign-in, page view and change names the
- * staff member, and the owner sees them on the Support access page.
+ * staff member in the audit trail; the owner sees the grants on the Support access page (Q-188).
  */
 class SupportAccessTest extends TestCase
 {
@@ -212,7 +212,7 @@ class SupportAccessTest extends TestCase
         }
     }
 
-    public function test_PRM_4_support_activity_audited_and_shown_to_owner(): void
+    public function test_PRM_4_support_activity_audited_owner_sees_grants_only(): void
     {
         $grantId = $this->grantSupport($this->acme, $this->owner);
         $this->staffGet($grantId, '/admin/daily-report')->assertOk();
@@ -221,10 +221,12 @@ class SupportAccessTest extends TestCase
         $this->assertSame([$this->staff, 'done'], [(int) $view->staff_user_id, $view->outcome]);
         $this->assertSame('/admin/daily-report', $this->decoded($view->after)['path'] ?? null);
 
+        // The owner sees the grant, not the pages or changes (Q-188).
         $text = $this->pageText($this->acme, $this->owner, '/admin/support-access');
-        $this->assertStringContainsString('Ali (Netrex)', $text);
-        $this->assertStringContainsString('/admin/daily-report', $text);
         $this->assertStringContainsString('printer setup', $text);
+        $this->assertStringContainsString('Read-only', $text);
+        $this->assertStringNotContainsString('/admin/daily-report', $text);
+        $this->assertStringNotContainsString('Ali (Netrex)', $text);
     }
 
     public function test_PRM_4_support_cannot_open_owner_only_screens(): void
