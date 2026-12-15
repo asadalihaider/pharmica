@@ -1231,6 +1231,11 @@ Server (PHPUnit):
 - `test_STK_2_priced_below_newest_batch_lists_reason`
 - `test_STK_2_batch_search_shows_supply_and_returns_else_purchases`
 - `test_STK_4_with_supplier_and_quarantine_shown_per_product`
+- `test_STK_2_batch_seen_gone_when_stock_reaches_zero`
+- `test_STK_2_stock_screens_need_owner_or_manager`
+- `test_STK_2_stock_page_shows_rows_estimate_and_priced_below`
+- `test_STK_2_shelf_check_actions_record_marks`
+- `test_STK_2_batch_search_page_shows_supplier`
 - RLS: tenant isolation for `supplier_returns`, `supplier_return_lines`, `supplier_return_settlements` and `stock_marks`
 
 Manual acceptance pending: none beyond earlier slices.

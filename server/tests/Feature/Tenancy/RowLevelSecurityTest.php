@@ -273,6 +273,30 @@ class RowLevelSecurityTest extends TestCase
                 [...$tenancy, $purchase, $product['product_id'], $supplierId, $replacedBy],
             );
         }
+
+        // Slice 13b (RET-4, Q-174): a return to a distributor with a credited line, and a shelf-check mark.
+        $returnId = $db->selectOne(
+            'insert into supplier_returns (tenant_id, legal_entity_id, branch_id, document_id, supplier_id, returned_at, created_by_user_id)
+             values (?, ?, ?, ?, ?, now(), ?) returning id',
+            [...$tenancy, $document('supplier_return'), $supplierId, $userId],
+        )->id;
+        $returnLineId = $db->selectOne(
+            "insert into supplier_return_lines (tenant_id, legal_entity_id, branch_id, supplier_return_id, line_id, product_id, pack_id,
+                 units_base_units, reason, from_state, cost_paisa)
+             values (?, ?, ?, ?, gen_random_uuid(), ?, ?, 10, 'expired', 'saleable', 9000) returning id",
+            [...$tenancy, $returnId, $product['product_id'], $product['pack_id']],
+        )->id;
+        $db->insert(
+            "insert into supplier_return_settlements (tenant_id, legal_entity_id, branch_id, supplier_return_line_id, document_id, kind,
+                 units_base_units, cost_paisa, credit_paisa, tax_paisa, credit_note_number, credit_note_date, created_by_user_id)
+             values (?, ?, ?, ?, ?, 'credit', 10, 9000, 8000, 0, 'CN-1', current_date, ?)",
+            [...$tenancy, $returnLineId, $document('supplier_return_credit'), $userId],
+        );
+        $db->insert(
+            "insert into stock_marks (tenant_id, legal_entity_id, branch_id, product_id, kind, marked_at, created_by_user_id, change_xid)
+             values (?, ?, ?, ?, 'old_stock_gone', now(), ?, pg_current_xact_id())",
+            [...$tenancy, $product['product_id'], $userId],
+        );
     }
 
     /**

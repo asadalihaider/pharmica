@@ -899,7 +899,8 @@ Primary key `(tenant_id, id)`. A `batch_seen` finds or creates the batch as rece
 
 ### Known facts in the shelf estimate
 
-- A `supplier_return_lines` row from saleable that names a batch takes its units, less its cancelled units, off that batch's live lots, oldest first, before H is allocated.
+- A `supplier_return_lines` row from saleable that names a batch takes its units, less its cancelled units, off that batch's live lots, oldest first, before H is allocated. A lot left with no units is not reached.
+- A mark changes only whether lots are reached: marked lots keep their place in the allocation.
 - `batch_gone`: the batch's lots received at or before the mark are not reached.
 - `old_stock_gone`: the old stock is not reached from the mark on, also for an uncounted product.
 - `batch_seen`: the batch is live from the sighting until the product's units sold since it (sale lines less their returns, voids and cancellations) exceed the units seen plus the margin (the larger of 10 % of the units seen, rounded up, and `margin_pack_units`), or H is at or below 0. While live, its batch is not presumed gone and its MRP takes part in `lowest_mrp_paisa`. It takes no share of H (Q-180).
