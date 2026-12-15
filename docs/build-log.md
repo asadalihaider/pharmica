@@ -1041,4 +1041,14 @@ Owner testing on the dev server (2026-12-15), second round:
 
 Checks: POS 82 Vitest tests and `tsc --noEmit` pass; server and shell unchanged this round.
 
-Owner testing on the dev server: waiting on Q-165 to Q-169. The PR opens after them.
+Owner answers 2026-12-15: (a) for Q-165 to Q-169.
+- **Bills screen (Q-165, Q-169):** the list shows every sale, return, exchange, cancellation and void on the counter. Each row shows the short number "#000013" (the full number on hover) and a tag (Return, Exchange, Cancelled, Voided). Amounts are signed. The footer counts sales and exchanges as bills and gives the net total. A bill shows its history under its lines: this counter's returns, exchanges, cancellations and voids against it, each opening that document, and "N units returned at another counter" when the server's count is higher. A return or exchange shows "Against #000011", which opens the original bill, plus the lines that came back. Only sales and exchanges offer Return items, and only sales offer Cancel or Void.
+- **Today's sales (Q-165):** the total is net of refunds. Bills counts sales and exchanges, the tender rows are net, and a Refunds row shows what returns, cancellations and voids paid back. The top bar shows the net figure.
+- **Returns screen (Q-166):** before a bill is opened, three tiles show returns today, refunded today and exchanges today. Below them is today's list, newest first; a document opens its original bill.
+- **Returns report (Q-167):** recorded only. It goes in the reports slice (ACC-2).
+- **Short numbers (Q-168):** stored and printed numbers do not change. `find_bill` also takes digits alone ("13", "000013", "#13") for this counter's own bills.
+- Tests: `test_RET_1_bills_list_includes_returns_exchanges_and_reversals`, `test_RET_1_bill_detail_shows_history`, `test_RET_1_today_sales_net_of_refunds`, `test_SYN_3_find_own_bill_by_short_number` (shell); `test_RET_1_bills_screen_marks_returns_and_shows_history`, `test_RET_1_today_sales_shows_refunds`, `test_RET_1_returns_screen_today_figures` (POS).
+
+Checks: server 320 tests, pint, `rules:check` (35 required rules have tests) and migration checksums pass. Shell: 131 cargo tests, `cargo fmt --check` and clippy pass. POS: 85 Vitest tests and `tsc --noEmit` pass.
+
+Owner testing on the dev server: third round pending. The PR opens after it.
