@@ -820,3 +820,7 @@ Details taken by Claude where the owner left the how open (within ACC-1, ACC-4, 
 - Khata payments are not listed on the Bills screen in this slice; the payment toast and printed receipt are the record at the counter. Returns are the next slice.
 - Error handling (LOC-2): a refusal names the field at fault; that field gets a red border and a short message under it, and focus moves to it (Transaction ID, split amounts, Received, discount, promo, phone and name in the picker, PIN, cash counted, opening float, pay-out amount, khata payment amount and reference). Error toasts hide by themselves after 6 seconds, or as soon as the field at fault is edited; success toasts as today.
 Status: answered 2026-12-14 by the owner (points 1 to 4); details by Claude, for the owner to check on the dev server.
+
+## Q-159 Q-145, SYN-8: a shift left open over several days
+Question (owner testing slice 11, 2026-12-15): the counter's "Today's sales" showed 7 bills under 13 Dec on 15 Dec. The shift opened on 13 Dec was never closed, so every bill since took its business date (SYN-8) and "today" is that shift's business date (Q-145). Options: (1) keep as designed: the cashier closes the shift each day; (2) as designed, plus a warning on the counter when the open shift's business date is not the PC's date ("This shift opened on 13 Dec. Close it and open today's shift."); (3) "Today's sales" counts the PC's calendar date instead of the business date.
+Status: open, asked 2026-12-15.
