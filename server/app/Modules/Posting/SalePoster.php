@@ -4,6 +4,7 @@ namespace App\Modules\Posting;
 
 use App\Modules\Ledger\KhataLedger;
 use App\Modules\Ledger\TenderLedger;
+use App\Modules\Returns\SaleBills;
 use App\Modules\Stock\CostLedger;
 use App\Modules\Stock\CountAdjustments;
 use App\Modules\Stock\StockLedger;
@@ -41,6 +42,7 @@ final class SalePoster
         private readonly CostLedger $costs,
         private readonly CountAdjustments $counts,
         private readonly CustomerResolver $customers,
+        private readonly SaleBills $bills,
     ) {}
 
     /**
@@ -58,8 +60,68 @@ final class SalePoster
         $customer = $this->customerFor($db, $row, $body->customer ?? null, $flags);
         $documentRow = $this->recorder->createDocument($db, $row, $document, $customer === null ? null : (int) $customer->id);
 
+        $billLines = $this->postLines($db, $row, $documentRow, $body->lines, $flags);
+
+        $tendered = 0;
+        $entries = [];
+        $udhaar = [];
+        foreach ($body->tenders as $tender) {
+            $tendered += (int) $tender->amount_paisa;
+
+            if ($tender->method === 'udhaar') {
+                $udhaar[] = (int) $tender->amount_paisa;
+            } else {
+                $entries[] = ['method' => $tender->method, 'amount_paisa' => (int) $tender->amount_paisa, 'reference' => $tender->reference ?? null];
+            }
+        }
+
+        $this->tenders->record($db, $row, $documentRow, (int) $row->device_id, $document->shift_id, $entries);
+
+        // The schema requires a customer with any udhaar tender (Q-021).
+        if ($udhaar !== [] && $customer !== null) {
+            $balance = $this->khata->record($db, $row, $documentRow, $customer, $udhaar);
+
+            if ($balance > (int) $customer->credit_limit_paisa) {
+                $flags[] = [null, 'CREDIT_LIMIT_EXCEEDED', [
+                    'customer_id' => (int) $customer->id,
+                    'balance_paisa' => $balance,
+                    'credit_limit_paisa' => (int) $customer->credit_limit_paisa,
+                ]];
+            }
+        }
+
+        if ($tendered !== (int) $body->total_paisa) {
+            $flags[] = [null, 'TENDER_MISMATCH', ['tendered_paisa' => $tendered, 'total_paisa' => (int) $body->total_paisa]];
+        }
+
+        $rounding = (int) $body->cash_rounding_paisa;
+        if ($rounding !== 0) {
+            $db->insert(
+                "insert into posting_facts (tenant_id, legal_entity_id, branch_id, document_id, line_id, product_id, category, amount_paisa)
+                 values (?, ?, ?, ?, null, null, 'CASH_ROUNDING', ?)",
+                [$row->tenant_id, $row->legal_entity_id, $row->branch_id, $documentRow->id, $rounding],
+            );
+        }
+
+        // The bill and its lines, so any counter can return against it (RET-1, Q-162).
+        $this->bills->record($db, $row, $document, $documentRow, $customer === null ? null : (int) $customer->id,
+            (int) $body->total_paisa, array_sum($udhaar), $billLines);
+
+        return $this->recorder->finish($db, $row, $documentRow, $flags);
+    }
+
+    /**
+     * Posts sale lines (of a sale, or the new lines of an exchange; RET-1): stock out of saleable,
+     * COGS at the cost when they post, and late-bill count adjustments (STK-3, STK-7, STK-10).
+     *
+     * @param  list<object>  $lines  sale.schema.json lines
+     * @param  list<array{0: ?string, 1: string, 2: ?array}>  $flags
+     * @return list<array{line_id: string, product_id: int, batch_id: ?int, pack_units: int, quantity_base_units: int, paid_paisa: int, cost_paisa: int}>
+     */
+    public function postLines(Connection $db, object $row, object $documentRow, array $lines, array &$flags): array
+    {
         $movements = [];
-        foreach ($body->lines as $line) {
+        foreach ($lines as $line) {
             $productId = $this->productFor($db, $line, $flags);
             $movements[] = [
                 'product_id' => $productId,
@@ -103,48 +165,20 @@ final class SalePoster
             $this->costs->fact($db, $row, $documentRow->id, $lineId, $productId, $category, $amount);
         }
 
-        $tendered = 0;
-        $entries = [];
-        $udhaar = [];
-        foreach ($body->tenders as $tender) {
-            $tendered += (int) $tender->amount_paisa;
-
-            if ($tender->method === 'udhaar') {
-                $udhaar[] = (int) $tender->amount_paisa;
-            } else {
-                $entries[] = ['method' => $tender->method, 'amount_paisa' => (int) $tender->amount_paisa, 'reference' => $tender->reference ?? null];
-            }
+        $billLines = [];
+        foreach ($lines as $i => $line) {
+            $billLines[] = [
+                'line_id' => $line->line_id,
+                'product_id' => $movements[$i]['product_id'],
+                'batch_id' => $movements[$i]['batch_id'],
+                'pack_units' => (int) $line->pack_units,
+                'quantity_base_units' => (int) $line->quantity_base_units,
+                'paid_paisa' => (int) $line->line_amount_paisa - (int) $line->discount_paisa,
+                'cost_paisa' => $cogs[$i][2] ?? 0,
+            ];
         }
 
-        $this->tenders->record($db, $row, $documentRow, (int) $row->device_id, $document->shift_id, $entries);
-
-        // The schema requires a customer with any udhaar tender (Q-021).
-        if ($udhaar !== [] && $customer !== null) {
-            $balance = $this->khata->record($db, $row, $documentRow, $customer, $udhaar);
-
-            if ($balance > (int) $customer->credit_limit_paisa) {
-                $flags[] = [null, 'CREDIT_LIMIT_EXCEEDED', [
-                    'customer_id' => (int) $customer->id,
-                    'balance_paisa' => $balance,
-                    'credit_limit_paisa' => (int) $customer->credit_limit_paisa,
-                ]];
-            }
-        }
-
-        if ($tendered !== (int) $body->total_paisa) {
-            $flags[] = [null, 'TENDER_MISMATCH', ['tendered_paisa' => $tendered, 'total_paisa' => (int) $body->total_paisa]];
-        }
-
-        $rounding = (int) $body->cash_rounding_paisa;
-        if ($rounding !== 0) {
-            $db->insert(
-                "insert into posting_facts (tenant_id, legal_entity_id, branch_id, document_id, line_id, product_id, category, amount_paisa)
-                 values (?, ?, ?, ?, null, null, 'CASH_ROUNDING', ?)",
-                [$row->tenant_id, $row->legal_entity_id, $row->branch_id, $documentRow->id, $rounding],
-            );
-        }
-
-        return $this->recorder->finish($db, $row, $documentRow, $flags);
+        return $billLines;
     }
 
     /**
