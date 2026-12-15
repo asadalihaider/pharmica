@@ -31,7 +31,8 @@ trait ReportFixtures
         return array_map(fn ($r) => [
             'business_date' => (string) $r->business_date,
             'closed_by' => $r->closed_by,
-            'open_shifts' => json_decode($r->open_shifts, true),
+            // jsonb keeps its own key order: compare fields, not order.
+            'open_shifts' => array_map(fn (array $o) => ['device_id' => $o['device_id'], 'shift_id' => $o['shift_id']], json_decode($r->open_shifts, true)),
         ], $this->fixture()->select('select * from business_days where tenant_id = ? order by business_date', [$tenant['tenant_id']]));
     }
 
