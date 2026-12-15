@@ -776,7 +776,7 @@ Named in code (`App\Modules\Users\Permissions`), not in a table, until the permi
 
 Receiving records batch, expiry and printed MRP (STK-2, Q-174, Q-175) while the store's `tenants.batches_at_receiving` is on; while it is off, receiving is as before this slice and records no lots (Q-176). A purchase invoice line splits its units (billed plus bonus) over one or more batch rows, each a batch or a deliberate "not printed". A quick-receive line has one batch row: MRP required, batch and expiry optional. Expiry is entered as month and year and stored in `batches.expiry` as the last day of that month. The same product, number and expiry reuse the batch row; `supplier_invoice_lines.batch_id` and `quick_receive_lines.batch_id` stay null from this slice (the lots carry the batches).
 
-`batches`: the application role gets column `UPDATE (printed_mrp_paisa)`, used only by an MRP correction (a `lot_corrections` row), which re-sends the batch.
+`batches`: the application role gets `INSERT` (receiving creates batches) and column `UPDATE (printed_mrp_paisa)`, used only by an MRP correction (a `lot_corrections` row), which re-sends the batch.
 
 ### `receipt_lots`
 
@@ -795,6 +795,7 @@ One row per batch row of a receipt into saleable stock. Insert-only, except `rep
 | `margin_pack_units` | integer, `CHECK (> 0)` | no | Q-174 (units of the pack it was received in) |
 | `received_at` | timestamptz | no | STK-2 (kept by a replacement lot) |
 | `supplier_id` | bigint | no | STK-6 (for the batch search, slice 13b) |
+| `quick_receive_line_id` | bigint | yes | STK-6, Q-175 (the quick-receive line the lot came from; kept by its replacements, so the settling invoice finds them) |
 | `replaced_by_correction_id` | bigint | yes | Q-175 (set once, from null) |
 | `change_xid` | xid8 | no | SYN-5 |
 
