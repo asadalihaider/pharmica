@@ -25,7 +25,7 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 13a | Batches at receiving and the counter's shelf MRP | merged (asadalihaider/pharmica#18) | |
 | 13b | Stock screen, batch search, shelf checks and returns to a distributor | merged (asadalihaider/pharmica#19) | 2a254bc |
 | 14 | Reports and reconciliation | merged (asadalihaider/pharmica#20) | 16fae9c |
-| 15 | Users, permissions and audit | in progress; branch `slice-15-users-permissions-audit` | |
+| 15 | Users, permissions and audit | PR #21 open for review | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
@@ -1519,3 +1519,5 @@ All tests in the list pass. Tests first: "Slice 15 tests", then three fixes:
 - **Tests:** `phpunit.xml` sets `memory_limit` to 512M. The suite peaks at about 110 MB, so the default 128 MB ran out when a request rendered an error page late in the run. Main's own run was at the same edge.
 
 Checks: server 431 tests, pint, `rules:check` (39 required rules have tests) and migration checksums pass. The dev database has migrations 000030 and 000031. On the dev data, `audit:chain` closed one window and `audit:verify` found the chain intact.
+
+Owner tested on the dev server (2026-12-15). PR #21 opened for review. Follow-up Q-188: the audit log and digest move to Netrex (internal use; the digest is premium, set per tenant, hourly, daily or weekly).
