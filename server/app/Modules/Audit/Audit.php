@@ -96,12 +96,17 @@ final class Audit
 
     private function insert(Connection $db, TenantContext $context, string $action, string $outcome, ?string $reason, ?string $subjectType, int|string|null $subjectId, ?array $before, ?array $after, ?int $actorUserId): void
     {
+        // An event with no user or device carries the tenant's first branch (TEN-3).
+        $branch = $context->branchId === null
+            ? $db->selectOne('select legal_entity_id, id from branches where tenant_id = ? order by id limit 1', [$context->tenantId])
+            : (object) ['legal_entity_id' => $context->legalEntityId, 'id' => $context->branchId];
+
         $db->insert(
             'insert into audit_events (tenant_id, legal_entity_id, branch_id, actor_user_id, staff_user_id, device_id,
                 action, outcome, reason, subject_type, subject_id, before, after)
              values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)',
             [
-                $context->tenantId, $context->legalEntityId, $context->branchId,
+                $context->tenantId, $branch->legal_entity_id, $branch->id,
                 $actorUserId ?? $context->userId, $context->staffUserId, $context->deviceId,
                 $action, $outcome, $reason, $subjectType, $subjectId === null ? null : (string) $subjectId,
                 $before === null ? null : json_encode($before, JSON_THROW_ON_ERROR),
