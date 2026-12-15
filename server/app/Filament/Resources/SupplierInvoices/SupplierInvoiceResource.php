@@ -15,6 +15,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -49,10 +50,12 @@ class SupplierInvoiceResource extends Resource
                 ->label('Confirm re-issue of an invoice already entered')
                 ->helperText('Only when the supplier has re-issued the same invoice number and date (STK-6).')
                 ->default(false),
+            BatchFields::warningsToggle()->visible(fn () => BatchFields::on()),
             Repeater::make('lines')->required()->minItems(1)->columns(4)->columnSpanFull()->schema([
                 Select::make('product_id')->label('Product')->required()->searchable()->live()
                     ->getSearchResultsUsing(fn (string $search) => $options->searchProducts($search))
-                    ->getOptionLabelUsing(fn ($value) => $options->productName((int) $value)),
+                    ->getOptionLabelUsing(fn ($value) => $options->productName((int) $value))
+                    ->afterStateUpdated(fn ($state, Get $get, Set $set) => BatchFields::prefill($state, $get, $set, 'batches')),
                 Select::make('pack_id')->label('Pack')->required()
                     ->options(fn (Get $get) => $options->packs(self::id($get('product_id')))),
                 TextInput::make('billed_packs')->required()->integer()->minValue(1),
@@ -62,6 +65,7 @@ class SupplierInvoiceResource extends Resource
                 TextInput::make('tax_paisa')->label('Tax (paisa)')->required()->integer()->minValue(0)->default(0),
                 Select::make('quick_receive_line_id')->label('Settles quick-receive line')->nullable()
                     ->options(fn (Get $get) => $options->openQuickReceiveLines(self::id($get('product_id')), (int) Filament::auth()->user()?->branch_id)),
+                BatchFields::repeater()->visible(fn () => BatchFields::on()),
             ]),
         ]);
     }

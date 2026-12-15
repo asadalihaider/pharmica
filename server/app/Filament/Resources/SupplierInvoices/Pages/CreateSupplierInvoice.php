@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\SupplierInvoices\Pages;
 
+use App\Filament\Resources\SupplierInvoices\BatchFields;
 use App\Filament\Resources\SupplierInvoices\SupplierInvoiceResource;
 use App\Modules\Stock\Data\PurchaseInvoiceData;
 use App\Modules\Stock\Data\PurchaseLineData;
@@ -38,8 +39,10 @@ class CreateSupplierInvoice extends CreateRecord
                 discountPaisa: (int) $line['discount_paisa'],
                 taxPaisa: (int) $line['tax_paisa'],
                 quickReceiveLineId: SupplierInvoiceResource::id($line['quick_receive_line_id'] ?? null),
+                batches: BatchFields::toData($line['batches'] ?? []),
             ), $data['lines'])),
             reissueConfirmed: (bool) ($data['reissue_confirmed'] ?? false),
+            warningsChecked: (bool) ($data['warnings_checked'] ?? false),
         );
 
         /** @var User $user */
@@ -48,16 +51,16 @@ class CreateSupplierInvoice extends CreateRecord
         try {
             $documentId = app(PurchasePoster::class)->post($invoice, $user);
         } catch (ReceivingRefused $e) {
-            throw ValidationException::withMessages(match ($e->reason) {
+            throw ValidationException::withMessages(BatchFields::message($e) ?? match ($e->reason) {
                 'duplicate_invoice' => ['data.invoice_number' => 'This supplier invoice number and date is already entered. Confirm a re-issue to enter it again.'],
                 'short_of_quick_receive' => ['data.lines' => 'An invoice line has fewer units than the quick-receive line it settles. Correct the shelf with a count.'],
                 'quick_receive_line_settled' => ['data.lines' => 'That quick-receive line is already settled by another invoice.'],
                 default => ['data.lines' => $e->getMessage()],
             });
         } catch (InvalidArgumentException) {
-            // A pack, batch or quick-receive line that does not belong to the line's product or this branch.
+            // A pack or quick-receive line that does not belong to the line's product or this branch.
             throw ValidationException::withMessages([
-                'data.lines' => 'A line names a pack, batch or quick-receive line that does not belong to its product in this branch.',
+                'data.lines' => 'A line names a pack or quick-receive line that does not belong to its product in this branch.',
             ]);
         }
 
