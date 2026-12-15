@@ -1149,4 +1149,4 @@ Checks:
 - **POS:** 85 Vitest tests and `tsc --noEmit` pass.
 - The dev database has migration 000027.
 
-Owner testing on the dev server: pending. The PR opens after it.
+Owner tested on the dev server (2026-12-15). PR #18 opened for review.
