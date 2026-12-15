@@ -194,7 +194,12 @@ describe("Returns (slice 12)", () => {
       />,
     );
     await act(async () => {});
-    expect(screen.getByTestId("exchange-credit").textContent).toMatch(/B2-W4-E1-000005/);
+    // One line: the bill's short number (its last part), the full number on hover (owner, 2026-12-15).
+    const creditRow = screen.getByTestId("exchange-credit");
+    expect(creditRow.textContent).toMatch(/#000005/);
+    expect(creditRow.textContent).not.toMatch(/B2-W4-E1/);
+    expect(creditRow.querySelector("[title]")?.getAttribute("title")).toMatch(/B2-W4-E1-000005/);
+    expect(within(creditRow).getByRole("button", { name: /remove exchange/i })).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: /panadol 500mg/i }));
     // A pack of 10 at Rs 10, less the Rs 1 credit.
     expect(screen.getByTestId("sale-total").dataset.paisa).toBe("900");
