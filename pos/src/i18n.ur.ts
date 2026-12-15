@@ -407,8 +407,8 @@ export const UR: Record<string, string> = {
   Damaged: "خراب",
   "Near expiry": "میعاد قریب",
   "Doctor changed the medicine": "ڈاکٹر نے دوا بدل دی",
-  "Exchange credit · bill {number}": "تبادلے کا کریڈٹ · بل {number}",
-  Remove: "ہٹائیں",
+  "Exchange #{number}": "تبادلہ #{number}",
+  "Remove exchange": "تبادلہ ہٹائیں",
   // Approvals on the counter (PRM-2, Q-162)
   Approval: "منظوری",
   "Approval to void a bill": "بل کالعدم کرنے کی منظوری",
