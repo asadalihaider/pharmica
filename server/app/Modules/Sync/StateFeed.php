@@ -42,7 +42,7 @@ final class StateFeed
     /**
      * Must run inside the device's tenant transaction.
      *
-     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>, recovery_public_key: string, lease_public_key: string, max_discount_percent: int, store_name: string, offline_refund_cap_paisa: int, lease: array{bytes: string, signature: string}}
+     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>, recovery_public_key: string, lease_public_key: string, max_discount_percent: int, store_name: string, offline_refund_cap_paisa: int, return_window_days: int, branch_code: string, lease: array{bytes: string, signature: string}}
      */
     public function pull(TenantContext $device, ?string $cursor): array
     {
@@ -71,6 +71,10 @@ final class StateFeed
             'store_name' => (string) DB::selectOne('select name from tenants where id = ?', [$device->tenantId])->name,
             // The most a counter refunds in cash per shift while offline (RET-1, Q-162).
             'offline_refund_cap_paisa' => (int) DB::selectOne('select offline_refund_cap_paisa from tenants where id = ?', [$device->tenantId])->offline_refund_cap_paisa,
+            // How many days after a sale a return is accepted (RET-1, Q-163).
+            'return_window_days' => (int) DB::selectOne('select return_window_days from tenants where id = ?', [$device->tenantId])->return_window_days,
+            // The branch part of receipt numbers, renamed by the owner (SYN-3, Q-164).
+            'branch_code' => (string) DB::selectOne('select code from branches where id = ?', [$device->branchId])->code,
             'lease' => $this->leases->issue($device),
         ];
     }
