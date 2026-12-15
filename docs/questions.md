@@ -946,6 +946,9 @@ Options (Claude). Recommended first.
 Answer (owner, 2026-12-15): free lines, in the same send-then-credit shape as Q-172: one return document to a distributor with a reason per line (saleable, expired, damaged, recall). The units go to with supplier at once; the distributor's credit is entered later, and only then is the supplier owed less. The credit is the total the distributor credited per line, entered by the user (bonus units and taxes such as advance income tax are often not credited at the billed rate). The suggested figure is the net rate after trade discount. When a batch is given, the quantity is capped at what that supplier delivered of that batch, less earlier returns. RET-4's wording changes to match (Q-171, Q-172).
 Status: answered 2026-12-15 by the owner.
 
+Proposed RET-4 wording (Claude, 2026-12-15, pending owner approval):
+- **RET-4 Returns to a distributor and their credits:** stock sent back to a distributor, with a reason per line (saleable, expired, damaged or recalled), leaves at average cost and is held as with supplier until the distributor credits it. Each line's credit is entered when the credit note arrives: the amount actually credited (suggested from the net billed rate after trade discount), with the credit note number and date. The supplier is owed less only from then. The difference between the credit and the cost held goes to purchase-return variance and keeps the line's reason. A credit of zero closes a rejected line as a full loss. Open lines are listed with their age and value. A line that names a batch cannot return more of it than that supplier delivered, less earlier returns.
+
 ## Q-172 RET-4, STK-4: expiry stock sent back and its credit (slice 13)
 Question (Claude, 2026-12-15): RET-4 records expiry stock sent back as "with supplier" and posts the distributor's later credit as a purchase return. deferred.md forbids expiry-claim workflow states.
 Options (Claude). Recommended first.
@@ -977,4 +980,14 @@ Options (Claude). Recommended first.
 (a) Supplier invoice lines require batch number, expiry and printed MRP (distributor invoices print all three). Quick-receive lines ask for them but may leave them blank. Printed MRP is prefilled from the pack's reference MRP and can be edited. The same batch number and expiry for the same product reuse the batch row. Stock received earlier, and opening stock, stays without a batch and takes its share of the allocation (Q-174) without showing as a batch.
 (b) As (a), but optional on invoices too.
 Margin "a few units": one pack of the size received.
-Status: open.
+Answer (owner, 2026-12-15): (a), with these changes.
+1. Batchless stock and price. Checked by Claude: the counter prices an unconfirmed batch at the lowest printed MRP among batches not presumed gone, and uses the pack's reference MRP only when the product has no batch at all (`pos.rs` `MRP_SQL`, `pack_mrp`; Q-060, Q-061). So the first batch received at Rs 120 would hide opening stock printed at Rs 100. Fix: while stock without a batch still holds a share of saleable stock on hand, the reference MRP takes part in the comparison. The server works this out from the allocation (Q-174, newest receipts first, with the margin; an uncounted product always keeps it) and sends it per product in `/sync/state`. Receiving never changes the reference MRP (the catalog's `packs` are read-only; checked).
+2. Required, with a way out: each invoice line takes batch, expiry and MRP, or a deliberate "not printed".
+3. One line can split its quantity over several batches.
+4. Expiry is entered as month and year and means the end of that month. Warnings: already past, within 6 months, or more than 5 years away. Batch details can be corrected after posting through a correction record; the posted invoice is never changed (TXN-3).
+5. MRP is prefilled from the product's last batch received, else the reference MRP. Warnings: differs from the last batch, or below the purchase rate per unit.
+6. Quick-receive: MRP is required; batch and expiry are optional and can be added later (as point 4).
+7. The Stock screen states the date from which expiry is known. A shelf check can add a batch (number, expiry, MRP, quantity seen), which the estimate places as the oldest stock, the mirror of "mark as gone".
+Other answers: zero or negative stock on hand means every batch is gone, whatever the margin. Batch search shows the date batch records begin and falls back to the product's purchases by supplier and date. Returns store the credit note number and date. A shortfall keeps the line's reason, so the reports show expiry losses apart from rate differences; this needs no new posting-fact category, because the fact points to the line, which carries the reason.
+Order: slice 13a (receiving with batches, together with the counter price fix in point 1, since batches would otherwise overcharge from the first receipt) ships first as its own PR. Slice 13b (Stock screen, batch search, returns to a distributor) follows.
+Status: answered 2026-12-15 by the owner; the RET-4 wording in Q-171 is pending owner approval.
