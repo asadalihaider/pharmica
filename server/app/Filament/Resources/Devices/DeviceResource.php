@@ -39,6 +39,12 @@ class DeviceResource extends Resource
                 TextColumn::make('branch_code')->label('Branch'),
                 TextColumn::make('code')->label('Device'),
                 TextColumn::make('last_synced_at')->label('Last sync')->dateTime('Y-m-d H:i', 'Asia/Karachi')->placeholder('never'),
+                TextColumn::make('shell_version')->label('Version')->placeholder('not reported'),
+                // Without the price fix a counter gets no batches and charges the reference MRP (Q-176).
+                TextColumn::make('price_fix')->label('Batch prices')
+                    ->state(fn ($record) => $record->shelf_mrp_since_xid === null ? 'Needs update' : 'Up to date')
+                    ->badge()
+                    ->color(fn (string $state) => $state === 'Needs update' ? 'warning' : 'success'),
                 TextColumn::make('journal_status')->label('Journal')->placeholder('not reported')
                     ->badge()->color(fn (string $state) => match ($state) {
                         'ok' => 'success',
