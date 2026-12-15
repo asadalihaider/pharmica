@@ -449,6 +449,10 @@ pub struct FakeState {
     /// The store's offline refund cap sent as `offline_refund_cap_paisa` on every /sync/state
     /// response (RET-1, Q-162); not sent when None.
     pub offline_refund_cap_paisa: Option<i64>,
+    /// The store's return window sent as `return_window_days` (RET-1, Q-163); not sent when None.
+    pub return_window_days: Option<i64>,
+    /// The branch code sent as `branch_code` (SYN-3, Q-164); not sent when None.
+    pub branch_code: Option<String>,
     /// Status POST /approvals answers with (slice 12, PRM-2, Q-162): 201 answers
     /// `{approval_id: approval_id, approver_user_id}` with the request's approver; any other
     /// status answers `{error: approval_error}` (403 `wrong_pin` or `not_permitted`, 429).
@@ -525,6 +529,8 @@ impl FakeServer {
             profile_status: 200,
             profile_error: "wrong_pin".to_string(),
             offline_refund_cap_paisa: None,
+            return_window_days: None,
+            branch_code: None,
             approval_status: 201,
             approval_error: "wrong_pin".to_string(),
             approval_id: APPROVAL_ID.to_string(),
@@ -732,6 +738,12 @@ impl Transport for FakeServer {
             }
             if let Some(name) = &state.store_name {
                 body["store_name"] = json!(name);
+            }
+            if let Some(days) = state.return_window_days {
+                body["return_window_days"] = json!(days);
+            }
+            if let Some(code) = &state.branch_code {
+                body["branch_code"] = json!(code);
             }
             if let Some(cap) = state.offline_refund_cap_paisa {
                 body["offline_refund_cap_paisa"] = json!(cap);

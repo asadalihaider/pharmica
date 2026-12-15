@@ -124,6 +124,16 @@ describe("Returns (slice 12)", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/no bill/i);
   });
 
+  it("test_RET_1_returns_screen_names_store_return_window", async () => {
+    // The store accepts returns within 30 days (Q-163): the screen says so.
+    const api = returnsApi({ returnWindowDays: vi.fn(async () => 30) });
+    render(<ReturnsScreen api={api} />);
+    await act(async () => {});
+    expect(screen.getByText(/within 30 days/i)).toBeTruthy();
+    await findBill("B2-W4-E1-999999");
+    expect(screen.getByRole("alert").textContent).toMatch(/last 30 days/i);
+  });
+
   it("test_RET_1_refund_records_return_and_prints_slip", async () => {
     const api = returnsApi();
     render(<ReturnsScreen api={api} />);

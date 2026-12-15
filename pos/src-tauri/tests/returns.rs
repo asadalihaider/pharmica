@@ -534,6 +534,75 @@ fn test_RET_1_store_bills_older_than_90_days_dropped() {
 }
 
 #[test]
+fn test_RET_1_bills_outside_return_window_not_found() {
+    // t0 is 2026-12-10 09:00 in Karachi; the store accepts returns within 7 days (Q-163).
+    let mut rig = Rig::at_t0();
+    rig.server.with(|s| {
+        s.return_window_days = Some(7);
+        s.changes["bills"] = json!([
+            bill_item(
+                "B2-W4-E1-000001",
+                "0192f3a1-0000-7000-8000-000000000001",
+                "2026-12-02T08:00:00+05:00",
+                None,
+                0,
+                vec![bill_line(LINE_A, 1, 100, 0)],
+            ),
+            bill_item(
+                "B2-W4-E1-000002",
+                "0192f3a1-0000-7000-8000-000000000002",
+                "2026-12-04T10:00:00+05:00",
+                None,
+                0,
+                vec![bill_line(LINE_B, 1, 100, 0)],
+            ),
+        ]);
+    });
+    rig.pos().sync().unwrap();
+    assert_eq!(rig.pos().return_window_days().unwrap(), 7);
+    assert!(
+        rig.pos().find_bill("B2-W4-E1-000001").unwrap().is_none(),
+        "8 days old"
+    );
+    assert!(
+        rig.pos().find_bill("B2-W4-E1-000002").unwrap().is_some(),
+        "6 days old"
+    );
+    let refused = rig
+        .pos()
+        .record_return(&returning("B2-W4-E1-000001", &[(LINE_A, 1)]))
+        .expect_err("outside the window");
+    assert!(matches!(refused, Error::Invalid(_)), "{refused:?}");
+
+    // Widened to 90 days, the older bill can be returned again.
+    rig.server.with(|s| s.return_window_days = Some(90));
+    rig.pos().sync().unwrap();
+    assert!(rig.pos().find_bill("B2-W4-E1-000001").unwrap().is_some());
+}
+
+#[test]
+fn test_SYN_3_renamed_branch_code_used_for_new_receipts() {
+    let mut rig = Rig::at_t0();
+    let before = rig.sell(1);
+    assert!(before.receipt_number.starts_with("B2-W"), "{}", before.receipt_number);
+
+    // The owner renames the branch (Q-164); the counter takes it on its next sync.
+    rig.server.with(|s| s.branch_code = Some("DHA".to_string()));
+    rig.pos().sync().unwrap();
+    let after = rig.sell(1);
+    assert!(after.receipt_number.starts_with("DHA-W"), "{}", after.receipt_number);
+    assert_eq!(
+        before.receipt_number.rsplit('-').next().unwrap().parse::<i64>().unwrap() + 1,
+        after.receipt_number.rsplit('-').next().unwrap().parse::<i64>().unwrap(),
+        "the sequence carries on"
+    );
+
+    // The earlier bill keeps its number and is still found by it.
+    assert!(rig.pos().find_bill(&before.receipt_number).unwrap().is_some());
+    assert!(rig.pos().find_bill(&after.receipt_number).unwrap().is_some());
+}
+
+#[test]
 fn test_RET_2_return_without_bill_needs_reason_and_approval() {
     let mut rig = Rig::at_t0();
     let input = |reason: &str, approval_id: &str| NoBillReturnInput {
