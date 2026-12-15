@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Modules\Audit\Audit;
+use App\Modules\Audit\Console\AuditTrail;
 use App\Modules\Audit\Console\ChainAudit;
 use App\Modules\Audit\Console\VerifyAudit;
 use App\Modules\Audit\SignIns;
@@ -19,6 +20,7 @@ use App\Modules\Stock\Console\RecomputeBalances;
 use App\Modules\Support\Console\CreateStaff;
 use App\Modules\Support\Console\DisableStaff;
 use App\Modules\Tenancy\Console\CreateTenant;
+use App\Modules\Tenancy\Console\SetActivitySummary;
 use App\Modules\Tenancy\Console\SetPaidThrough;
 use App\Modules\Tenancy\Models\User;
 use App\Modules\Tenancy\TenantTransaction;
@@ -78,7 +80,7 @@ class AppServiceProvider extends ServiceProvider
         Livewire::setUpdateRoute(fn ($handle, $path) => Route::post($path, $handle)->middleware(['web', 'tenant.web']));
 
         if ($this->app->runningInConsole()) {
-            $this->commands([CheckRules::class, MigrationChecksumsCommand::class, SweepInbox::class, RecomputeBalances::class, ReconcileNightly::class, FlagUnmatchedQuickReceives::class, CreateEnrolmentCode::class, SetCashierPin::class, CreateTenant::class, SetPaidThrough::class, ImportCatalog::class, CreateStaff::class, DisableStaff::class, ChainAudit::class, VerifyAudit::class]);
+            $this->commands([CheckRules::class, MigrationChecksumsCommand::class, SweepInbox::class, RecomputeBalances::class, ReconcileNightly::class, FlagUnmatchedQuickReceives::class, CreateEnrolmentCode::class, SetCashierPin::class, CreateTenant::class, SetPaidThrough::class, ImportCatalog::class, CreateStaff::class, DisableStaff::class, ChainAudit::class, VerifyAudit::class, AuditTrail::class, SetActivitySummary::class]);
         }
     }
 }

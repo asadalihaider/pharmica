@@ -2,66 +2,63 @@
 
 namespace App\Modules\Audit;
 
+use App\Modules\Support\SupportAccess;
 use App\Modules\Tenancy\Exceptions\MissingTenantContext;
-use App\Modules\Tenancy\Models\User;
+use App\Modules\Tenancy\TenantContext;
 use App\Modules\Tenancy\TenantTransaction;
-use App\Modules\Users\RolePermissions;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 
 /**
- * What the owner reads on the Audit log page (AUD-1, Q-184, Q-185): the latest events with who did
- * them, the closed windows and a re-check of the chain. Owner only.
+ * A store's audit trail, for Netrex (AUD-1, PRM-4, Q-188). Not a tenant screen. An enabled staff
+ * member reads it only while the store has an active support grant, and each reading is itself an
+ * audit event `audit.view` naming the staff member.
  */
 final class AuditViewer
 {
     public function __construct(
         private readonly TenantTransaction $transaction,
-        private readonly RolePermissions $permissions,
-        private readonly AuditChain $chain,
+        private readonly SupportAccess $support,
+        private readonly Audit $audit,
     ) {}
 
-    /** @return list<object> newest first: occurred_at, who, staff, action, outcome, subject, reason, before, after */
-    public function events(User $by, int $limit = 300, ?string $action = null): array
+    /**
+     * Read inside the store's tenant transaction.
+     *
+     * @return list<object> newest first: occurred_at, who, staff, device, action, outcome, reason, subject_type, subject_id, before, after
+     *
+     * @throws AuthorizationException no such enabled staff member, or no active support grant
+     */
+    public function trail(string $staffEmail, int $limit = 200, ?string $action = null): array
     {
-        $this->authorize($by);
+        $context = $this->transaction->current()
+            ?? throw new MissingTenantContext('The audit trail is read inside a tenant transaction.');
 
-        $where = $action === null || $action === '' ? '' : 'where e.action like ?';
-        $bindings = $where === '' ? [] : [str_replace(['%', '_'], ['\%', '\_'], $action).'%'];
+        $staff = DB::selectOne('select id from staff_users where email = ? and disabled_at is null', [strtolower(trim($staffEmail))]);
+        if ($staff === null) {
+            throw new AuthorizationException("No enabled staff account has the email [{$staffEmail}].");
+        }
+        if ($this->support->activeGrant() === null) {
+            throw new AuthorizationException('The store has no active support grant. Ask the owner for access first.');
+        }
 
-        return DB::select(
+        $filter = $action === null || $action === '' ? '' : "where e.action like ? escape '\\'";
+        $bindings = $filter === '' ? [] : [str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $action).'%'];
+        $events = DB::select(
             "select e.id, e.occurred_at, e.action, e.outcome, e.reason, e.subject_type, e.subject_id, e.before::text as before, e.after::text as after,
                     coalesce(u.name, u.email) as who, s.name as staff, d.code as device
              from audit_events e
              left join users u on u.id = e.actor_user_id
              left join staff_users s on s.id = e.staff_user_id
              left join devices d on d.id = e.device_id
-             {$where} order by e.id desc limit ?",
+             {$filter} order by e.id desc limit ?",
             [...$bindings, $limit],
         );
-    }
 
-    /** @return list<object> the closed windows, newest first */
-    public function windows(User $by): array
-    {
-        $this->authorize($by);
+        $this->audit->outside('audit.view', after: ['limit' => $limit, 'action' => $action], context: new TenantContext(
+            tenantId: $context->tenantId, role: 'support', staffUserId: (int) $staff->id,
+        ));
 
-        return $this->chain->windows();
-    }
-
-    /** @return string|null the first day whose window differs, or null when the chain holds */
-    public function check(User $by): ?string
-    {
-        $this->authorize($by);
-
-        return $this->chain->firstBroken();
-    }
-
-    private function authorize(User $by): void
-    {
-        if ($this->transaction->current() === null) {
-            throw new MissingTenantContext('The audit log is read inside a tenant transaction.');
-        }
-
-        $this->permissions->authorizeOwner($by, 'audit.view', 'see the audit log');
+        return $events;
     }
 }
