@@ -7,6 +7,7 @@ use App\Filament\Resources\Devices\Pages\ListDevices;
 use App\Modules\Devices\DeviceScreen;
 use App\Modules\Tenancy\Models\Device;
 use App\Modules\Tenancy\Models\User;
+use App\Modules\Users\Permissions;
 use Filament\Facades\Filament;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
@@ -25,6 +26,8 @@ class DeviceResource extends Resource
     use OwnerOrManagerOnly;
 
     protected const ACTIONS = ['viewAny'];
+
+    protected const PERMISSION = Permissions::DEVICES;
 
     protected static ?string $model = Device::class;
 

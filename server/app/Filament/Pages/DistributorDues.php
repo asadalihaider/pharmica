@@ -5,7 +5,9 @@ namespace App\Filament\Pages;
 use App\Filament\Pages\Concerns\ReportLayout;
 use App\Filament\Resources\SupplierInvoices\BatchFields;
 use App\Modules\Reports\Reports;
+use App\Modules\Stock\ReceivingAccess;
 use App\Modules\Stock\SupplierPayments;
+use App\Modules\Users\Permissions;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
@@ -51,6 +53,7 @@ class DistributorDues extends Page
         return [
             Action::make('recordPayment')
                 ->label('Record payment')
+                ->visible(fn () => ReceivingAccess::allows($this->user(), Permissions::SUPPLIER_PAYMENTS))
                 ->schema([
                     Select::make('supplier_id')->label('Distributor')->required()->searchable()
                         ->options(fn () => array_column(app(Reports::class)->dues(user: $this->user()), 'supplier', 'supplier_id'))

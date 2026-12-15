@@ -4,6 +4,8 @@ namespace App\Filament\Pages;
 
 use App\Filament\Pages\Concerns\ReportLayout;
 use App\Modules\Reconciliation\Reconciliation;
+use App\Modules\Stock\ReceivingAccess;
+use App\Modules\Users\Permissions;
 use Filament\Actions\Action;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
@@ -44,7 +46,7 @@ class ReconciliationPage extends Page
         return [
             Action::make('runNow')
                 ->label('Run now')
-                ->visible(fn () => $this->user()->role === 'owner')
+                ->visible(fn () => ReceivingAccess::allows($this->user(), Permissions::RUN_RECONCILIATION))
                 ->requiresConfirmation()
                 ->modalDescription('Checks stock, khata, distributors and shift closings against their documents. It reports differences and corrects nothing.')
                 ->action(function () {

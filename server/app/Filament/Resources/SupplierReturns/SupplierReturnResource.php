@@ -12,6 +12,7 @@ use App\Modules\Stock\Models\SupplierReturnLine;
 use App\Modules\Stock\ReceivingOptions;
 use App\Modules\Stock\SupplierReturns;
 use App\Modules\Tenancy\Models\User;
+use App\Modules\Users\Permissions;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
@@ -40,6 +41,8 @@ class SupplierReturnResource extends Resource
     use OwnerOrManagerOnly;
 
     protected const ACTIONS = ['viewAny', 'create'];
+
+    protected const PERMISSION = Permissions::SUPPLIER_RETURNS;
 
     protected static ?string $model = SupplierReturnLine::class;
 

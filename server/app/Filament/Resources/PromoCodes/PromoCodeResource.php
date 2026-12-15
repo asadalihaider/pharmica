@@ -9,6 +9,7 @@ use App\Filament\Resources\PromoCodes\Pages\ListPromoCodes;
 use App\Modules\Promotions\Exceptions\PromoCodeRefused;
 use App\Modules\Promotions\Models\PromoCode;
 use App\Modules\Tenancy\Models\User;
+use App\Modules\Users\Permissions;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
@@ -33,9 +34,9 @@ class PromoCodeResource extends Resource
     use RoleAbilities;
 
     protected const ABILITIES = [
-        'viewAny' => ['owner', 'manager'],
-        'create' => ['owner', 'manager'],
-        'update' => ['owner', 'manager'],
+        'viewAny' => Permissions::PROMO_CODES,
+        'create' => Permissions::PROMO_CODES,
+        'update' => Permissions::PROMO_CODES,
     ];
 
     protected static ?string $model = PromoCode::class;
