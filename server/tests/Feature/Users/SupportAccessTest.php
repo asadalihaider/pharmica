@@ -9,6 +9,7 @@ use App\Modules\Support\SupportSessions;
 use App\Modules\Tenancy\Models\User;
 use App\Modules\Tenancy\TenantContext;
 use App\Modules\Tenancy\TenantTransaction;
+use App\Modules\Users\Exceptions\UserRefused;
 use App\Modules\Users\UserAdmin;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
@@ -255,7 +256,8 @@ class SupportAccessTest extends TestCase
         try {
             $this->asUser($this->acme, $this->owner, fn (User $owner) => app(UserAdmin::class)->changeRole((int) $support->id, 'owner', $owner));
             $this->fail('The support user was given a role.');
-        } catch (\InvalidArgumentException|AuthorizationException) {
+        } catch (UserRefused $e) {
+            $this->assertSame('unknown_user', $e->reason, 'the support user is not one of the store\'s users');
         }
         $this->assertSame('support', $this->supportUserOf($this->acme)->role);
     }
