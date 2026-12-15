@@ -1296,14 +1296,19 @@ export function SaleScreen({
             </div>
           )}
           {exchange !== null && (
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }} data-testid="exchange-credit" data-paisa={String(credit)}>
-              <span>
-                {t("Exchange credit · bill {number}", { number: exchange.receipt_number })}{" "}
-                <button type="button" onClick={() => onClearExchange?.()} style={{ border: 0, background: "transparent", padding: 0, color: "#5536E0", fontSize: 12 }}>
-                  {t("Remove")}
-                </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, whiteSpace: "nowrap" }} data-testid="exchange-credit" data-paisa={String(credit)}>
+              <span title={exchange.receipt_number} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
+                {t("Exchange #{number}", { number: exchange.receipt_number.split("-").pop() ?? exchange.receipt_number })}
               </span>
-              <span style={{ color: "#0E8A5F" }}>− {rupees(credit)}</span>
+              <button
+                type="button"
+                aria-label={t("Remove exchange")}
+                onClick={() => onClearExchange?.()}
+                style={{ width: 20, height: 20, flex: "none", border: 0, borderRadius: 6, background: "#F1EDFF", color: "#5536E0", fontSize: 13, lineHeight: 1, padding: 0 }}
+              >
+                ×
+              </button>
+              <span style={{ flex: "none", color: "#0E8A5F" }}>− {rupees(credit)}</span>
             </div>
           )}
           {/* Still to pay and Change always show (Q-154). */}
