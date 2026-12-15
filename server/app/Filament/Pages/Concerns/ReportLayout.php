@@ -4,6 +4,7 @@ namespace App\Filament\Pages\Concerns;
 
 use App\Modules\Stock\ReceivingAccess;
 use App\Modules\Tenancy\Models\User;
+use App\Modules\Users\Permissions;
 use Filament\Facades\Filament;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
@@ -15,7 +16,7 @@ use Filament\Support\Enums\TextSize;
 use Illuminate\Support\Carbon;
 
 /**
- * What the report pages share: owner and manager access, amounts as "Rs 1,234.50", dates, and
+ * What the report pages share: access with the reports permission (by default owners and managers), amounts as "Rs 1,234.50", dates, and
  * Filament's own components for figures and tables.
  */
 trait ReportLayout
@@ -24,7 +25,7 @@ trait ReportLayout
     {
         $user = Filament::auth()->user();
 
-        return $user instanceof User && ReceivingAccess::allows($user);
+        return $user instanceof User && ReceivingAccess::allows($user, Permissions::REPORTS);
     }
 
     protected function user(): User

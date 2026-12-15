@@ -1071,3 +1071,54 @@ Options (Claude). Recommended first.
 (b) Quantities per state only (as today), and value just listed on the stock report without a check.
 Answer (owner, 2026-12-15): (a).
 Status: answered 2026-12-15 by the owner.
+
+## Q-184 AUD-1: which events the audit log records (slice 15)
+Question (Claude, 2026-12-15): AUD-1 says each event records actor, reason, tenant, branch and before/after references, and refusals and conflicts are logged on a separate connection. Nothing says which commands are events. No audit table exists yet; hash conflicts go to `sync_conflicts` (Q-012).
+Options (Claude). Recommended first.
+(a) Every back-office command and every online counter command: sign-in and failed sign-in, users, roles, PINs, store settings, permission changes, approvals, back-office documents (purchases, counts, returns to a distributor, supplier payments and so on), reconciliation runs and support access. Before/after is the changed columns' old and new values, or the document id. Refusals (permission refused, wrong PIN, validation refused by a service) are written on a separate connection. Device documents are not audit events: the inbox hashes are chained instead, as AUD-1 says.
+(b) Security events only: sign-ins, users, roles, PINs, permissions, store settings and support access.
+Answer (owner, 2026-12-15): (a).
+Status: answered 2026-12-15 by the owner.
+
+## Q-185 AUD-1: the hash chain window and the owner's daily digest (slice 15)
+Question (Claude, 2026-12-15): AUD-1 hash-chains "each closed time window" of audit rows and inbox hashes per tenant, and the day's digest appears in "the owner's daily summary email". No window length is set, and no daily summary email exists (mail goes to the log on dev).
+Options (Claude). Recommended first.
+(a) Hourly windows, chained by a scheduled job a few minutes after each hour. A new minimal daily email to each enabled owner at 07:00 (Asia/Karachi) with the previous day's digest and counts, through Laravel's mailer (log on dev, real SMTP set by Netrex in production). The Audit page shows each window's hash, re-checks the chain on demand, and lists the digest per day.
+(b) As (a) but no email in this slice; the digest is shown only on the Audit page.
+(c) Daily windows instead of hourly.
+Answer (owner, 2026-12-15): daily windows and the email, both set per tenant. Read by Claude as: the chain always closes one window per day, in the nightly job; the owner sets the digest email on the store screen to daily (default), weekly (each day's digest listed) or off. Emails go to the tenant's enabled owners.
+Status: answered 2026-12-15 by the owner.
+
+## Q-186 PRM-1, PRM-2: permission settings per role (slice 15)
+Question (Claude, 2026-12-15): Q-170 puts "permission settings per role" in this slice. Today the permissions are fixed in code (`App\Modules\Users\Permissions`, core-tables §19b) and many screens check `owner` or `manager` directly.
+Options (Claude). Recommended first.
+(a) A per-tenant `role_permissions` table. The owner ticks permissions for manager, qp and cashier on a Permissions page; the owner role always has every permission and cannot be edited. The list: approve returns without a bill, void bills, release quarantine, receiving and purchases, returns to a distributor, supplier payments, customers and limits, promo codes, reports, reconciliation, set PINs, device enrolment codes. Defaults are today's behaviour. Store settings, users and roles, permissions and support access stay owner-only. Each change is audited.
+(b) Keep the permissions fixed in code; the Permissions page only shows the matrix.
+Answer (owner, 2026-12-15): (a). No Laravel permissions package: a plain table and a PHP service in `App\Modules\Users` (no new dependency, CLAUDE.md).
+Status: answered 2026-12-15 by the owner.
+
+## Q-187 PRM-4: how support and super admin get in (slice 15)
+Question (Claude, 2026-12-15): PRM-4 says support access is read-only by default, time-limited, logged and shown to the owner, and super admin cannot read business data outside audited support access. Neither role exists yet (Q-029 deferred them). Netrex works only through operator commands today.
+Options (Claude). Recommended first.
+(a) Netrex staff accounts in a global `staff_users` table (role support or super_admin), not tenant users. A staff user enters a tenant's back office only through a grant the owner gives on a Support access page: length (1 hour to 7 days), read-only unless the owner ticks "allow changes". Every staff sign-in, page view and change is audited and listed for the owner, who can end a grant early. Super admin manages staff accounts and tenants by operator commands and has no business-data screens.
+(b) As (a), but support opens access itself with a command (`support:open --tenant --hours --reason`); the owner is shown it and can end it, but does not grant it.
+Answer (owner, 2026-12-15): (a).
+Status: answered 2026-12-15 by the owner.
+
+## Q-188 AUD-1: who sees the audit log and who sets the digest (after slice 15)
+Question (owner, 2026-12-15, on testing slice 15): Owner's words, condensed: the digest is a premium feature, not given to every tenant. Netrex decides which tenant gets the email and how often: every hour, daily or weekly. The audit log is for Netrex's internal use, to look into an issue and show it when needed, not something tenants see day to day.
+Slice 15 as merged: the store owner sees Setup → Audit log and sets the digest (daily, weekly or off) on Store settings.
+Change asked: move both to Netrex. The audit log page and the digest setting leave the owner's back office. Netrex sets the digest per tenant (off by default; hourly, daily or weekly) and reads the log and the chain.
+Open points, to settle with the owner before building:
+1. Hourly: is that only how often the email goes, or should the chain close every hour too? Today a window is one day.
+2. Where Netrex works: operator commands (like `staff:create`), or a Netrex-only screen.
+3. Whether the owner still sees support staff activity on the Support access page (PRM-4 says support access is shown to the owner).
+Answer (owner, 2026-12-15, agreeing to Claude's counter-proposal):
+1. No hourly. The chain stays one window per day.
+2. The audit trail is for Netrex, not tenants: the owner's Audit log page goes. Until a super admin panel exists, Netrex uses operator commands: `audit:verify`, plus a command that lists one tenant's audit trail. The super admin Filament panel, with the audit trail screen, is its own later slice.
+3. Super admin reads a tenant's audit trail only while that tenant's owner has a support grant open, and each viewing is itself audited (PRM-4: no business data outside audited support access).
+4. The fingerprints still reach every tenant, so tampering by anyone, Netrex included, stays visible (AUD-1): a short weekly email with one line per day's fingerprint, sent to all tenants' owners.
+5. Premium: Netrex turns on, per tenant, a daily or weekly activity summary (sales, refunds, voids and cancellations, discounts above the limit, wrong PINs and refused actions, back-office price and stock changes, new or disabled users, support sessions), with the fingerprint lines. Off by default; set by an operator command, not on Store settings.
+6. Support activity shown to the owner: the grants only (when, which staff member, how long, whether changes were allowed, when it ended). The owner sees no page views and no changes. Everything support does under a grant stays in the audit trail and its fingerprints, for Netrex to investigate, and is shown to a tenant only when the tenant raises a dispute (owner, 2026-12-15, revising Claude's proposal that changes be listed).
+Rule changes this needs: AUD-1 (the weekly fingerprint email for all; the premium summary) and PRM-4 ("shown to the owner" means the grants; super admin reads the audit trail only under a grant).
+Status: answered 2026-12-15 by the owner. To be built on its own branch after PR #21 is merged, rules first.

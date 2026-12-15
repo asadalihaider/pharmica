@@ -47,6 +47,7 @@ final class BranchCode
         }
 
         DB::update('update branches set code = ? where tenant_id = ? and id = ?', [$code, (int) $by->tenant_id, (int) $branch->id]);
+        app(SettingChanges::class)->changed('branch_code', 'code', (string) $branch->code, $code, 'branch', (int) $branch->id);
     }
 
     private function branch(User $by): object
@@ -68,9 +69,7 @@ final class BranchCode
 
     private function authorize(User $by): void
     {
-        if ($by->role !== 'owner') {
-            throw new AuthorizationException('Only the owner can change the store settings.');
-        }
+        app(SettingChanges::class)->authorize($by, 'branch_code');
 
         $current = $this->transaction->current();
         if ($current === null) {

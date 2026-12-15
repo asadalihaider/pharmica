@@ -26,7 +26,10 @@ class TenancyKeysTest extends TestCase
      * Supporting tables that are themselves the tenancy (core-tables.md section 2). tenant_keys
      * (slice 7, Q-047) is keyed by tenant_id alone.
      */
-    private const SUPPORTING_TABLES = ['legal_entities', 'branches', 'tenant_keys'];
+    private const SUPPORTING_TABLES = [
+        'legal_entities', 'branches', 'tenant_keys',
+        'audit_windows', 'role_permissions', 'support_grants', // tenant-level (core-tables.md section 19f, Q-185 to Q-187)
+    ];
 
     private array $acme;
 

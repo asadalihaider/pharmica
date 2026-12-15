@@ -4,6 +4,7 @@ namespace App\Modules\Stock;
 
 use App\Modules\Ledger\SupplierLedger;
 use App\Modules\Tenancy\Models\User;
+use App\Modules\Users\Permissions;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\DatabaseManager;
 use InvalidArgumentException;
@@ -33,7 +34,7 @@ final class SupplierPayments
      */
     public function record(int $supplierId, int $amountPaisa, string $paidOn, string $method, ?string $reference, User $by): int
     {
-        $tenancy = $this->access->authorize($by, 'record a payment to a distributor');
+        $tenancy = $this->access->authorize($by, 'record a payment to a distributor', Permissions::SUPPLIER_PAYMENTS);
         if ($amountPaisa <= 0) {
             throw new InvalidArgumentException('A payment is more than zero.');
         }

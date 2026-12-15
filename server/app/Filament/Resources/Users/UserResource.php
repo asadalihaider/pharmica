@@ -8,6 +8,7 @@ use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Modules\Tenancy\Models\User;
 use App\Modules\Users\Exceptions\UserRefused;
+use App\Modules\Users\Permissions;
 use App\Modules\Users\UserAdmin;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -20,6 +21,7 @@ use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use UnitEnum;
 
 /**
@@ -32,9 +34,9 @@ class UserResource extends Resource
     use RoleAbilities;
 
     protected const ABILITIES = [
-        'viewAny' => ['owner', 'manager'],
-        'create' => ['owner'],
-        'update' => ['owner'],
+        'viewAny' => Permissions::SET_PINS,
+        'create' => 'owner_only',
+        'update' => 'owner_only',
     ];
 
     public const ROLE_LABELS = [
@@ -57,6 +59,12 @@ class UserResource extends Resource
             Select::make('role')->options(self::ROLE_LABELS)->required(),
             TextInput::make('password')->password()->revealable()->required()->visibleOn('create'),
         ]);
+    }
+
+    /** The support user is Netrex's, not one of the store's users (PRM-4, Q-187). */
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->where('role', '<>', 'support');
     }
 
     public static function table(Table $table): Table

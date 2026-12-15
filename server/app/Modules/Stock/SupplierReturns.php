@@ -6,6 +6,7 @@ use App\Modules\Ledger\SupplierLedger;
 use App\Modules\Stock\Data\SupplierReturnData;
 use App\Modules\Stock\Exceptions\ReturnRefused;
 use App\Modules\Tenancy\Models\User;
+use App\Modules\Users\Permissions;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Support\Str;
@@ -43,7 +44,7 @@ final class SupplierReturns
     /** @return int the documents.id of the supplier_return */
     public function send(SupplierReturnData $data, User $by): int
     {
-        $tenancy = $this->access->authorize($by, 'return stock to a distributor');
+        $tenancy = $this->access->authorize($by, 'return stock to a distributor', Permissions::SUPPLIER_RETURNS);
         if ($data->lines === []) {
             throw new InvalidArgumentException('A return needs at least one line.');
         }
@@ -55,7 +56,7 @@ final class SupplierReturns
     /** @return int the documents.id of the supplier_return_credit */
     public function credit(int $lineId, int $creditPaisa, int $taxPaisa, string $creditNoteNumber, string $creditNoteDate, User $by): int
     {
-        $tenancy = $this->access->authorize($by, 'record a distributor\'s credit');
+        $tenancy = $this->access->authorize($by, 'record a distributor\'s credit', Permissions::SUPPLIER_RETURNS);
         if ($creditPaisa < 0 || $taxPaisa < 0) {
             throw new InvalidArgumentException('A credit and its tax are not negative.');
         }
@@ -94,7 +95,7 @@ final class SupplierReturns
     /** @return int the documents.id of the supplier_return_cancel */
     public function cancel(int $lineId, int $units, User $by): int
     {
-        $tenancy = $this->access->authorize($by, 'cancel a return to a distributor');
+        $tenancy = $this->access->authorize($by, 'cancel a return to a distributor', Permissions::SUPPLIER_RETURNS);
         if ($units < 1) {
             throw new InvalidArgumentException('A cancel takes at least one unit.');
         }
@@ -141,7 +142,7 @@ final class SupplierReturns
      */
     public function suggestedCredit(int $lineId, User $by): int
     {
-        $this->access->authorize($by, 'record a distributor\'s credit');
+        $this->access->authorize($by, 'record a distributor\'s credit', Permissions::SUPPLIER_RETURNS);
         $db = $this->db->connection();
         $line = $this->openLine($db, $lineId, lock: false);
 
@@ -184,7 +185,7 @@ final class SupplierReturns
      */
     public function openLines(User $by): array
     {
-        $tenancy = $this->access->authorize($by, 'see open claims');
+        $tenancy = $this->access->authorize($by, 'see open claims', Permissions::SUPPLIER_RETURNS);
 
         return $this->db->connection()->select(
             "select * from (

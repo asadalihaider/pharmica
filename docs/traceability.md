@@ -24,7 +24,7 @@ Types: U unit, I integration (real database role), C concurrency, H hardware/man
 | CAT-1–CAT-3 | Batch MRP authoritative; classification only through a verified link; store edits cannot change regulatory fields; a known scan cannot be sold as provisional; name-only provisional items capped and listed | I |
 | RX-1 | Each capture level enforced at the counter, online and offline | I |
 | RX-4 / RX-5 | Offline prescriber and patient travel inside their first document; recall drives the pull list | I |
-| AUD-1 | App role cannot change audit rows; refusals logged despite rollback; windowed chain detects an altered row; digest appears in the daily email | I |
+| AUD-1 | App role cannot change audit rows; refusals logged despite rollback; windowed chain detects an altered row; fingerprints reach every owner by email; trail read by Netrex only under a grant | I |
 | TEN-1–TEN-4 | Raw SQL as the app role sees one tenant; job context never leaks; request IDs ignored; wrong subdomain refused | I |
 | TXN-1–TXN-5 | Signed document acknowledged at the inbox; fuzz test: every decodable signed sale posts; bad signature rejected; dependents of a reviewed document held; device documents post in sequence; sweeper re-queues unposted rows; duplicates return original; old schemas decode | I, C |
 | SYN-1–SYN-9 | Offline scope enforced; power cut or disk loss loses nothing; journal unreadable on the device and its failure never blocks; restored disk gets a new epoch; lease measured from server time lapses only at shift close; state response re-applies documents above the posted-through mark; clock confirmation at shift open; update rollback works | I, H |

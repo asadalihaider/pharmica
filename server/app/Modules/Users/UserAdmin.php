@@ -2,8 +2,8 @@
 
 namespace App\Modules\Users;
 
+use App\Modules\Audit\Audit;
 use App\Modules\Tenancy\Exceptions\MissingTenantContext;
-use App\Modules\Tenancy\Exceptions\TenantMismatch;
 use App\Modules\Tenancy\Models\User;
 use App\Modules\Tenancy\TenantTransaction;
 use App\Modules\Users\Exceptions\UserRefused;
@@ -32,9 +32,11 @@ final class UserAdmin
     /** Roles whose PIN the screen sets or clears (Q-111, Q-115). */
     public const PIN_ROLES = ['cashier', 'qp'];
 
-    private const PIN_SETTERS = ['owner', 'manager'];
-
-    public function __construct(private readonly TenantTransaction $transaction) {}
+    public function __construct(
+        private readonly TenantTransaction $transaction,
+        private readonly RolePermissions $permissions,
+        private readonly Audit $audit,
+    ) {}
 
     /**
      * @return int the new users.id
@@ -44,7 +46,7 @@ final class UserAdmin
      */
     public function create(string $email, string $role, string $password, User $by): int
     {
-        $this->authorize($by, ['owner'], 'create users');
+        $this->authorizeOwner($by, 'user.create', 'create users');
 
         if (! in_array($role, self::ROLES, true)) {
             throw new UserRefused('bad_role');
@@ -55,13 +57,17 @@ final class UserAdmin
 
         try {
             // A savepoint, so a concurrent create of the same email leaves the request's transaction usable.
-            return DB::transaction(fn (): int => (int) DB::selectOne(
+            $id = DB::transaction(fn (): int => (int) DB::selectOne(
                 'insert into users (tenant_id, legal_entity_id, branch_id, email, password_hash, role) values (?, ?, ?, ?, ?, ?) returning id',
                 [(int) $by->tenant_id, (int) $by->legal_entity_id, (int) $by->branch_id, $email, Hash::make($password), $role],
             )->id);
         } catch (UniqueConstraintViolationException) {
             throw new UserRefused('email_taken');
         }
+
+        $this->audit->record('user.create', 'user', $id, after: ['role' => $role, 'email' => $email]);
+
+        return $id;
     }
 
     /**
@@ -70,7 +76,7 @@ final class UserAdmin
      */
     public function changeRole(int $userId, string $role, User $by): void
     {
-        $this->authorize($by, ['owner'], 'change roles');
+        $this->authorizeOwner($by, 'user.role', 'change roles');
         $user = $this->find($userId);
 
         if (! in_array($role, self::ROLES, true)) {
@@ -78,7 +84,12 @@ final class UserAdmin
         }
         $this->protectAccount($user, $by, losesOwner: $role !== 'owner');
 
+        if ($role === $user->role) {
+            return;
+        }
+
         DB::update('update users set role = ? where id = ?', [$role, $userId]);
+        $this->audit->record('user.role', 'user', $userId, ['role' => $user->role], ['role' => $role]);
     }
 
     /**
@@ -101,6 +112,8 @@ final class UserAdmin
         if (DB::update('update users set pin_hash = ? where id = ? and disabled_at is null', [password_hash($pin, PASSWORD_ARGON2ID), $userId]) === 0) {
             throw new UserRefused('disabled_user');
         }
+
+        $this->audit->record('user.pin', 'user', $userId, after: ['pin' => 'set']);
     }
 
     /**
@@ -112,6 +125,7 @@ final class UserAdmin
         $this->authorizePin($userId, $by);
 
         DB::update('update users set pin_hash = null where id = ?', [$userId]);
+        $this->audit->record('user.pin', 'user', $userId, after: ['pin' => 'cleared']);
     }
 
     /**
@@ -122,24 +136,31 @@ final class UserAdmin
      */
     public function disable(int $userId, User $by): void
     {
-        $this->authorize($by, ['owner'], 'disable users');
-        $this->protectAccount($this->find($userId), $by, losesOwner: true);
+        $this->authorizeOwner($by, 'user.disable', 'disable users');
+        $user = $this->find($userId);
+        $this->protectAccount($user, $by, losesOwner: true);
 
         DB::update('update users set disabled_at = coalesce(disabled_at, now()), pin_hash = null where id = ?', [$userId]);
+        if ($user->disabled_at === null) {
+            $this->audit->record('user.disable', 'user', $userId, after: ['disabled' => true]);
+        }
     }
 
     /** Whether the user may set or clear the PIN of a user with this role (for the screen). */
     public static function maySetPin(User $by, string $role): bool
     {
-        return in_array($by->role, self::PIN_SETTERS, true) && in_array($role, self::PIN_ROLES, true);
+        return app(RolePermissions::class)->allows($by, Permissions::SET_PINS) && in_array($role, self::PIN_ROLES, true);
     }
 
     private function authorizePin(int $userId, User $by): object
     {
-        $this->authorize($by, self::PIN_SETTERS, 'set PINs');
+        $this->context();
+        $this->permissions->authorize($by, Permissions::SET_PINS, 'set PINs');
         $user = $this->find($userId);
 
         if (! self::maySetPin($by, $user->role)) {
+            $this->audit->refused('user.pin', 'PINs are set here for cashiers and QPs only.', 'user', $userId);
+
             throw new AuthorizationException('PINs are set here for cashiers and QPs only.');
         }
 
@@ -149,8 +170,9 @@ final class UserAdmin
     /** @throws UserRefused unknown_user */
     private function find(int $userId): object
     {
-        // Row-level security hides other tenants' users.
-        return DB::selectOne('select id, role, disabled_at from users where id = ?', [$userId]) ?? throw new UserRefused('unknown_user');
+        // Row-level security hides other tenants' users; the support user is not one of the
+        // store's users (PRM-4, Q-187).
+        return DB::selectOne("select id, role, disabled_at from users where id = ? and role <> 'support'", [$userId]) ?? throw new UserRefused('unknown_user');
     }
 
     /**
@@ -182,25 +204,16 @@ final class UserAdmin
         }
     }
 
-    /** @param list<string> $roles */
-    private function authorize(User $by, array $roles, string $what): void
+    private function authorizeOwner(User $by, string $action, string $what): void
     {
-        if (! in_array($by->role, $roles, true) || $by->isDisabled()) {
-            throw new AuthorizationException("Only an enabled {$this->list($roles)} can {$what}.");
-        }
-
-        $current = $this->transaction->current();
-        if ($current === null) {
-            throw new MissingTenantContext('User changes run inside a tenant transaction.');
-        }
-        if ($current->tenantId !== (int) $by->tenant_id) {
-            throw new TenantMismatch;
-        }
+        $this->context();
+        $this->permissions->authorizeOwner($by, $action, $what);
     }
 
-    /** @param list<string> $roles */
-    private function list(array $roles): string
+    private function context(): void
     {
-        return implode(' or ', $roles);
+        if ($this->transaction->current() === null) {
+            throw new MissingTenantContext('User changes run inside a tenant transaction.');
+        }
     }
 }

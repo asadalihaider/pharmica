@@ -19,8 +19,11 @@ final class TenantHosts
             return null;
         }
 
-        $slug = substr($host, 0, -strlen($suffix));
+        return $this->tenantIdForSlug(substr($host, 0, -strlen($suffix)));
+    }
 
+    public function tenantIdForSlug(string $slug): ?int
+    {
         if (! preg_match(self::SLUG, $slug)) {
             return null;
         }

@@ -2,6 +2,7 @@
 
 namespace App\Modules\Tenancy\Models;
 
+use App\Modules\Support\SupportSessions;
 use App\Modules\Tenancy\BelongsToTenant;
 use Carbon\CarbonImmutable;
 use Filament\Models\Contracts\FilamentUser;
@@ -60,8 +61,13 @@ class User extends Authenticatable implements FilamentUser, HasName
      * Only users visible under this tenant's row-level security reach this point (TEN-4); a
      * disabled user is refused at login (Q-111).
      */
+    /** The support user only through a staff member's session under a grant (PRM-4, Q-187). */
     public function canAccessPanel(Panel $panel): bool
     {
+        if ($this->role === 'support') {
+            return session()->has(SupportSessions::SESSION_GRANT);
+        }
+
         return ! $this->isDisabled();
     }
 

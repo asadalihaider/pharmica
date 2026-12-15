@@ -8,6 +8,7 @@ use App\Modules\Returns\Models\QuarantineLot;
 use App\Modules\Returns\Quarantine;
 use App\Modules\Tenancy\Models\User;
 use App\Modules\Users\Permissions;
+use App\Modules\Users\RolePermissions;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
@@ -41,7 +42,7 @@ class QuarantineResource extends Resource
     {
         $user = Filament::auth()->user();
 
-        return $user instanceof User && Permissions::allows($user->role, Permissions::RELEASE_QUARANTINE) && in_array($action, ['viewAny'], true)
+        return $user instanceof User && app(RolePermissions::class)->allows($user, Permissions::RELEASE_QUARANTINE) && in_array($action, ['viewAny'], true)
             ? Response::allow()
             : Response::deny();
     }

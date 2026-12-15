@@ -223,7 +223,7 @@ trait StoreSetupFixtures
         preg_match_all('/wire:snapshot="([^"]+)"/', $html, $matches);
         $snapshot = collect($matches[1])
             ->map(fn (string $s) => html_entity_decode($s, ENT_QUOTES))
-            ->first(fn (string $s) => (json_decode($s, true)['memo']['name'] ?? '') === 'Filament\\Auth\\Pages\\Login');
+            ->first(fn (string $s) => in_array(json_decode($s, true)['memo']['name'] ?? '', ['Filament\\Auth\\Pages\\Login', 'App\\Filament\\Pages\\Auth\\Login'], true)); // the store's login page (PRM-4)
         $this->assertNotNull($snapshot, 'Login component not found on the page.');
 
         $updatePath = app('livewire')->getUpdateUri();

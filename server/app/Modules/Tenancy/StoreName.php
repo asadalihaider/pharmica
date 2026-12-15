@@ -35,7 +35,10 @@ final class StoreName
     {
         $this->authorize($by);
 
-        DB::update('update tenants set name = ? where id = ?', [self::checked($name), (int) $by->tenant_id]);
+        $after = self::checked($name);
+        $before = (string) DB::selectOne('select name from tenants where id = ?', [(int) $by->tenant_id])->name;
+        DB::update('update tenants set name = ? where id = ?', [$after, (int) $by->tenant_id]);
+        app(SettingChanges::class)->changed('store_name', 'name', $before, $after, by: $by);
     }
 
     /** The name trimmed; refused when empty or longer than MAX_LENGTH characters. */
@@ -54,9 +57,7 @@ final class StoreName
 
     private function authorize(User $by): void
     {
-        if ($by->role !== 'owner') {
-            throw new AuthorizationException('Only the owner can change the store settings.');
-        }
+        app(SettingChanges::class)->authorize($by, 'store_name');
 
         $current = $this->transaction->current();
         if ($current === null) {

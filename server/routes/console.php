@@ -11,6 +11,10 @@ Artisan::command('inspire', function () {
 // Stage 2 safety net: re-queue unposted inbox rows; also posts past sequence gaps once they time out (TXN-1).
 Schedule::command('inbox:sweep')->everyMinute()->withoutOverlapping();
 
+// Nightly, Asia/Karachi: close each store's audit hash-chain window for every past day and send the
+// owners' digest when due (AUD-1, Q-185).
+Schedule::command('audit:chain')->dailyAt('02:15')->timezone('Asia/Karachi')->withoutOverlapping();
+
 // Nightly, Asia/Karachi: close due business days, then reconcile stock (quantities, value and lots),
 // khata, distributors and shift closings; reports differences, never corrects (ACC-2, ACC-5, STK-1;
 // Q-037, Q-181, Q-183). It includes the stock balance recompute that stock:recompute still runs on demand.

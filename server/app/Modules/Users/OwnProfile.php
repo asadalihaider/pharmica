@@ -2,6 +2,7 @@
 
 namespace App\Modules\Users;
 
+use App\Modules\Audit\Audit;
 use App\Modules\Sync\Base64Url;
 use App\Modules\Sync\StateFeed;
 use App\Modules\Tenancy\TenantContext;
@@ -82,6 +83,8 @@ final class OwnProfile
         $userId = $profile['user_id'];
 
         if (! $this->limits->allows($device->tenantId, $userId, (int) $device->deviceId)) {
+            app(Audit::class)->refused('user.profile', 'too_many_attempts', 'user', $userId);
+
             throw new ProfileRefused(429, 'too_many_attempts', 'Too many wrong PINs. Wait a few minutes and try again.');
         }
 
@@ -93,6 +96,7 @@ final class OwnProfile
 
         if ($user === null || ! password_verify($profile['pin'], (string) $user->pin_hash)) {
             $this->limits->wrongPin($device->tenantId, $userId, (int) $device->deviceId);
+            app(Audit::class)->refused('user.profile', 'wrong_pin', 'user', $userId);
 
             throw new ProfileRefused(403, 'wrong_pin', 'The PIN does not match.');
         }
@@ -112,6 +116,7 @@ final class OwnProfile
             "update users set name = ?, photo = decode(?, 'hex') where id = ?",
             [$name, $profile['photo'] === null ? null : bin2hex($profile['photo']), $userId],
         );
+        app(Audit::class)->record('user.profile', 'user', $userId, after: ['name' => $name, 'photo' => $profile['photo'] !== null], actorUserId: $userId);
 
         return StateFeed::cashierItem(DB::selectOne(
             "select id, email, name, role, pin_hash, encode(photo, 'base64') as photo from users where id = ?",

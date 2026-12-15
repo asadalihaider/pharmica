@@ -41,14 +41,15 @@ final class RefundCap
             throw new InvalidArgumentException("The offline refund cap [{$rupees}] is not between 0 and ".self::MAX_RUPEES.'.');
         }
 
-        DB::update('update tenants set offline_refund_cap_paisa = ? where id = ?', [$rupees * 100, (int) $by->tenant_id]);
+        $after = $rupees * 100;
+        $before = (int) DB::selectOne('select offline_refund_cap_paisa from tenants where id = ?', [(int) $by->tenant_id])->offline_refund_cap_paisa;
+        DB::update('update tenants set offline_refund_cap_paisa = ? where id = ?', [$after, (int) $by->tenant_id]);
+        app(SettingChanges::class)->changed('refund_cap', 'offline_refund_cap_paisa', $before, $after, by: $by);
     }
 
     private function authorize(User $by): void
     {
-        if ($by->role !== 'owner') {
-            throw new AuthorizationException('Only the owner can change the store settings.');
-        }
+        app(SettingChanges::class)->authorize($by, 'refund_cap');
 
         $current = $this->transaction->current();
         if ($current === null) {

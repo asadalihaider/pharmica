@@ -37,14 +37,15 @@ final class DiscountLimit
             throw new InvalidArgumentException("The discount limit [{$percent}] is not between 0 and 100.");
         }
 
-        DB::update('update tenants set max_discount_percent = ? where id = ?', [$percent, (int) $by->tenant_id]);
+        $after = $percent;
+        $before = (int) DB::selectOne('select max_discount_percent from tenants where id = ?', [(int) $by->tenant_id])->max_discount_percent;
+        DB::update('update tenants set max_discount_percent = ? where id = ?', [$after, (int) $by->tenant_id]);
+        app(SettingChanges::class)->changed('discount_limit', 'max_discount_percent', $before, $after, by: $by);
     }
 
     private function authorize(User $by): void
     {
-        if ($by->role !== 'owner') {
-            throw new AuthorizationException('Only the owner can change the store settings.');
-        }
+        app(SettingChanges::class)->authorize($by, 'discount_limit');
 
         $current = $this->transaction->current();
         if ($current === null) {

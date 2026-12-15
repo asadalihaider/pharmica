@@ -40,14 +40,15 @@ final class TaxProfiles
         }
 
         // Row-level security limits the update to the tenant in context.
-        DB::update('update tenants set tax_profile = ? where id = ?', [$profile, (int) $by->tenant_id]);
+        $after = $profile;
+        $before = (string) DB::selectOne('select tax_profile from tenants where id = ?', [(int) $by->tenant_id])->tax_profile;
+        DB::update('update tenants set tax_profile = ? where id = ?', [$after, (int) $by->tenant_id]);
+        app(SettingChanges::class)->changed('tax_profile', 'tax_profile', $before, $after, by: $by);
     }
 
     private function authorize(User $by): void
     {
-        if ($by->role !== 'owner') {
-            throw new AuthorizationException('Only the owner can change the store settings.');
-        }
+        app(SettingChanges::class)->authorize($by, 'tax_profile');
 
         $current = $this->transaction->current();
         if ($current === null) {

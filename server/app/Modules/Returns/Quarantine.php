@@ -10,6 +10,7 @@ use App\Modules\Tenancy\Exceptions\TenantMismatch;
 use App\Modules\Tenancy\Models\User;
 use App\Modules\Tenancy\TenantTransaction;
 use App\Modules\Users\Permissions;
+use App\Modules\Users\RolePermissions;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -78,9 +79,7 @@ final class Quarantine
 
     private function authorize(User $by): void
     {
-        if (! Permissions::allows($by->role, Permissions::RELEASE_QUARANTINE)) {
-            throw new AuthorizationException('Only a user allowed to release quarantine can do this.');
-        }
+        app(RolePermissions::class)->authorize($by, Permissions::RELEASE_QUARANTINE, 'release or write off quarantine');
 
         $current = $this->transaction->current();
         if ($current === null) {

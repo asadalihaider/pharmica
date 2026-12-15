@@ -10,6 +10,7 @@ use App\Modules\Customers\CustomerAdmin;
 use App\Modules\Customers\Exceptions\CustomerRefused;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\Tenancy\Models\User;
+use App\Modules\Users\Permissions;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
@@ -36,9 +37,9 @@ class CustomerResource extends Resource
     use RoleAbilities;
 
     protected const ABILITIES = [
-        'viewAny' => ['owner', 'manager'],
-        'view' => ['owner', 'manager'],
-        'update' => ['owner', 'manager'],
+        'viewAny' => Permissions::CUSTOMERS,
+        'view' => Permissions::CUSTOMERS,
+        'update' => Permissions::CUSTOMERS,
     ];
 
     protected static ?string $model = Customer::class;

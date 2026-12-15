@@ -20,6 +20,7 @@ class RowLevelSecurityTest extends TestCase
         'migrations', // owner-only migration log (ENG-5); the app role has no grant on it
         'concepts', 'products', 'packs', // global catalog, read-only to the app role (core-tables.md section 3)
         'rule_versions', 'concept_classifications', // global, read-only to the app role (core-tables.md section 3, Q-055, Q-057)
+        'staff_users', // Netrex staff, global, read-only to the app role (core-tables.md section 19f, Q-187)
     ];
 
     public function test_TEN_1_app_role_is_not_owner_superuser_or_bypassrls(): void
@@ -329,6 +330,29 @@ class RowLevelSecurityTest extends TestCase
             "insert into reconciliation_differences (tenant_id, legal_entity_id, branch_id, run_id, check_name, subject, expected, found, details)
              values (?, ?, ?, ?, 'khata', 'customer 1', '0', '1', '{}')",
             [...$tenancy, $runId],
+        );
+
+        // Slice 15 (AUD-1, PRM-1, PRM-4; Q-184 to Q-187): an audit event, a closed audit window,
+        // a permission choice and a support grant, with columns as in core-tables.md section 19f.
+        $db->insert(
+            "insert into audit_events (tenant_id, legal_entity_id, branch_id, actor_user_id, action, outcome, subject_type, subject_id, after)
+             values (?, ?, ?, ?, 'user.role', 'done', 'user', '1', '{\"role\": \"manager\"}')",
+            [...$tenancy, $userId],
+        );
+        $db->insert(
+            "insert into audit_windows (tenant_id, window_date, audit_count, inbox_count, previous_sha256, sha256, closed_at)
+             values (?, current_date - 1, 0, 0, decode(repeat('00', 32), 'hex'), decode(repeat('ab', 32), 'hex'), now())",
+            [$tenant['tenant_id']],
+        );
+        $db->insert(
+            "insert into role_permissions (tenant_id, role, permission, allowed, updated_at, updated_by_user_id)
+             values (?, 'cashier', 'reports', true, now(), ?)",
+            [$tenant['tenant_id'], $userId],
+        );
+        $db->insert(
+            "insert into support_grants (tenant_id, granted_by_user_id, granted_at, ends_at, allow_changes)
+             values (?, ?, now(), now() + interval '1 hour', false)",
+            [$tenant['tenant_id'], $userId],
         );
     }
 

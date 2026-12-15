@@ -24,11 +24,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 12 | Returns, exchanges, voids and cancellations | merged (asadalihaider/pharmica#17) | |
 | 13a | Batches at receiving and the counter's shelf MRP | merged (asadalihaider/pharmica#18) | |
 | 13b | Stock screen, batch search, shelf checks and returns to a distributor | merged (asadalihaider/pharmica#19) | 2a254bc |
-| 14 | Reports and reconciliation | PR open; branch `slice-14-reports-reconciliation` | |
+| 14 | Reports and reconciliation | merged (asadalihaider/pharmica#20) | 16fae9c |
+| 15 | Users, permissions and audit | PR #21 open for review | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 14 (reports and reconciliation). Order after it (Q-170): 15 users, permissions and audit, then the prescription module. From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 15 (users, permissions and audit). Order after it (Q-170): the prescription module. From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -1388,3 +1389,156 @@ Checks: server 401 tests, pint, `rules:check` (37 required rules have tests) and
 Checks after the fixes: server 402 tests, pint, `rules:check` and migration checksums pass.
 
 Owner tested on the dev server (2026-12-15). PR opened for review.
+
+### Slice 15: Users, permissions and audit (AUD-1, PRM-1, PRM-4; Q-184 to Q-187)
+
+Branch: `slice-15-users-permissions-audit`, base commit 16fae9c (main after PR #20). Built in the main session (Q-157). Scope from Q-170 (a). Questions Q-184 to Q-187 were answered by the owner on 2026-12-15: Q-184 (a), Q-185 daily windows and a per-tenant digest email (daily, weekly or off), Q-186 (a) with no permissions package, Q-187 (a).
+
+#### Plan
+
+Contracts first (one commit):
+- core-tables.md §19f: `audit_events`, `audit_windows`, `role_permissions`, `staff_users` (global), `support_grants`, `tenants.audit_digest`, the `support` role on `users`.
+- registry.yml: AUD-1 and PRM-4 become `required`; PRM-1 loses its "role matrix later" note.
+
+Design taken by Claude within AUD-1, PRM-1, PRM-4 and Q-184 to Q-187:
+- **Audit events (Q-184).** `Audit::record()` writes an event in the command's own transaction: actor (user, staff user or device), action, reason, subject, before and after. `Audit::refused()` writes on a second connection (`pgsql_audit`, same application role, its own transaction), so a rollback cannot erase it. Recorded:
+  - sign-in and failed sign-in;
+  - users, roles, PINs (never the PIN), store settings, permissions and support grants;
+  - approvals and their wrong PINs, and own-profile changes;
+  - device enrolment codes;
+  - every back-office document, through `BackOfficeDocument`;
+  - reconciliation runs, plus support sign-ins and page views.
+
+  Refusals come from the one permission check every service now calls. Device documents are not events: their inbox hashes are chained.
+- **Chain (Q-185).** `audit:chain` runs nightly at 02:15 (Asia/Karachi). It closes one window per tenant per day, catching up any missed days, including empty ones. A window's hash is SHA-256 over:
+  - the previous window's hash (32 zero bytes at the first);
+  - each audit row's SHA-256, in id order, taken over a fixed line of its columns;
+  - each inbox row's `sha256`, in id order.
+
+  `audit:verify` and the Audit page re-check it. After chaining, the digest email goes to enabled owners: daily, or weekly on Monday for the last 7 days, or off (`tenants.audit_digest`, set on the store screen). Sending is itself an audit event.
+- **Permissions (Q-186).** `role_permissions` holds the owner's choices for manager, qp and cashier; a missing row means the default, which is today's behaviour. `App\Modules\Users\Permissions` reads it and replaces `ReceivingAccess`'s role list and the screens' role arrays. The permissions:
+  - `approve_return_without_bill`, `void_bill`, `release_quarantine`;
+  - `stock_and_purchases`, `supplier_returns`, `supplier_payments`;
+  - `customers`, `promo_codes`, `reports`, `run_reconciliation`;
+  - `set_pins`, `devices`.
+
+  The owner always has every permission. Store settings, users and roles, permissions, support access and the audit log stay owner-only. The counter is unchanged (approvals are online).
+- **Support (Q-187).** Netrex staff are in global `staff_users` (support or super_admin), created by `staff:create` and disabled by `staff:disable` (operator commands). The owner grants access on Support access:
+  - 1 hour to 7 days, an optional reason, read-only unless "allow changes" is ticked;
+  - the owner can end a grant early.
+
+  A staff member signs in on the store's login page and acts as the tenant's single `support` user (role `support`, created with the first grant). The staff member is recorded on every audit event. That user is hidden from Users and from counters.
+  - A read-only grant runs every request in a `READ ONLY` transaction, so PostgreSQL refuses any change.
+  - Page views are audited on the audit connection.
+  - When the grant ends, the session ends at its next request.
+  - Support holds every permission in the list above but none of the owner-only screens.
+
+  Super admin has no business screens.
+
+Parts:
+- **Server:**
+  - migration `000030`;
+  - `Audit` and `AuditChain` (with the `audit:chain` and `audit:verify` commands);
+  - the `AuditDigest` mail;
+  - `Permissions` as a service;
+  - `SupportAccess` and `StaffSignIn`;
+  - `staff:create` and `staff:disable`;
+  - audit calls in the services listed above.
+- **Back office:**
+  - Audit log page (events, windows, Check chain);
+  - Permissions page;
+  - Support access page;
+  - the digest setting on the store screen;
+  - the login page accepts staff under a grant.
+- **Shell and POS:** no change.
+
+#### Test list
+
+Server (PHPUnit):
+- `test_AUD_1_app_role_cannot_update_or_delete_audit_rows`
+- `test_AUD_1_event_records_actor_reason_tenant_branch_before_after`
+- `test_AUD_1_event_rolls_back_with_its_command`
+- `test_AUD_1_refusal_is_kept_when_command_rolls_back`
+- `test_AUD_1_sign_in_and_failed_sign_in_logged`
+- `test_AUD_1_user_pin_and_store_setting_changes_logged`
+- `test_AUD_1_back_office_document_logged_device_document_not`
+- `test_AUD_1_approval_and_wrong_pin_logged`
+- `test_AUD_1_nightly_chain_closes_each_day_over_audit_rows_and_inbox_hashes`
+- `test_AUD_1_chain_links_windows_and_catches_up_missed_days`
+- `test_AUD_1_verify_finds_a_changed_row`
+- `test_AUD_1_digest_email_daily_weekly_or_off`
+- `test_AUD_1_audit_page_is_owner_only_and_checks_chain`
+- `test_PRM_1_default_permissions_match_previous_roles`
+- `test_PRM_1_owner_grants_and_removes_a_permission`
+- `test_PRM_1_owner_permissions_cannot_be_edited`
+- `test_PRM_1_only_owner_edits_permissions`
+- `test_PRM_1_granted_permission_opens_screen_and_service`
+- `test_PRM_1_removed_permission_refuses_approval`
+- `test_PRM_4_staff_account_created_by_operator_command`
+- `test_PRM_4_staff_cannot_sign_in_without_grant`
+- `test_PRM_4_owner_grants_time_limited_access`
+- `test_PRM_4_read_only_grant_refuses_changes`
+- `test_PRM_4_allow_changes_grant_permits_changes`
+- `test_PRM_4_ended_or_expired_grant_ends_session`
+- `test_PRM_4_support_activity_audited_and_shown_to_owner`
+- `test_PRM_4_support_cannot_open_owner_only_screens`
+- `test_PRM_4_support_user_hidden_from_users_and_counters`
+- `test_PRM_4_only_owner_grants_support_access`
+- RLS: tenant isolation for `audit_events`, `audit_windows`, `role_permissions` and `support_grants`
+
+Manual acceptance pending: none beyond earlier slices. A real SMTP server for the digest is Netrex's production setup.
+
+#### Result (2026-12-15)
+
+All tests in the list pass. Tests first: "Slice 15 tests", then three fixes:
+- fix 1 lists `staff_users` as a global table in the RLS test;
+- fix 2 expects `UserRefused` (`unknown_user`) when the support user's role is changed;
+- fix 3 makes these updates:
+  - the test login helpers find the store's own login page, which now handles staff sign-in;
+  - the chain test turns the digest off, so the real clock's `audit.digest_sent` event does not fill an "empty" day;
+  - the counter state test reads `changes.cashiers`;
+  - TEN-3: tenant-level tables (`audit_windows`, `role_permissions`, `support_grants`) are listed with the supporting tables. An event with no user or device carries the store's first branch, as core-tables.md §19f now says.
+
+- **Migrations:**
+  - **`000030`:** audit events, audit windows, `tenants.audit_digest`, role permissions, staff users, support grants and the `support` role.
+  - **`000031`** is a forward repair of 000030: an audit event's legal entity and branch are NOT NULL (TEN-3).
+- **Server:**
+  - **`Audit`** records an event in the command's transaction. Refusals and events outside a command are written on a second connection, so they are kept when the command rolls back.
+  - **`RolePermissions`** (no package; Q-186) checks every screen and service by the role's permission. The owner's overrides are kept in `role_permissions` and the defaults match the earlier roles.
+  - **Audit events** cover users, PINs, roles, profiles, store settings, back-office documents, customers, promo codes, enrolment codes, approvals, wrong PINs, sign-ins and failed sign-ins, and the reconciliation run.
+  - **`AuditChain`:** `audit:chain` runs nightly at 02:15 Asia/Karachi. It hashes each day's audit rows and inbox document hashes, chained to the day before, and catches up missed days.
+  - **`audit:verify`** recomputes the chain.
+  - **`AuditDigests`** emails the owners the day's hashes, daily, weekly or off, as set per store (Q-185).
+  - **Support access (Q-187):** `staff:create` and `staff:disable` are operator commands. The owner grants access for 1 hour to 7 days, read-only or with changes. Staff sign in on the store's login page as the store's hidden `support` user. A read-only grant runs every request in a read-only transaction. Every page view and change is logged with the staff member's name.
+- **Back office:** under "Setup":
+  - **Permissions:** the owner ticks permissions for each role.
+  - **Support access:** give or end access, and see what staff did.
+  - **Audit log:** events, daily fingerprints and Check chain.
+  - **Store settings** gain the digest frequency.
+- **Shell and POS:** no change. The counters feed leaves out the support user.
+- **Tests:** `phpunit.xml` sets `memory_limit` to 512M. The suite peaks at about 110 MB, so the default 128 MB ran out when a request rendered an error page late in the run. Main's own run was at the same edge.
+
+Checks: server 431 tests, pint, `rules:check` (39 required rules have tests) and migration checksums pass. The dev database has migrations 000030 and 000031. On the dev data, `audit:chain` closed one window and `audit:verify` found the chain intact.
+
+Owner tested on the dev server (2026-12-15). PR #21 opened for review. Follow-up Q-188: the audit log and digest move to Netrex (internal use; the digest is premium, set per tenant, hourly, daily or weekly).
+
+#### Q-188 changes in this PR (2026-12-15)
+
+The owner moved the audit trail to Netrex and made the activity summary premium (Q-188). Done in PR #21 before merge, rules first:
+- AUD-1, PRM-4, traceability and core-tables §19f updated.
+- Migration `000032` renames `tenants.audit_digest` to `activity_summary` (off, daily or weekly; default off) and removes the application role's `UPDATE` on it.
+- The owner's Audit log page and the store screen's digest setting are removed. The Support access page lists grants only.
+- Commands: `tenant:activity-summary --tenant --frequency` and `audit:trail --tenant --staff`.
+
+Tests changed (replacing `test_AUD_1_digest_email_daily_weekly_or_off`, `test_AUD_1_audit_page_is_owner_only_and_checks_chain` and `test_PRM_4_support_activity_audited_and_shown_to_owner`; the store-setting part of `test_AUD_1_user_pin_and_store_setting_changes_logged` loses the digest):
+- `test_AUD_1_fingerprints_emailed_weekly_to_every_owner`
+- `test_AUD_1_activity_summary_daily_or_weekly_set_by_netrex`
+- `test_AUD_1_audit_trail_not_a_tenant_screen_netrex_reads_it_under_grant`
+- `test_PRM_4_support_activity_audited_owner_sees_grants_only`
+
+Result of the Q-188 changes: the tests above pass after fix 4 and fix 5. Fix 5 drops `/admin/audit-log` from the screens support is refused, because the page no longer exists for anyone. The changes in detail:
+- The activity summary counts sales and their net total; returns and exchanges, voids and cancellations; wrong PINs, failed sign-ins and other refusals; back-office stock documents; setting changes; users added and disabled; and support grants.
+- "Discounts above the limit" is not counted, because the counter refuses a discount above the store's limit, so none happens.
+- `tenant:activity-summary` is itself an audit event, `netrex.activity_summary`.
+
+Checks: server 432 tests, pint, `rules:check` and migration checksums pass. The dev database has migration 000032.

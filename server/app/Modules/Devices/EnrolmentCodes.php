@@ -2,10 +2,13 @@
 
 namespace App\Modules\Devices;
 
+use App\Modules\Audit\Audit;
 use App\Modules\Devices\Exceptions\EnrolmentRefused;
 use App\Modules\Tenancy\Models\User;
 use App\Modules\Tenancy\TenantContext;
 use App\Modules\Tenancy\TenantTransaction;
+use App\Modules\Users\Permissions;
+use App\Modules\Users\RolePermissions;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -22,8 +25,6 @@ final class EnrolmentCodes
     public const LENGTH = 8;
 
     private const ATTEMPTS = 5;
-
-    private const CREATOR_ROLES = ['manager', 'owner'];
 
     public function __construct(private readonly TenantTransaction $transaction) {}
 
@@ -53,11 +54,17 @@ final class EnrolmentCodes
                 // Row-level security hides other tenants' users, branches and devices.
                 $user = User::query()->find($userId);
 
-                if ($user === null || ! in_array($user->role, self::CREATOR_ROLES, true)) {
-                    throw new EnrolmentRefused('Only a manager or owner of this tenant can create an enrolment code.');
+                if ($user === null) {
+                    throw new EnrolmentRefused('Only a user of this tenant with the devices permission can create an enrolment code.');
                 }
 
                 $this->transaction->bindUser($user);
+
+                if (! app(RolePermissions::class)->allows($user, Permissions::DEVICES)) {
+                    app(Audit::class)->refused('device.enrolment_code', 'no devices permission', 'branch', $branchId);
+
+                    throw new EnrolmentRefused('Only a user of this tenant with the devices permission can create an enrolment code.');
+                }
 
                 $branch = DB::selectOne('select legal_entity_id from branches where id = ?', [$branchId]);
 
@@ -86,6 +93,8 @@ final class EnrolmentCodes
                     );
 
                     if ($inserted !== null) {
+                        app(Audit::class)->record('device.enrolment_code', 'branch', $branchId, after: ['device_id' => $deviceId]);
+
                         return $code;
                     }
                 }

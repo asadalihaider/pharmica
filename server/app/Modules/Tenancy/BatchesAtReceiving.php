@@ -5,7 +5,6 @@ namespace App\Modules\Tenancy;
 use App\Modules\Tenancy\Exceptions\MissingTenantContext;
 use App\Modules\Tenancy\Exceptions\TenantMismatch;
 use App\Modules\Tenancy\Models\User;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -28,14 +27,15 @@ final class BatchesAtReceiving
     {
         $this->authorize($by);
 
-        DB::update('update tenants set batches_at_receiving = ? where id = ?', [$on, (int) $by->tenant_id]);
+        $after = $on;
+        $before = (bool) DB::selectOne('select batches_at_receiving from tenants where id = ?', [(int) $by->tenant_id])->batches_at_receiving;
+        DB::update('update tenants set batches_at_receiving = ? where id = ?', [$after, (int) $by->tenant_id]);
+        app(SettingChanges::class)->changed('batches_at_receiving', 'batches_at_receiving', $before, $after, by: $by);
     }
 
     private function authorize(User $by): void
     {
-        if ($by->role !== 'owner') {
-            throw new AuthorizationException('Only the owner can change the store settings.');
-        }
+        app(SettingChanges::class)->authorize($by, 'batches_at_receiving');
 
         $current = $this->transaction->current();
         if ($current === null) {
