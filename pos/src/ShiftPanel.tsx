@@ -36,6 +36,11 @@ export type ShiftClosing = {
   /** Khata payments taken in the shift (SYN-6, Q-158; shift_close v3): how many, and by method. */
   khata_payment_count?: number;
   khata_payment_totals?: { method: string; amount_paisa: number }[];
+  /** Returns and exchanges, voids, cancellations, and what refunds took off khata (shift_close v4, Q-162). */
+  return_count?: number;
+  void_count?: number;
+  cancel_count?: number;
+  khata_refund_total_paisa?: number;
   /** False when the shift summary did not print; the closing stands (Q-146). */
   printed?: boolean;
 };
@@ -377,6 +382,22 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
                 </span>
                 <span style={{ fontWeight: 500 }}>{rupees(BigInt(khataTotal))}</span>
               </div>
+              {/* Refunds (Q-162): the cash ones count in the drawer; these came off khata. */}
+              {(closing.return_count ?? 0) + (closing.void_count ?? 0) + (closing.cancel_count ?? 0) > 0 && (
+                <div data-testid="shift-refunds" style={{ display: "flex", justifyContent: "space-between", padding: "12px 22px", borderBottom: "1px solid #F0F1F6", fontSize: 15, background: "#FFF5F7" }}>
+                  <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                    <span>{t("Refunds off khata")}</span>
+                    <span style={{ fontSize: 13, color: "#6B7187" }}>
+                      {[
+                        t((closing.return_count ?? 0) === 1 ? "{n} return" : "{n} returns", { n: closing.return_count ?? 0 }),
+                        t((closing.void_count ?? 0) === 1 ? "{n} void" : "{n} voids", { n: closing.void_count ?? 0 }),
+                        t("{n} cancelled", { n: closing.cancel_count ?? 0 }),
+                      ].join(" · ")}
+                    </span>
+                  </span>
+                  <span style={{ fontWeight: 500 }}>− {rupees(BigInt(closing.khata_refund_total_paisa ?? 0))}</span>
+                </div>
+              )}
             </div>
             <div style={{ width: 360, borderLeft: "1px solid #ECEEF4", padding: "20px 22px", display: "flex", flexDirection: "column", gap: 10 }}>
               <span style={{ fontSize: 17, fontWeight: 600 }}>{t("Cash in drawer")}</span>
