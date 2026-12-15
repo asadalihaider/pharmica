@@ -9,6 +9,8 @@ pub struct HttpRequest {
     pub query: Vec<(String, String)>,
     pub bearer: Option<String>,
     pub body: Option<Vec<u8>>,
+    /// Extra request headers, such as the shell's version and capabilities (Q-176).
+    pub headers: Vec<(String, String)>,
 }
 
 /// The server's answer: status and raw JSON body.
@@ -52,6 +54,9 @@ impl HttpTransport {
             .header("Accept", "application/json");
         if let Some(token) = &request.bearer {
             builder = builder.bearer_auth(token);
+        }
+        for (name, value) in &request.headers {
+            builder = builder.header(name.as_str(), value.as_str());
         }
         if let Some(body) = request.body {
             builder = builder
