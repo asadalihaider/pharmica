@@ -29,6 +29,8 @@ class StateTest extends TestCase
 
         $this->acme = $this->makeTenant('acme');
         $this->device = $this->makeDevice($this->acme, 'W1');
+        // A counter with the price fix: only such a counter gets batches (Q-176).
+        $this->withHeaders(['X-Shell-Capabilities' => 'shelf-mrp']);
     }
 
     private function setStock(array $tenant, int $productId, int $quantity, string $state = 'saleable'): void
