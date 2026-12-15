@@ -3,9 +3,11 @@
 namespace App\Modules\Users;
 
 /**
- * What each role may approve or do (PRM-1, PRM-2; Q-162; core-tables.md section 19b
- * Permissions). Named in code until the permissions slice lets the owner edit roles; owner and
- * manager have every permission here, qp and cashier none.
+ * The permissions an owner gives other roles, and their defaults (PRM-1, PRM-2; Q-162, Q-186;
+ * core-tables.md section 19f `role_permissions`). The owner always has every one; the support role
+ * (Netrex staff under a grant, PRM-4) too. Store settings, users and roles, permissions, support
+ * access and the audit log are owner-only and not in this list. RolePermissions reads the owner's
+ * choices; a role with no stored choice for a permission has the default here.
  */
 final class Permissions
 {
@@ -15,10 +17,53 @@ final class Permissions
 
     public const RELEASE_QUARANTINE = 'release_quarantine';
 
-    /** @var array<string, list<string>> role => permissions */
-    private const ROLES = [
-        'owner' => [self::APPROVE_RETURN_WITHOUT_BILL, self::VOID_BILL, self::RELEASE_QUARANTINE],
-        'manager' => [self::APPROVE_RETURN_WITHOUT_BILL, self::VOID_BILL, self::RELEASE_QUARANTINE],
+    /** Suppliers, invoices, quick-receives, counts, opening stock, stock screen, batch search, products, receipt lots. */
+    public const STOCK_AND_PURCHASES = 'stock_and_purchases';
+
+    public const SUPPLIER_RETURNS = 'supplier_returns';
+
+    public const SUPPLIER_PAYMENTS = 'supplier_payments';
+
+    public const CUSTOMERS = 'customers';
+
+    public const PROMO_CODES = 'promo_codes';
+
+    /** The report pages, the reconciliation screen included. */
+    public const REPORTS = 'reports';
+
+    public const RUN_RECONCILIATION = 'run_reconciliation';
+
+    public const SET_PINS = 'set_pins';
+
+    /** Devices and their enrolment codes. */
+    public const DEVICES = 'devices';
+
+    /** Every permission, in the order the Permissions page lists them, with its label. */
+    public const LABELS = [
+        self::APPROVE_RETURN_WITHOUT_BILL => 'Approve returns without a bill',
+        self::VOID_BILL => 'Void bills',
+        self::RELEASE_QUARANTINE => 'Release or write off quarantine',
+        self::STOCK_AND_PURCHASES => 'Stock, receiving and purchases',
+        self::SUPPLIER_RETURNS => 'Returns to a distributor',
+        self::SUPPLIER_PAYMENTS => 'Payments to distributors',
+        self::CUSTOMERS => 'Customers and credit limits',
+        self::PROMO_CODES => 'Promo codes',
+        self::REPORTS => 'Reports and reconciliation',
+        self::RUN_RECONCILIATION => 'Run reconciliation now',
+        self::SET_PINS => 'Set and clear PINs',
+        self::DEVICES => 'Devices and enrolment codes',
+    ];
+
+    /** The roles whose permissions the owner edits. */
+    public const EDITABLE_ROLES = ['manager', 'qp', 'cashier'];
+
+    /** @var array<string, list<string>> role => permissions it has by default */
+    public const DEFAULTS = [
+        'manager' => [
+            self::APPROVE_RETURN_WITHOUT_BILL, self::VOID_BILL, self::RELEASE_QUARANTINE, self::STOCK_AND_PURCHASES,
+            self::SUPPLIER_RETURNS, self::SUPPLIER_PAYMENTS, self::CUSTOMERS, self::PROMO_CODES, self::REPORTS,
+            self::SET_PINS, self::DEVICES,
+        ],
         'qp' => [],
         'cashier' => [],
     ];
@@ -29,8 +74,9 @@ final class Permissions
         'void_bill' => self::VOID_BILL,
     ];
 
-    public static function allows(?string $role, string $permission): bool
+    /** @return list<string> */
+    public static function all(): array
     {
-        return in_array($permission, self::ROLES[$role] ?? [], true);
+        return array_keys(self::LABELS);
     }
 }
