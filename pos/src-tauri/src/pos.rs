@@ -29,6 +29,12 @@ use crate::transport::{HttpRequest, Transport};
 use crate::volumes::{SystemVolumes, Volumes};
 use crate::Error;
 
+mod returns;
+pub use returns::{
+    CompletedRefund, ExchangeCredit, FoundBill, FoundBillLine, NoBillReturnInput, ReturnInput,
+    ReturnLineInput,
+};
+
 /// Name of the device's Ed25519 private key in secure storage (SYN-7).
 pub const SIGNING_KEY: &str = "pharmica-pos-device-signing-key";
 
@@ -56,9 +62,12 @@ const CLOCK_TOLERANCE_MS: i64 = 10 * 60 * 1000;
 /// After a restart, a clock more than this far after the last server time looks wrong (Q-081).
 const CLOCK_AFTER_RESTART_MS: i64 = 14 * 86_400 * 1000;
 
-/// Shift closings are sent at shift_close schema_version 3 (shift_close.v3.schema.json; version 2
-/// from slice 7, Q-081; 3 from slice 11, Q-158).
-const SHIFT_CLOSE_SCHEMA_VERSION: i64 = 3;
+/// Shift closings are sent at shift_close schema_version 4 (shift_close.v4.schema.json; version 2
+/// from slice 7, Q-081; 3 from slice 11, Q-158; 4 from slice 12, Q-162).
+const SHIFT_CLOSE_SCHEMA_VERSION: i64 = 4;
+
+/// Bills of the store are kept this many days for returns (RET-1, Q-162).
+const BILL_DAYS: i64 = 90;
 
 /// How a khata is paid (khata_payment.schema.json, Q-158): never udhaar.
 const KHATA_PAYMENT_METHODS: [&str; 5] = ["cash", "card", "jazzcash", "easypaisa", "raast"];
@@ -210,6 +219,11 @@ pub struct SaleInput {
     /// Q-129, Q-150).
     #[serde(default)]
     pub promo_code: Option<String>,
+    /// An exchange (RET-1, Q-162): items given back from a bill, credited against these lines.
+    /// The sale is then saved as one `return` document with `returned_lines` and `new_lines`,
+    /// and its total is signed.
+    #[serde(default)]
+    pub exchange: Option<ExchangeCredit>,
 }
 
 /// A promo code of the store from `/sync/state` (sync-api.yaml PromoCodeItem; PRM-2, Q-129):
@@ -383,6 +397,12 @@ pub struct ShiftClosing {
     /// The shift's khata payments (version 3, Q-158).
     pub khata_payment_count: i64,
     pub khata_payment_totals: Vec<TenderTotal>,
+    /// The shift's returns and exchanges, voids and cancellations, and what refunds took off
+    /// khata (version 4, Q-162); `refund_total_paisa` is the cash they paid back.
+    pub return_count: i64,
+    pub void_count: i64,
+    pub cancel_count: i64,
+    pub khata_refund_total_paisa: i64,
     /// False when the shift summary did not print; the closing stays saved (Q-146).
     pub printed: bool,
 }
@@ -457,6 +477,10 @@ pub struct ShiftSummary {
     /// Khata payments taken in the shift (Q-158); cash ones count in expected cash.
     pub khata_payment_count: i64,
     pub khata_payment_totals: Vec<TenderTotal>,
+    /// Cash paid back by returns, voids and cancellations, and what refunds took off khata
+    /// (Q-162); refunds count against expected cash.
+    pub refund_total_paisa: i64,
+    pub khata_refund_total_paisa: i64,
     pub expected_cash_paisa: i64,
 }
 
@@ -754,6 +778,9 @@ impl Pos {
         if sale.cash_rounding_paisa.abs() > MAX_MONEY {
             return Err(Error::Invalid("cash rounding out of range".into()));
         }
+        if sale.exchange.is_some() {
+            return self.complete_exchange(&identity, &signing, sale);
+        }
         let bill_name = match sale.bill_name.as_deref().map(str::trim) {
             None | Some("") => None,
             Some(name) if name.chars().count() > MAX_BILL_NAME_CHARS => {
@@ -763,35 +790,7 @@ impl Pos {
             }
             Some(name) => Some(name.to_string()),
         };
-        let promo = sale
-            .promo_code
-            .as_deref()
-            .map(|code| self.promo_for(code))
-            .transpose()?;
-        let mut lines = sale
-            .lines
-            .iter()
-            .map(|l| self.price(l))
-            .collect::<Result<Vec<_>, _>>()?;
-        let subtotal = lines
-            .iter()
-            .try_fold(0i64, |sum, l| sum.checked_add(l.amount_paisa))
-            .ok_or_else(|| Error::Invalid("bill total out of range".into()))?;
-        let discount = bill_discount_paisa(
-            sale.bill_discount.as_ref(),
-            subtotal,
-            self.max_discount_percent()?,
-        )?;
-        // The promo comes after the typed discount and is spread with it; the store's limit
-        // checks the typed discount only (PRM-2, Q-129, Q-150).
-        let promo_off = promo
-            .as_ref()
-            .map_or(0, |code| promo_paisa(code, subtotal - discount));
-        let discount = discount + promo_off;
-        let amounts: Vec<i64> = lines.iter().map(|l| l.amount_paisa).collect();
-        for (line, share) in lines.iter_mut().zip(spread_discount(&amounts, discount)) {
-            line.discount_paisa = share;
-        }
+        let (lines, discount, promo) = self.priced_bill(sale)?;
         let total_paisa = lines
             .iter()
             .try_fold(0i64, |sum, l| {
@@ -826,24 +825,7 @@ impl Pos {
             None
         };
 
-        let body_lines: Vec<Value> = lines
-            .iter()
-            .map(|l| {
-                json!({
-                    "line_id": l.line_id,
-                    "item": { "kind": "product", "product_id": l.product_id, "pack_id": l.pack_id, "conversion_version": l.conversion_version },
-                    "quantity_base_units": l.quantity,
-                    "pack_units": l.pack_units,
-                    "pack_mrp_paisa": l.pack_mrp_paisa,
-                    "pack_price_paisa": l.pack_price_paisa,
-                    "line_amount_paisa": l.amount_paisa,
-                    "discount_paisa": l.discount_paisa,
-                    "batch_source": "unconfirmed",
-                    "tax_treatment": { "profile": "unregistered_retailer", "output_tax_paisa": 0 },
-                    "rx": { "capture_level": "none" },
-                })
-            })
-            .collect();
+        let body_lines: Vec<Value> = lines.iter().map(sale_line_json).collect();
         let tender_json: Vec<Value> = tenders.iter().map(tender_json).collect();
         let mut body = json!({
             "cashier_user_id": sale.cashier_user_id,
@@ -881,6 +863,12 @@ impl Pos {
                         params![doc_id, customer_id, udhaar],
                     )?;
                 }
+                // The bill can be returned against at once, before it syncs (RET-1, Q-162).
+                let bill_customer = match &sale_customer {
+                    Some(CustomerInput::Existing { customer_id }) => Some(*customer_id),
+                    _ => None,
+                };
+                record_own_bill(tx, identity.device_id, doc_id, (bill_customer, total_paisa, udhaar), &lines)?;
                 tx.execute(
                     "UPDATE shifts SET sale_count = sale_count + 1 WHERE shift_id = ?1",
                     params![shift.shift_id],
@@ -1103,7 +1091,12 @@ impl Pos {
         let tender_totals = shift_tender_totals(&tx, &shift.shift_id)?;
         let khata_payment_totals = shift_khata_payment_totals(&tx, &shift.shift_id)?;
         tx.commit()?;
-        let expected_cash_paisa = expected_cash(&shift, &tender_totals, &khata_payment_totals, 0)?;
+        let expected_cash_paisa = expected_cash(
+            &shift,
+            &tender_totals,
+            &khata_payment_totals,
+            shift.refund_total_paisa,
+        )?;
         Ok(Some(ShiftSummary {
             opening_float_paisa: shift.opening_float_paisa,
             sale_count: shift.sale_count,
@@ -1111,6 +1104,8 @@ impl Pos {
             payout_total_paisa: shift.payout_total_paisa,
             khata_payment_count: shift.khata_payment_count,
             khata_payment_totals,
+            refund_total_paisa: shift.refund_total_paisa,
+            khata_refund_total_paisa: shift.khata_refund_total_paisa,
             expected_cash_paisa,
         }))
     }
@@ -1639,7 +1634,7 @@ impl Pos {
     /// (SYN-6). Expected cash = float + cash tenders - pay-outs; variance = counted - expected.
     /// The next document opens a new shift. Never calls the transport.
     ///
-    /// Saved as shift_close schema_version 2 with `closed_at` and the shift's
+    /// Saved as shift_close schema_version 4 (Q-162) with its refunds and counts, `closed_at` and the shift's
     /// `clock_confirmation` (SYN-8, Q-081). Closing always works; it is where the lease is
     /// checked, and a lease found expired lapses here (SYN-4, Q-078).
     pub fn close_shift(
@@ -1667,7 +1662,7 @@ impl Pos {
             |tx, shift| {
                 let tender_totals = shift_tender_totals(tx, &shift.shift_id)?;
                 let khata_payment_totals = shift_khata_payment_totals(tx, &shift.shift_id)?;
-                let refund_total_paisa = 0;
+                let refund_total_paisa = shift.refund_total_paisa;
                 let expected_cash_paisa = expected_cash(
                     shift,
                     &tender_totals,
@@ -1701,6 +1696,10 @@ impl Pos {
                         .iter()
                         .map(|t| json!({ "method": t.method, "amount_paisa": t.amount_paisa }))
                         .collect::<Vec<_>>(),
+                    "return_count": shift.return_count,
+                    "void_count": shift.void_count,
+                    "cancel_count": shift.cancel_count,
+                    "khata_refund_total_paisa": shift.khata_refund_total_paisa,
                 });
                 closing = Some(ShiftClosing {
                     doc_id: String::new(),
@@ -1716,6 +1715,10 @@ impl Pos {
                     refund_total_paisa,
                     khata_payment_count: shift.khata_payment_count,
                     khata_payment_totals,
+                    return_count: shift.return_count,
+                    void_count: shift.void_count,
+                    cancel_count: shift.cancel_count,
+                    khata_refund_total_paisa: shift.khata_refund_total_paisa,
                     printed: false,
                 });
                 Ok(body)
@@ -1752,6 +1755,8 @@ impl Pos {
                 .iter()
                 .map(|t| (t.method.clone(), t.amount_paisa))
                 .collect(),
+            refund_total_paisa: closing.refund_total_paisa,
+            khata_refund_total_paisa: closing.khata_refund_total_paisa,
             expected_cash_paisa: closing.expected_cash_paisa,
             counted_cash_paisa: closing.counted_cash_paisa,
             variance_paisa: closing.variance_paisa,
@@ -2057,6 +2062,44 @@ impl Pos {
         })
     }
 
+    /// The bill's lines priced, with the typed bill discount and the promo spread over them;
+    /// returns the lines, the whole discount and the promo applied (PRM-2, Q-127, Q-129).
+    fn priced_bill(
+        &self,
+        sale: &SaleInput,
+    ) -> Result<(Vec<PricedLine>, i64, Option<PromoCode>), Error> {
+        let promo = sale
+            .promo_code
+            .as_deref()
+            .map(|code| self.promo_for(code))
+            .transpose()?;
+        let mut lines = sale
+            .lines
+            .iter()
+            .map(|l| self.price(l))
+            .collect::<Result<Vec<_>, _>>()?;
+        let subtotal = lines
+            .iter()
+            .try_fold(0i64, |sum, l| sum.checked_add(l.amount_paisa))
+            .ok_or_else(|| Error::Invalid("bill total out of range".into()))?;
+        let discount = bill_discount_paisa(
+            sale.bill_discount.as_ref(),
+            subtotal,
+            self.max_discount_percent()?,
+        )?;
+        // The promo comes after the typed discount and is spread with it; the store's limit
+        // checks the typed discount only (PRM-2, Q-129, Q-150).
+        let promo_off = promo
+            .as_ref()
+            .map_or(0, |code| promo_paisa(code, subtotal - discount));
+        let discount = discount + promo_off;
+        let amounts: Vec<i64> = lines.iter().map(|l| l.amount_paisa).collect();
+        for (line, share) in lines.iter_mut().zip(spread_discount(&amounts, discount)) {
+            line.discount_paisa = share;
+        }
+        Ok((lines, discount, promo))
+    }
+
     /// Price of one line. The pack MRP is the lowest MRP that may be on hand, prorated from the
     /// product's largest pack (STK-2, Q-060, Q-061; no
     /// batch is scanned or picked in this slice); the pack price is the branch price, never
@@ -2133,11 +2176,19 @@ impl Pos {
                 (SELECT doc_id FROM documents WHERE acknowledged_at IS NOT NULL AND acknowledged_at < ?1)",
             params![cutoff],
         )?;
-        tx.execute(
-            "DELETE FROM document_khata_payments WHERE doc_id IN
-                (SELECT doc_id FROM documents WHERE acknowledged_at IS NOT NULL AND acknowledged_at < ?1)",
-            params![cutoff],
-        )?;
+        for table in [
+            "document_khata_payments",
+            "document_returns",
+            "document_reversals",
+        ] {
+            tx.execute(
+                &format!(
+                    "DELETE FROM {table} WHERE doc_id IN
+                        (SELECT doc_id FROM documents WHERE acknowledged_at IS NOT NULL AND acknowledged_at < ?1)"
+                ),
+                params![cutoff],
+            )?;
+        }
         let purged = tx.execute(
             "DELETE FROM documents WHERE acknowledged_at IS NOT NULL AND acknowledged_at < ?1",
             params![cutoff],
@@ -2331,6 +2382,15 @@ impl Pos {
                  DELETE FROM batches; DELETE FROM stock; DELETE FROM credit_limits;
                  DELETE FROM cashiers; DELETE FROM promo_codes;",
             )?;
+            // The store's bills come again in full; this counter's own stay until they post.
+            tx.execute(
+                "DELETE FROM bill_lines WHERE device_id != ?1",
+                params![identity.device_id],
+            )?;
+            tx.execute(
+                "DELETE FROM bills WHERE device_id != ?1",
+                params![identity.device_id],
+            )?;
         }
         for p in list(changes, "products") {
             tx.execute(
@@ -2452,6 +2512,21 @@ impl Pos {
             };
             tx.execute(sql, params![int(d, "id")?])?;
         }
+        // The store's sale bills of the last 90 days with what was returned of each line
+        // (RET-1, Q-162); a re-sent bill replaces the one kept, this counter's own included.
+        for b in list(changes, "bills") {
+            keep_bill(&tx, b)?;
+        }
+        let cutoff_ms = clock::unix_seconds(self.clock.wall()) * 1000 - BILL_DAYS * 86_400_000;
+        tx.execute(
+            "DELETE FROM bills WHERE occurred_at_ms < ?1",
+            params![cutoff_ms],
+        )?;
+        tx.execute(
+            "DELETE FROM bill_lines WHERE NOT EXISTS
+                (SELECT 1 FROM bills b WHERE b.device_id = bill_lines.device_id AND b.doc_id = bill_lines.doc_id)",
+            [],
+        )?;
         tx.execute("DELETE FROM posted_through", [])?;
         for m in list(&reply, "posted_through") {
             tx.execute(
@@ -2463,6 +2538,17 @@ impl Pos {
         // The store's name for the top bar and the lock screen (Q-146).
         if let Some(name) = reply.get("store_name").and_then(Value::as_str) {
             set_meta_in(&tx, "store_name", name)?;
+        }
+        // The store's offline refund cap comes with every response (RET-1, Q-162).
+        if let Some(cap) = reply
+            .get("offline_refund_cap_paisa")
+            .and_then(Value::as_i64)
+        {
+            set_meta_in(
+                &tx,
+                "offline_refund_cap_paisa",
+                &cap.clamp(0, MAX_MONEY).to_string(),
+            )?;
         }
         // The store's bill discount limit comes with every response (PRM-2, Q-132).
         if let Some(percent) = reply.get("max_discount_percent").and_then(Value::as_i64) {
@@ -3058,6 +3144,13 @@ struct ShiftRow {
     sale_count: i64,
     payout_total_paisa: i64,
     khata_payment_count: i64,
+    /// Returns and exchanges, voids and cancellations, the cash they paid back and what they
+    /// took off khata (Q-162).
+    return_count: i64,
+    void_count: i64,
+    cancel_count: i64,
+    refund_total_paisa: i64,
+    khata_refund_total_paisa: i64,
     /// (device time shown, confirmed date) when the cashier confirmed the date (Q-081).
     confirmation: Option<(String, String)>,
 }
@@ -3085,11 +3178,60 @@ struct Saved {
     signature: Vec<u8>,
 }
 
+/// A priced line as a sale.schema.json line (TXN-3).
+fn sale_line_json(l: &PricedLine) -> Value {
+    json!({
+        "line_id": l.line_id,
+        "item": { "kind": "product", "product_id": l.product_id, "pack_id": l.pack_id, "conversion_version": l.conversion_version },
+        "quantity_base_units": l.quantity,
+        "pack_units": l.pack_units,
+        "pack_mrp_paisa": l.pack_mrp_paisa,
+        "pack_price_paisa": l.pack_price_paisa,
+        "line_amount_paisa": l.amount_paisa,
+        "discount_paisa": l.discount_paisa,
+        "batch_source": "unconfirmed",
+        "tax_treatment": { "profile": "unregistered_retailer", "output_tax_paisa": 0 },
+        "rx": { "capture_level": "none" },
+    })
+}
+
+/// Keeps a bill of this counter, a sale or an exchange's new lines, so that it can be returned
+/// against before it syncs (RET-1, Q-162); `/sync/state` `bills` replaces it once it posts.
+/// `(customer_id, total_paisa, udhaar_paisa)` as the server records them.
+fn record_own_bill(
+    tx: &rusqlite::Transaction<'_>,
+    device_id: i64,
+    doc_id: &str,
+    (customer_id, total_paisa, udhaar_paisa): (Option<i64>, i64, i64),
+    lines: &[PricedLine],
+) -> Result<(), Error> {
+    let (receipt_number, occurred_at): (String, String) = tx.query_row(
+        "SELECT receipt_number, json_extract(CAST(bytes AS TEXT), '$.occurred_at') FROM documents WHERE doc_id = ?1",
+        params![doc_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let occurred_at_ms = clock::parse_rfc3339(&occurred_at).unwrap_or(0);
+    tx.execute(
+        "INSERT OR REPLACE INTO bills (device_id, doc_id, receipt_number, occurred_at, occurred_at_ms, customer_id, total_paisa, udhaar_paisa, voided)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)",
+        params![device_id, doc_id, receipt_number, occurred_at, occurred_at_ms, customer_id, total_paisa, udhaar_paisa.max(0)],
+    )?;
+    for l in lines {
+        tx.execute(
+            "INSERT OR REPLACE INTO bill_lines (device_id, doc_id, line_id, product_id, pack_units, quantity_base_units, paid_paisa, returned_base_units)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)",
+            params![device_id, doc_id, l.line_id, l.product_id, l.pack_units, l.quantity, l.amount_paisa - l.discount_paisa],
+        )?;
+    }
+    Ok(())
+}
+
 fn open_shift_in(tx: &rusqlite::Transaction<'_>) -> Result<Option<ShiftRow>, Error> {
     Ok(tx
         .query_row(
             "SELECT shift_id, opened_at, business_date, opening_float_paisa, sale_count, payout_total_paisa,
-                    confirmed_device_time, confirmed_date, khata_payment_count
+                    confirmed_device_time, confirmed_date, khata_payment_count, return_count,
+                    void_count, cancel_count, refund_total_paisa, khata_refund_total_paisa
              FROM shifts WHERE closing_doc_id IS NULL",
             [],
             |r| {
@@ -3103,6 +3245,11 @@ fn open_shift_in(tx: &rusqlite::Transaction<'_>) -> Result<Option<ShiftRow>, Err
                     sale_count: r.get(4)?,
                     payout_total_paisa: r.get(5)?,
                     khata_payment_count: r.get(8)?,
+                    return_count: r.get(9)?,
+                    void_count: r.get(10)?,
+                    cancel_count: r.get(11)?,
+                    refund_total_paisa: r.get(12)?,
+                    khata_refund_total_paisa: r.get(13)?,
                     confirmation: device_time.zip(date),
                 })
             },
@@ -3130,6 +3277,11 @@ fn new_shift_in(
         sale_count: 0,
         payout_total_paisa: 0,
         khata_payment_count: 0,
+        return_count: 0,
+        void_count: 0,
+        cancel_count: 0,
+        refund_total_paisa: 0,
+        khata_refund_total_paisa: 0,
         confirmation,
     };
     let (confirmed_device_time, confirmed_date) = shift.confirmation.clone().unzip();
@@ -3379,6 +3531,51 @@ fn link_local_customers_by_phone(tx: &rusqlite::Transaction<'_>) -> Result<(), E
                 params![customer_id, client_uuid],
             )?;
         }
+    }
+    Ok(())
+}
+
+/// Keeps one sync-api.yaml BillItem, replacing the bill and its lines.
+fn keep_bill(tx: &rusqlite::Transaction<'_>, b: &Value) -> Result<(), Error> {
+    let device_id = int(b, "device_id")?;
+    let doc_id = string(b, "doc_id")?;
+    let occurred_at = string(b, "occurred_at")?;
+    let occurred_at_ms = clock::parse_rfc3339(&occurred_at)
+        .ok_or_else(|| Error::Protocol("bill occurred_at is not RFC 3339".into()))?;
+    tx.execute(
+        "INSERT OR REPLACE INTO bills (device_id, doc_id, receipt_number, occurred_at, occurred_at_ms, customer_id, total_paisa, udhaar_paisa, voided)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            device_id,
+            doc_id,
+            string(b, "receipt_number")?,
+            occurred_at,
+            occurred_at_ms,
+            b.get("customer_id").and_then(Value::as_i64),
+            int(b, "total_paisa")?,
+            int(b, "udhaar_paisa")?,
+            boolean(b, "voided")
+        ],
+    )?;
+    tx.execute(
+        "DELETE FROM bill_lines WHERE device_id = ?1 AND doc_id = ?2",
+        params![device_id, doc_id],
+    )?;
+    for l in list(b, "lines") {
+        tx.execute(
+            "INSERT OR REPLACE INTO bill_lines (device_id, doc_id, line_id, product_id, pack_units, quantity_base_units, paid_paisa, returned_base_units)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                device_id,
+                doc_id,
+                string(l, "line_id")?,
+                int(l, "product_id")?,
+                int(l, "pack_units")?,
+                int(l, "quantity_base_units")?,
+                int(l, "paid_paisa")?,
+                int(l, "returned_base_units")?
+            ],
+        )?;
     }
     Ok(())
 }
