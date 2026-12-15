@@ -93,6 +93,12 @@ class StockOverviewTest extends TestCase
         $this->fixture()->update("update stock_balances set quantity_base_units = ? where product_id = ? and stock_state = 'saleable'", [$units, $product['product_id']]);
     }
 
+    /** Today in the store's time zone, by the database clock that stamps receipts and returns. */
+    private function today(): string
+    {
+        return $this->fixture()->selectOne("select (now() at time zone 'Asia/Karachi')::date::text as d")->d;
+    }
+
     private function row(array $rows, array $product): object
     {
         $row = collect($rows)->firstWhere('product_id', $product['product_id']);
@@ -136,7 +142,7 @@ class StockOverviewTest extends TestCase
         $mixedRow = $this->row($rows, $mixed);
         $this->assertSame([35, 3, 5, '2028-06-30', null], [(int) $mixedRow->on_hand, (int) $mixedRow->in_packs, (int) $mixedRow->loose_units, $mixedRow->nearest_expiry, $mixedRow->status], 'the presumed-gone batch Y is left out of nearest expiry');
 
-        $this->assertSame('2026-12-10', $this->overview(fn (StockOverview $o, User $u) => $o->expiryKnownFrom($u)));
+        $this->assertSame($this->today(), $this->overview(fn (StockOverview $o, User $u) => $o->expiryKnownFrom($u)), 'the first lot\'s date');
     }
 
     public function test_STK_4_with_supplier_and_quarantine_shown_per_product(): void
@@ -219,12 +225,13 @@ class StockOverviewTest extends TestCase
 
         $found = $this->overview(fn (StockOverview $o, User $u) => $o->batchSearch('k9', $u));
 
-        $this->assertSame('2026-12-10', $found->records_begin);
+        $today = $this->today();
+        $this->assertSame($today, $found->records_begin, 'receipt lots and returns take the database clock');
         $this->assertSame([
-            ['Brufen 400mg', 'K9', '2028-03-31', 1150, 'Getz Pharma', '2026-12-12', 20],
-            ['Brufen 400mg', 'K9', '2028-03-31', 1150, 'Muller & Phipps', '2026-12-10', 50],
-        ], array_map(fn ($l) => [$l->product_name, $l->number, $l->expiry, (int) $l->mrp_paisa, $l->supplier_name, $l->received_on, (int) $l->units], $found->lots));
-        $this->assertSame([['Muller & Phipps', '2026-12-15', 10, 'recalled']], array_map(fn ($r) => [$r->supplier_name, $r->returned_on, (int) $r->units, $r->reason], $found->returns));
+            ['Brufen 400mg', 'K9', '2028-03-31', 1150, 'Getz Pharma', $today, 20],
+            ['Brufen 400mg', 'K9', '2028-03-31', 1150, 'Muller & Phipps', $today, 50],
+        ], array_map(fn ($l) => [$l->product_name, $l->number, $l->expiry, (int) $l->mrp_paisa, $l->supplier_name, $l->received_on, (int) $l->units], $found->lots), 'newest receipt first');
+        $this->assertSame([['Muller & Phipps', $today, 10, 'recalled']], array_map(fn ($r) => [$r->supplier_name, $r->returned_on, (int) $r->units, $r->reason], $found->returns));
         $this->assertSame([], $found->purchases);
 
         // No such batch: the product's purchases by supplier and date, the ones before batches included.

@@ -88,7 +88,8 @@ class StockScreensTest extends TestCase
         $this->assertStringContainsString('Brufen 400mg', $text);
         $this->assertStringContainsString('150', $text, 'on hand');
         $this->assertStringContainsString('estimated', strtolower($text));
-        $this->assertStringContainsString('15 Dec 2026', $text, 'the date expiry is known from');
+        $known = $this->fixture()->selectOne("select to_char(min(received_at) at time zone 'Asia/Karachi', 'FMDD Mon YYYY') as d from receipt_lots")->d;
+        $this->assertStringContainsString($known, $text, 'the date expiry is known from');
         $this->assertStringContainsString('Priced below newest batch', $text);
         $this->assertStringContainsString('Old stock', $text, 'the old stock keeps the reference Rs 10.00 below K9 at Rs 12.00');
     }

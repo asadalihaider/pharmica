@@ -76,7 +76,7 @@ class SupplierReturnsTest extends TestCase
     }
 
     /** @param  list<SupplierReturnLineData>  $lines */
-    private function send(array $lines, ?int $supplier = null): int
+    private function sendReturn(array $lines, ?int $supplier = null): int
     {
         return $this->returns(fn (SupplierReturns $r, User $u) => $r->send(new SupplierReturnData($supplier ?? $this->supplier, $lines), $u));
     }
@@ -154,7 +154,7 @@ class SupplierReturnsTest extends TestCase
 
     public function test_RET_4_return_moves_units_to_with_supplier_at_average_cost(): void
     {
-        $document = $this->send([$this->line(3)]);
+        $document = $this->sendReturn([$this->line(3)]);
 
         $this->assertSame('supplier_return', $this->docType($document));
         $this->assertSame([['saleable', -30], ['with_supplier', 30]], $this->moves($document));
@@ -173,7 +173,7 @@ class SupplierReturnsTest extends TestCase
         $this->activate($this->acme, $panadol['product_id'], 450, 20);
 
         // Uncounted: its quantity is unknown, so no on-hand cap; cost at the rate (450 a box of 20).
-        $document = $this->send([$this->line(2, 'damaged', product: $panadol)]);
+        $document = $this->sendReturn([$this->line(2, 'damaged', product: $panadol)]);
 
         $this->assertSame(900, (int) $this->linesOf($document)[0]->cost_paisa);
         $this->assertSame([['saleable', -40], ['with_supplier', 40]], $this->moves($document));
@@ -181,13 +181,13 @@ class SupplierReturnsTest extends TestCase
 
     public function test_RET_4_return_capped_at_saleable_on_hand(): void
     {
-        $this->assertSame('over_on_hand', $this->refused(fn () => $this->send([$this->line(11)])));
+        $this->assertSame('over_on_hand', $this->refused(fn () => $this->sendReturn([$this->line(11)])));
         $this->assertSame(100, $this->balance($this->acme, $this->brufen['product_id']));
         $this->assertSame(0, (int) $this->fixture()->selectOne('select count(*) as n from supplier_returns')->n, 'nothing posted');
 
         // Two lines of the same product count together.
-        $this->assertSame('over_on_hand', $this->refused(fn () => $this->send([$this->line(6), $this->line(5, 'saleable')])));
-        $this->send([$this->line(6), $this->line(4, 'saleable')]);
+        $this->assertSame('over_on_hand', $this->refused(fn () => $this->sendReturn([$this->line(6), $this->line(5, 'saleable')])));
+        $this->sendReturn([$this->line(6), $this->line(4, 'saleable')]);
         $this->assertSame(0, $this->balance($this->acme, $this->brufen['product_id']));
     }
 
@@ -197,7 +197,7 @@ class SupplierReturnsTest extends TestCase
         $lot = $this->quarantineLot(3);
         $this->assertSame(240, (int) $lot->cost_paisa);
 
-        $document = $this->send([new SupplierReturnLineData(productId: $this->brufen['product_id'], reason: 'damaged', quarantineLotId: (int) $lot->id)]);
+        $document = $this->sendReturn([new SupplierReturnLineData(productId: $this->brufen['product_id'], reason: 'damaged', quarantineLotId: (int) $lot->id)]);
 
         $this->assertSame([['quarantine', -3], ['with_supplier', 3]], $this->moves($document));
         $line = $this->linesOf($document)[0];
@@ -208,7 +208,7 @@ class SupplierReturnsTest extends TestCase
         $this->assertCostState($this->acme, $this->brufen['product_id'], 90, 7_200, message: 'saleable cost untouched');
 
         // The lot has left quarantine: it cannot be sent again.
-        $this->assertSame('lot_not_in_quarantine', $this->refused(fn () => $this->send([new SupplierReturnLineData(productId: $this->brufen['product_id'], reason: 'damaged', quarantineLotId: (int) $lot->id)])));
+        $this->assertSame('lot_not_in_quarantine', $this->refused(fn () => $this->sendReturn([new SupplierReturnLineData(productId: $this->brufen['product_id'], reason: 'damaged', quarantineLotId: (int) $lot->id)])));
     }
 
     public function test_RET_4_batch_return_capped_at_supplier_deliveries_less_returns(): void
@@ -219,22 +219,22 @@ class SupplierReturnsTest extends TestCase
         $a1 = $this->batchId('A1');
 
         // This supplier delivered 50 units of A1; the other supplier's 50 do not count.
-        $this->assertSame('over_batch_delivered', $this->refused(fn () => $this->send([$this->line(6, batchId: $a1)])));
-        $first = $this->send([$this->line(3, batchId: $a1)]);
-        $this->assertSame('over_batch_delivered', $this->refused(fn () => $this->send([$this->line(3, batchId: $a1)])));
+        $this->assertSame('over_batch_delivered', $this->refused(fn () => $this->sendReturn([$this->line(6, batchId: $a1)])));
+        $first = $this->sendReturn([$this->line(3, batchId: $a1)]);
+        $this->assertSame('over_batch_delivered', $this->refused(fn () => $this->sendReturn([$this->line(3, batchId: $a1)])));
 
         // A cancelled part no longer counts.
         $this->returns(fn (SupplierReturns $r, User $u) => $r->cancel((int) $this->linesOf($first)[0]->id, 10, $u));
-        $this->send([$this->line(3, batchId: $a1)]);
-        $this->assertSame('over_batch_delivered', $this->refused(fn () => $this->send([$this->line(1, batchId: $a1)])));
+        $this->sendReturn([$this->line(3, batchId: $a1)]);
+        $this->assertSame('over_batch_delivered', $this->refused(fn () => $this->sendReturn([$this->line(1, batchId: $a1)])));
 
         // The other supplier's units of A1 go back to the other supplier.
-        $this->send([$this->line(5, batchId: $a1)], $other);
+        $this->sendReturn([$this->line(5, batchId: $a1)], $other);
     }
 
     public function test_RET_4_credit_posts_variance_with_line_reason(): void
     {
-        $document = $this->send([$this->line(3, 'expired'), $this->line(2, 'saleable')]);
+        $document = $this->sendReturn([$this->line(3, 'expired'), $this->line(2, 'saleable')]);
         [$expired, $rate] = $this->linesOf($document);
 
         $credit = $this->returns(fn (SupplierReturns $r, User $u) => $r->credit((int) $expired->id, 2_000, 0, 'CN-7', '2026-12-20', $u));
@@ -260,7 +260,7 @@ class SupplierReturnsTest extends TestCase
 
     public function test_RET_4_zero_credit_closes_line_as_full_loss(): void
     {
-        $line = $this->linesOf($this->send([$this->line(2, 'damaged')]))[0];
+        $line = $this->linesOf($this->sendReturn([$this->line(2, 'damaged')]))[0];
 
         $credit = $this->returns(fn (SupplierReturns $r, User $u) => $r->credit((int) $line->id, 0, 0, 'REJ-1', '2026-12-20', $u));
 
@@ -270,7 +270,7 @@ class SupplierReturnsTest extends TestCase
 
     public function test_RET_4_registered_credit_tax_posts_negative_input_tax(): void
     {
-        $line = $this->linesOf($this->send([$this->line(3)]))[0];
+        $line = $this->linesOf($this->sendReturn([$this->line(3)]))[0];
 
         // Unregistered: a credit has no tax part.
         $this->assertSame('tax_unregistered', $this->refused(fn () => $this->returns(fn (SupplierReturns $r, User $u) => $r->credit((int) $line->id, 2_600, 300, 'CN-1', '2026-12-20', $u))));
@@ -291,7 +291,7 @@ class SupplierReturnsTest extends TestCase
         Carbon::setTestNow('2026-12-15 11:00:00');
         $this->receiveBatch($this->supplier, 5, 'C1', rate: 900, invoice: 'INV-2');
 
-        $document = $this->send([$this->line(3, batchId: $this->batchId('B7')), $this->line(2)]);
+        $document = $this->sendReturn([$this->line(3, batchId: $this->batchId('B7')), $this->line(2)]);
         [$batchLine, $plainLine] = $this->linesOf($document);
 
         $this->assertSame(1_875, $this->returns(fn (SupplierReturns $r, User $u) => $r->suggestedCredit((int) $batchLine->id, $u)), 'the batch\'s receipt: 7,500 x 30 / 120');
@@ -300,7 +300,7 @@ class SupplierReturnsTest extends TestCase
 
     public function test_RET_4_part_cancel_returns_units_at_cost_held(): void
     {
-        $line = $this->linesOf($this->send([$this->line(5)]))[0];
+        $line = $this->linesOf($this->sendReturn([$this->line(5)]))[0];
         $this->assertCostState($this->acme, $this->brufen['product_id'], 50, 4_000);
 
         $cancel = $this->returns(fn (SupplierReturns $r, User $u) => $r->cancel((int) $line->id, 20, $u));
@@ -324,7 +324,7 @@ class SupplierReturnsTest extends TestCase
     public function test_RET_4_cancel_quarantine_line_restores_lot(): void
     {
         $lot = $this->quarantineLot(3);
-        $line = $this->linesOf($this->send([new SupplierReturnLineData(productId: $this->brufen['product_id'], reason: 'damaged', quarantineLotId: (int) $lot->id)]))[0];
+        $line = $this->linesOf($this->sendReturn([new SupplierReturnLineData(productId: $this->brufen['product_id'], reason: 'damaged', quarantineLotId: (int) $lot->id)]))[0];
 
         // A lot goes back whole (Q-179).
         $this->assertSame('part_of_lot', $this->refused(fn () => $this->returns(fn (SupplierReturns $r, User $u) => $r->cancel((int) $line->id, 1, $u))));
@@ -341,10 +341,11 @@ class SupplierReturnsTest extends TestCase
 
     public function test_RET_4_open_claims_list_age_and_value(): void
     {
-        Carbon::setTestNow('2026-12-01 09:00:00');
-        $old = $this->linesOf($this->send([$this->line(2, 'expired')]))[0];
-        Carbon::setTestNow('2026-12-15 10:00:00');
-        [$closed, $fresh] = $this->linesOf($this->send([$this->line(1, 'damaged'), $this->line(3, 'recalled')]));
+        $oldReturn = $this->sendReturn([$this->line(2, 'expired')]);
+        $old = $this->linesOf($oldReturn)[0];
+        // Sent 14 days ago (documents and returns take the database clock).
+        $this->fixture()->update("update supplier_returns set returned_at = returned_at - interval '14 days' where document_id = ?", [$oldReturn]);
+        [$closed, $fresh] = $this->linesOf($this->sendReturn([$this->line(1, 'damaged'), $this->line(3, 'recalled')]));
         $this->returns(fn (SupplierReturns $r, User $u) => $r->credit((int) $closed->id, 800, 0, 'CN-1', '2026-12-15', $u));
 
         $open = $this->returns(fn (SupplierReturns $r, User $u) => $r->openLines($u));
