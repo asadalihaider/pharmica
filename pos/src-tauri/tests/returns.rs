@@ -29,8 +29,8 @@
 mod support;
 
 use pharmica_pos::{
-    Error, ExchangeCredit, NoBillReturnInput, ReturnInput, ReturnLineInput,
-    SaleInput, SaleLineInput,
+    Error, ExchangeCredit, NoBillReturnInput, ReturnInput, ReturnLineInput, SaleInput,
+    SaleLineInput,
 };
 use serde_json::{json, Value};
 use support::*;
@@ -63,7 +63,10 @@ fn bill_item(
     udhaar_paisa: i64,
     lines: Vec<Value>,
 ) -> Value {
-    let total: i64 = lines.iter().map(|l| l["paid_paisa"].as_i64().unwrap()).sum();
+    let total: i64 = lines
+        .iter()
+        .map(|l| l["paid_paisa"].as_i64().unwrap())
+        .sum();
     json!({
         "doc_id": doc_id,
         "device_id": OTHER_DEVICE,
@@ -175,7 +178,11 @@ fn test_RET_1_find_bill_from_store_bills_and_own_bills() {
 
     // A bill of this counter is found at once, before it syncs.
     let sale = rig.sell(3);
-    let own = rig.pos().find_bill(&sale.receipt_number).unwrap().expect("own bill");
+    let own = rig
+        .pos()
+        .find_bill(&sale.receipt_number)
+        .unwrap()
+        .expect("own bill");
     assert_eq!(own.doc_id, sale.doc_id);
     assert_eq!(own.device_id, DEVICE_ID);
     assert!(own.own);
@@ -213,7 +220,12 @@ fn test_RET_1_return_refund_from_paid_amount_with_remainder_on_last_return() {
     assert_eq!(doc["doc_type"], json!("return"));
     assert_eq!(doc["schema_version"], json!(1));
     let body = &doc["body"];
-    let mut keys: Vec<&str> = body.as_object().unwrap().keys().map(String::as_str).collect();
+    let mut keys: Vec<&str> = body
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
     keys.sort();
     assert_eq!(
         keys,
@@ -238,7 +250,10 @@ fn test_RET_1_return_refund_from_paid_amount_with_remainder_on_last_return() {
     assert_eq!(line["quantity_base_units"], json!(1));
     assert_eq!(line["refund_paisa"], json!(33));
     assert_eq!(line["line_id"].as_str().unwrap().as_bytes()[14], b'7');
-    assert_eq!(body["tenders"], json!([{ "method": "cash", "amount_paisa": -33 }]));
+    assert_eq!(
+        body["tenders"],
+        json!([{ "method": "cash", "amount_paisa": -33 }])
+    );
     assert_eq!(body["cash_rounding_paisa"], json!(0));
     assert_eq!(body["total_paisa"], json!(-33));
 
@@ -262,11 +277,21 @@ fn test_RET_1_return_capped_at_remaining_quantity() {
     let mut rig = rig_with_store_bill(3, 300, 2);
     let before = held_count(&mut rig);
 
-    for lines in [vec![(LINE_A, 2)], vec![(LINE_A, 0)], vec![(LINE_B, 1)], vec![]] {
+    for lines in [
+        vec![(LINE_A, 2)],
+        vec![(LINE_A, 0)],
+        vec![(LINE_B, 1)],
+        vec![],
+    ] {
         let refused = rig.pos().record_return(&returning(STORE_BILL, &lines));
-        assert!(matches!(refused, Err(Error::Invalid(_))), "{lines:?}: {refused:?}");
+        assert!(
+            matches!(refused, Err(Error::Invalid(_))),
+            "{lines:?}: {refused:?}"
+        );
     }
-    let unknown = rig.pos().record_return(&returning("B2-W4-E1-999999", &[(LINE_A, 1)]));
+    let unknown = rig
+        .pos()
+        .record_return(&returning("B2-W4-E1-999999", &[(LINE_A, 1)]));
     assert!(matches!(unknown, Err(Error::Invalid(_))));
     assert_eq!(held_count(&mut rig), before, "a refusal saves nothing");
 
@@ -275,7 +300,9 @@ fn test_RET_1_return_capped_at_remaining_quantity() {
         .record_return(&returning(STORE_BILL, &[(LINE_A, 1)]))
         .expect("the last unit");
     assert_eq!(done.refund_paisa, 100);
-    let again = rig.pos().record_return(&returning(STORE_BILL, &[(LINE_A, 1)]));
+    let again = rig
+        .pos()
+        .record_return(&returning(STORE_BILL, &[(LINE_A, 1)]));
     assert!(matches!(again, Err(Error::Invalid(_))));
 }
 
@@ -284,7 +311,14 @@ fn test_RET_1_return_udhaar_part_lowers_khata_rest_in_cash() {
     let mut rig = Rig::at_t0();
     serve_customers(
         &rig.server,
-        vec![credit_limit_item(IMRAN, "Imran Ali", None, None, 1_000_000, 600)],
+        vec![credit_limit_item(
+            IMRAN,
+            "Imran Ali",
+            None,
+            None,
+            1_000_000,
+            600,
+        )],
     );
     rig.server.with(|s| {
         s.changes["bills"] = json!([bill_item(
@@ -313,7 +347,10 @@ fn test_RET_1_return_udhaar_part_lowers_khata_rest_in_cash() {
             { "method": "cash", "amount_paisa": -100 }
         ])
     );
-    assert_eq!(body["customer"], json!({ "kind": "existing", "customer_id": IMRAN }));
+    assert_eq!(
+        body["customer"],
+        json!({ "kind": "existing", "customer_id": IMRAN })
+    );
     assert_eq!(body["total_paisa"], json!(-700));
 
     let balance = rig
@@ -334,7 +371,10 @@ fn test_RET_1_return_udhaar_part_lowers_khata_rest_in_cash() {
     assert_eq!(rest.khata_refund_paisa, 0);
     assert_eq!(rest.cash_refund_paisa, 300);
     let body = held_document(rig.pos(), &rest.doc_id)["body"].clone();
-    assert_eq!(body["tenders"], json!([{ "method": "cash", "amount_paisa": -300 }]));
+    assert_eq!(
+        body["tenders"],
+        json!([{ "method": "cash", "amount_paisa": -300 }])
+    );
     assert!(body.get("customer").is_none());
 }
 
@@ -353,7 +393,11 @@ fn test_RET_1_offline_refunds_capped_per_shift() {
         )]);
     });
     rig.pos().sync().unwrap();
-    assert_eq!(rig.pos().offline_refund_left().unwrap(), None, "no cap online");
+    assert_eq!(
+        rig.pos().offline_refund_left().unwrap(),
+        None,
+        "no cap online"
+    );
 
     go_offline(&mut rig);
     assert_eq!(rig.pos().offline_refund_left().unwrap(), Some(5_000));
@@ -363,7 +407,9 @@ fn test_RET_1_offline_refunds_capped_per_shift() {
     assert_eq!(rig.pos().offline_refund_left().unwrap(), Some(2_000));
 
     let before = held_count(&mut rig);
-    let over = rig.pos().record_return(&returning(STORE_BILL, &[(LINE_A, 30)]));
+    let over = rig
+        .pos()
+        .record_return(&returning(STORE_BILL, &[(LINE_A, 30)]));
     assert!(matches!(over, Err(Error::Invalid(_))), "{over:?}");
     assert_eq!(held_count(&mut rig), before);
     rig.pos()
@@ -415,9 +461,16 @@ fn test_RET_1_exchange_saved_as_one_return_document() {
     assert_eq!(new_line["quantity_base_units"], json!(5));
     assert_eq!(new_line["line_amount_paisa"], json!(500));
     assert_eq!(new_line["item"]["pack_id"], json!(PACK_ID));
-    assert_eq!(body["tenders"], json!([{ "method": "cash", "amount_paisa": 300 }]));
+    assert_eq!(
+        body["tenders"],
+        json!([{ "method": "cash", "amount_paisa": 300 }])
+    );
     assert_eq!(body["total_paisa"], json!(300));
-    assert_eq!(rig.pos().stock(PRODUCT_ID).unwrap(), 95, "new units leave the shelf");
+    assert_eq!(
+        rig.pos().stock(PRODUCT_ID).unwrap(),
+        95,
+        "new units leave the shelf"
+    );
     assert_eq!(remaining(&mut rig, STORE_BILL, LINE_A), 0);
 
     // An exchange worth less than the return pays back the difference in cash.
@@ -435,7 +488,10 @@ fn test_RET_1_exchange_saved_as_one_return_document() {
     let done = rig.pos().complete_sale(&sale).unwrap();
     assert_eq!(done.total_paisa, -100);
     let body = held_document(rig.pos(), &done.doc_id)["body"].clone();
-    assert_eq!(body["tenders"], json!([{ "method": "cash", "amount_paisa": -100 }]));
+    assert_eq!(
+        body["tenders"],
+        json!([{ "method": "cash", "amount_paisa": -100 }])
+    );
     assert_eq!(body["total_paisa"], json!(-100));
 }
 
@@ -460,8 +516,14 @@ fn test_RET_1_store_bills_older_than_90_days_dropped() {
             vec![bill_line(LINE_B, 1, 100, 0)],
         ),
     ]);
-    assert!(rig.pos().find_bill("B2-W4-E1-000001").unwrap().is_none(), "91 days old");
-    assert!(rig.pos().find_bill("B2-W4-E1-000002").unwrap().is_some(), "89 days old");
+    assert!(
+        rig.pos().find_bill("B2-W4-E1-000001").unwrap().is_none(),
+        "91 days old"
+    );
+    assert!(
+        rig.pos().find_bill("B2-W4-E1-000002").unwrap().is_some(),
+        "89 days old"
+    );
 
     // Two days on, the next pull drops it.
     rig.advance(2 * DAY);
@@ -485,9 +547,19 @@ fn test_RET_2_return_without_bill_needs_reason_and_approval() {
         approval_id: approval_id.to_string(),
     };
 
-    for (reason, approval) in [("", APPROVAL_ID), ("lost", APPROVAL_ID), ("damaged", ""), ("damaged", "not-a-uuid")] {
-        let refused = rig.pos().record_return_without_bill(&input(reason, approval));
-        assert!(matches!(refused, Err(Error::Invalid(_))), "{reason} {approval}: {refused:?}");
+    for (reason, approval) in [
+        ("", APPROVAL_ID),
+        ("lost", APPROVAL_ID),
+        ("damaged", ""),
+        ("damaged", "not-a-uuid"),
+    ] {
+        let refused = rig
+            .pos()
+            .record_return_without_bill(&input(reason, approval));
+        assert!(
+            matches!(refused, Err(Error::Invalid(_))),
+            "{reason} {approval}: {refused:?}"
+        );
     }
     assert_eq!(held_count(&mut rig), 0);
 
@@ -499,7 +571,12 @@ fn test_RET_2_return_without_bill_needs_reason_and_approval() {
     assert_eq!(done.refund_paisa, 300);
     assert_eq!(done.cash_refund_paisa, 300);
     let body = held_document(rig.pos(), &done.doc_id)["body"].clone();
-    let mut keys: Vec<&str> = body.as_object().unwrap().keys().map(String::as_str).collect();
+    let mut keys: Vec<&str> = body
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
     keys.sort();
     assert_eq!(
         keys,
@@ -524,8 +601,15 @@ fn test_RET_2_return_without_bill_needs_reason_and_approval() {
     assert_eq!(line["product_id"], json!(PRODUCT_ID));
     assert_eq!(line["quantity_base_units"], json!(3));
     assert_eq!(line["refund_paisa"], json!(300));
-    assert_eq!(body["tenders"], json!([{ "method": "cash", "amount_paisa": -300 }]));
-    assert_eq!(rig.pos().stock(PRODUCT_ID).unwrap(), 100, "into quarantine, not the shelf");
+    assert_eq!(
+        body["tenders"],
+        json!([{ "method": "cash", "amount_paisa": -300 }])
+    );
+    assert_eq!(
+        rig.pos().stock(PRODUCT_ID).unwrap(),
+        100,
+        "into quarantine, not the shelf"
+    );
 }
 
 #[test]
@@ -535,14 +619,22 @@ fn test_RET_3_cancel_only_unsynced_own_bill_with_reason() {
     let sale = rig.sell(3);
     assert_eq!(rig.pos().stock(PRODUCT_ID).unwrap(), 97);
 
-    let no_reason = rig.pos().cancel_sale(CASHIER_USER_ID, &sale.receipt_number, "  ");
+    let no_reason = rig
+        .pos()
+        .cancel_sale(CASHIER_USER_ID, &sale.receipt_number, "  ");
     assert!(matches!(no_reason, Err(Error::Invalid(_))));
-    let other_counter = rig.pos().cancel_sale(CASHIER_USER_ID, STORE_BILL, "wrong bill");
+    let other_counter = rig
+        .pos()
+        .cancel_sale(CASHIER_USER_ID, STORE_BILL, "wrong bill");
     assert!(matches!(other_counter, Err(Error::Invalid(_))));
 
     let done = rig
         .pos()
-        .cancel_sale(CASHIER_USER_ID, &sale.receipt_number, "Typed the wrong pack")
+        .cancel_sale(
+            CASHIER_USER_ID,
+            &sale.receipt_number,
+            "Typed the wrong pack",
+        )
         .expect("cancel");
     assert_eq!(done.refund_paisa, 300);
     assert_eq!(done.cash_refund_paisa, 300);
@@ -558,16 +650,30 @@ fn test_RET_3_cancel_only_unsynced_own_bill_with_reason() {
             "total_paisa": -300
         })
     );
-    assert_eq!(rig.pos().stock(PRODUCT_ID).unwrap(), 100, "back on the shelf");
-    assert!(rig.pos().find_bill(&sale.receipt_number).unwrap().unwrap().voided);
-    let twice = rig.pos().cancel_sale(CASHIER_USER_ID, &sale.receipt_number, "again");
+    assert_eq!(
+        rig.pos().stock(PRODUCT_ID).unwrap(),
+        100,
+        "back on the shelf"
+    );
+    assert!(
+        rig.pos()
+            .find_bill(&sale.receipt_number)
+            .unwrap()
+            .unwrap()
+            .voided
+    );
+    let twice = rig
+        .pos()
+        .cancel_sale(CASHIER_USER_ID, &sale.receipt_number, "again");
     assert!(matches!(twice, Err(Error::Invalid(_))));
 
     // A synced bill is voided, not cancelled.
     rig.server.with(|s| s.online = true);
     let synced = rig.sell(1);
     rig.pos().sync().unwrap();
-    let late = rig.pos().cancel_sale(CASHIER_USER_ID, &synced.receipt_number, "late");
+    let late = rig
+        .pos()
+        .cancel_sale(CASHIER_USER_ID, &synced.receipt_number, "late");
     assert!(matches!(late, Err(Error::Invalid(_))));
 }
 
@@ -577,9 +683,12 @@ fn test_RET_3_void_needs_online_approval() {
     let sale = rig.sell(4);
 
     // Not synced yet: it is cancelled, not voided.
-    let unsynced = rig
-        .pos()
-        .void_sale(CASHIER_USER_ID, &sale.receipt_number, "customer left", APPROVAL_ID);
+    let unsynced = rig.pos().void_sale(
+        CASHIER_USER_ID,
+        &sale.receipt_number,
+        "customer left",
+        APPROVAL_ID,
+    );
     assert!(matches!(unsynced, Err(Error::Invalid(_))));
     rig.pos().sync().unwrap();
 
@@ -606,12 +715,19 @@ fn test_RET_3_void_needs_online_approval() {
         })
     );
 
-    let no_approval = rig.pos().void_sale(CASHIER_USER_ID, &sale.receipt_number, "left", "");
+    let no_approval = rig
+        .pos()
+        .void_sale(CASHIER_USER_ID, &sale.receipt_number, "left", "");
     assert!(matches!(no_approval, Err(Error::Invalid(_))));
 
     let done = rig
         .pos()
-        .void_sale(CASHIER_USER_ID, &sale.receipt_number, "customer left", &approval_id)
+        .void_sale(
+            CASHIER_USER_ID,
+            &sale.receipt_number,
+            "customer left",
+            &approval_id,
+        )
         .expect("void");
     assert_eq!(done.refund_paisa, 400);
     let doc = held_document(rig.pos(), &done.doc_id);
@@ -638,14 +754,18 @@ fn test_RET_3_void_needs_online_approval() {
 fn test_PRM_2_approval_refused_offline() {
     let mut rig = Rig::at_t0();
 
-    let unknown = rig.pos().request_approval("discount", MANAGER_USER_ID, MANAGER_PIN);
+    let unknown = rig
+        .pos()
+        .request_approval("discount", MANAGER_USER_ID, MANAGER_PIN);
     assert!(matches!(unknown, Err(Error::Invalid(_))));
 
     rig.server.with(|s| {
         s.approval_status = 403;
         s.approval_error = "wrong_pin".to_string();
     });
-    let wrong = rig.pos().request_approval("return_without_bill", MANAGER_USER_ID, "0000");
+    let wrong = rig
+        .pos()
+        .request_approval("return_without_bill", MANAGER_USER_ID, "0000");
     assert!(
         matches!(&wrong, Err(Error::Server { status: 403, error }) if error == "wrong_pin"),
         "{wrong:?}"
@@ -670,7 +790,14 @@ fn test_SYN_6_shift_close_v4_counts_refunds() {
     let mut rig = Rig::at_t0();
     serve_customers(
         &rig.server,
-        vec![credit_limit_item(IMRAN, "Imran Ali", None, None, 1_000_000, 600)],
+        vec![credit_limit_item(
+            IMRAN,
+            "Imran Ali",
+            None,
+            None,
+            1_000_000,
+            600,
+        )],
     );
     rig.server.with(|s| {
         s.changes["bills"] = json!([bill_item(
@@ -732,8 +859,10 @@ fn test_SYN_6_shift_close_v4_counts_refunds() {
     assert_eq!(body["void_count"], json!(1));
     assert_eq!(body["cancel_count"], json!(1));
     assert_eq!(body["sale_count"], json!(3));
-    assert_eq!(body["tender_totals"], json!([{ "method": "cash", "amount_paisa": 1_200 }]));
+    assert_eq!(
+        body["tender_totals"],
+        json!([{ "method": "cash", "amount_paisa": 1_200 }])
+    );
     assert_eq!(body["expected_cash_paisa"], json!(500));
     assert_eq!(body["variance_paisa"], json!(0));
-
 }
