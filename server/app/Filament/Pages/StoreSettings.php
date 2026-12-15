@@ -4,6 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Modules\Tenancy\DiscountLimit;
 use App\Modules\Tenancy\Models\User;
+use App\Modules\Tenancy\RefundCap;
 use App\Modules\Tenancy\StoreName;
 use App\Modules\Tenancy\TaxProfiles;
 use Filament\Actions\Action;
@@ -20,7 +21,7 @@ use UnitEnum;
 
 /**
  * The owner's store screen: the store's name (Q-146), the tax profile (D10, STK-3, TEN-2; Q-094,
- * Q-110) and the bill discount limit (PRM-2, Q-127). Saved through App\Modules\Tenancy\StoreName,
+ * Q-110), the bill discount limit (PRM-2, Q-127) and the offline refund cap (RET-1, Q-162). Saved through App\Modules\Tenancy\StoreName,
  * TaxProfiles and DiscountLimit; the tax profile applies to invoices posted afterwards.
  *
  * @property-read Schema $form
@@ -51,6 +52,7 @@ class StoreSettings extends Page
             'name' => app(StoreName::class)->current($this->user()),
             'tax_profile' => app(TaxProfiles::class)->current($this->user()),
             'max_discount_percent' => app(DiscountLimit::class)->current($this->user()),
+            'offline_refund_cap_rupees' => app(RefundCap::class)->current($this->user()),
         ]);
     }
 
@@ -79,6 +81,14 @@ class StoreSettings extends Page
                     ->integer()
                     ->minValue(0)
                     ->maxValue(100),
+                TextInput::make('offline_refund_cap_rupees')
+                    ->label('Cash refunds per shift while a counter is offline (Rs)')
+                    ->helperText('Whole rupees. Online refunds have no cap. 0 means no cash refunds while offline.')
+                    ->required()
+                    ->integer()
+                    ->minValue(0)
+                    ->maxValue(RefundCap::MAX_RUPEES)
+                    ->prefix('Rs'),
             ])
             ->statePath('data');
     }
@@ -104,6 +114,7 @@ class StoreSettings extends Page
         app(StoreName::class)->set((string) $data['name'], $this->user());
         app(TaxProfiles::class)->set((string) $data['tax_profile'], $this->user());
         app(DiscountLimit::class)->set((int) $data['max_discount_percent'], $this->user());
+        app(RefundCap::class)->set((int) $data['offline_refund_cap_rupees'], $this->user());
 
         Notification::make()->success()->title('Saved')->send();
     }
