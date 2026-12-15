@@ -1098,4 +1098,16 @@ Shell (cargo test):
 - `test_SAF_2_reference_mrp_in_price_when_it_counts`
 - `test_SAF_2_no_shelf_row_prices_at_reference_mrp`
 
+Added after Q-176 (owner, 2026-12-15): the store switch `batches_at_receiving` (off: receiving as before, no lots); counters report `X-Shell-Version` and `X-Shell-Capabilities: shelf-mrp` on `/sync/state`; `batches` and `shelf_mrps` go only to a device that reported `shelf-mrp`, in full on its first such pull; the Devices screen shows each counter's version and marks those without the fix; a lot correction that names an existing batch merges into it; a batch MRP correction re-sends the batch and `shelf_mrps`.
+
+More tests:
+- `test_STK_2_batches_at_receiving_off_records_no_lots` (server)
+- `test_STK_2_lot_correction_merges_into_existing_batch` (server)
+- `test_STK_2_batch_mrp_correction_resends_batch_and_shelf_mrp` (server)
+- `test_SAF_2_batches_sent_only_to_devices_reporting_shelf_mrp` (server)
+- `test_SAF_2_device_gaining_shelf_mrp_gets_batches_in_full` (server)
+- `test_SAF_2_quick_receive_mrp_keeps_reference_out` (server)
+- `test_SYN_9_devices_screen_shows_shell_version_and_outdated` (server)
+- `test_SAF_2_state_request_reports_shelf_mrp_capability` (shell)
+
 Manual acceptance pending: none beyond earlier slices.
