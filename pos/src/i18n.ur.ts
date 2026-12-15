@@ -477,4 +477,7 @@ export const UR: Record<string, string> = {
   "Within {days} days": "{days} دن کے اندر",
   "Returns are accepted within {days} days of the sale.": "فروخت کے {days} دن کے اندر واپسی ہو سکتی ہے۔",
   "Return items against a bill": "بل پر اشیاء واپس کریں",
+  // Units already returned on a bill's line (owner testing slice 12)
+  "All returned": "سب واپس ہو چکے",
+  "{n} returned": "{n} واپس ہو چکے",
 };
