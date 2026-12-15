@@ -991,3 +991,24 @@ Answer (owner, 2026-12-15): (a), with these changes.
 Other answers: zero or negative stock on hand means every batch is gone, whatever the margin. Batch search shows the date batch records begin and falls back to the product's purchases by supplier and date. Returns store the credit note number and date. A shortfall keeps the line's reason, so the reports show expiry losses apart from rate differences; this needs no new posting-fact category, because the fact points to the line, which carries the reason.
 Order: slice 13a (receiving with batches, together with the counter price fix in point 1, since batches would otherwise overcharge from the first receipt) ships first as its own PR. Slice 13b (Stock screen, batch search, returns to a distributor) follows.
 Status: answered 2026-12-15 by the owner; the RET-4 wording in Q-171 approved by the owner 2026-12-15 and written to ret.md.
+
+## Q-176 Q-175, STK-2, SAF-2, RET-4: conditions on slice 13a and additions to RET-4
+Owner additions (2026-12-15), recorded:
+1. Safe default: a counter keeps the reference MRP in the comparison unless the server has told it to drop it (`shelf_mrps.reference_counts` false), never the reverse. The counter prices from `shelf_mrps` only; a batch arriving alone never changes a price.
+2. Batch entry at receiving stays off for a store until all its counters run the version with the fix (see the open question below).
+3. Corrections (lot split and batch MRP) are in slice 13a. A corrected batch number that matches an existing batch of the product merges into it. A corrected MRP reaches counters as a receipt does (batch and `shelf_mrps` re-sent).
+4. A quick-receive lot with an MRP enters the comparison at its own MRP and does not bring the reference MRP back.
+5. Slice 13b: the Stock screen lists products priced below their newest batch, with the reason (old stock, uncounted, not printed); a shelf check can mark old stock as gone, as for a batch.
+6. Slice 13b, shelf-check batches (replaces "the oldest"): a batch added at a shelf check stays live until sales since the sighting pass the quantity seen plus the margin, or stock reaches zero. It carries its printed MRP and relabels existing stock; it adds nothing to stock on hand.
+7. Expiry warnings stay warnings, never blocks.
+
+RET-4 additions (Claude's wording of the owner's three points, pending owner approval):
+- "No line returns more than is on the shelf in the state it leaves (saleable, or the quarantine lot)."
+- "An open line can be cancelled, which puts its units back in the state they left at the cost held."
+- "The credit and the cost held are on the store's cost basis (ACC-3): an unregistered retailer's include purchase tax, a registered retailer's exclude recoverable input tax. The suggested credit is the line's receipt cost (billed amount after trade discount, plus non-recoverable tax) spread over billed plus bonus units, times the units returned."
+
+Open question (Claude): the server does not know which version a counter runs; counters send no version and no table records it.
+Options (Claude). Recommended first.
+(a) Counters send their shell version on every sync request (a header); the server records it per device. The owner's store screen gets a "Batches at receiving" switch, which can be turned on only when every active counter of the branch has reported the fixed version or later. Until then receiving forms do not ask for batches.
+(b) The same switch, turned on by the owner by hand with a note to update every counter first; no version check.
+Status: open.
