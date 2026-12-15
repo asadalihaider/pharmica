@@ -85,6 +85,7 @@ const billsApi: BillsApi = {
 const returnsApi: ReturnsApi = {
   findBill: (receiptNumber: string) => invoke<FoundBill | null>("find_bill", { receiptNumber }),
   offlineRefundLeft: () => invoke<number | null>("offline_refund_left"),
+  returnWindowDays: () => invoke<number>("return_window_days"),
   recordReturn: (refund: { receipt_number: string; lines: ReturnLine[] }) =>
     invoke<CompletedRefund>("record_return", { refund, utcOffsetMinutes: utcOffsetMinutes() }),
   recordReturnWithoutBill: (refund: NoBillReturn) =>
@@ -767,7 +768,7 @@ export function App() {
       : view === "customers"
         ? t("Khata balances and payments")
         : view === "returns"
-          ? t("Return against a bill within 90 days")
+          ? t("Return items against a bill")
         : `${t("Counter {code}", { code: counter })} · ${t("business date {date}", { date: dateLabel(businessDate) })}`;
 
   const lockFooter = `${lastSync ? t("Synced {time}", { time: clockLabel(lastSync) }) : t("Not synced yet")} · ${shellStatus?.lease_lapsed ? t("licence lapsed") : t("licence valid")}`;
