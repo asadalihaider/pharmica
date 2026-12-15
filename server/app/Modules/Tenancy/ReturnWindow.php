@@ -39,14 +39,15 @@ final class ReturnWindow
             throw new InvalidArgumentException("The return window [{$days}] is not between 1 and ".self::MAX_DAYS.' days.');
         }
 
-        DB::update('update tenants set return_window_days = ? where id = ?', [$days, (int) $by->tenant_id]);
+        $after = $days;
+        $before = (int) DB::selectOne('select return_window_days from tenants where id = ?', [(int) $by->tenant_id])->return_window_days;
+        DB::update('update tenants set return_window_days = ? where id = ?', [$after, (int) $by->tenant_id]);
+        app(SettingChanges::class)->changed('return_window', 'return_window_days', $before, $after, by: $by);
     }
 
     private function authorize(User $by): void
     {
-        if ($by->role !== 'owner') {
-            throw new AuthorizationException('Only the owner can change the store settings.');
-        }
+        app(SettingChanges::class)->authorize($by, 'return_window');
 
         $current = $this->transaction->current();
         if ($current === null) {
