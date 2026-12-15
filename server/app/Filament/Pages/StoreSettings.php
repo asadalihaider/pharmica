@@ -2,7 +2,6 @@
 
 namespace App\Filament\Pages;
 
-use App\Modules\Tenancy\AuditDigestSetting;
 use App\Modules\Tenancy\BatchesAtReceiving;
 use App\Modules\Tenancy\BranchCode;
 use App\Modules\Tenancy\DiscountLimit;
@@ -62,7 +61,6 @@ class StoreSettings extends Page
             'return_window_days' => app(ReturnWindow::class)->current($this->user()),
             'branch_code' => app(BranchCode::class)->current($this->user()),
             'batches_at_receiving' => app(BatchesAtReceiving::class)->current($this->user()),
-            'audit_digest' => app(AuditDigestSetting::class)->current($this->user()),
         ]);
     }
 
@@ -118,16 +116,6 @@ class StoreSettings extends Page
                 Toggle::make('batches_at_receiving')
                     ->label('Batches at receiving')
                     ->helperText('Purchase invoices and quick-receives ask for batch, expiry and printed MRP. Counters price from them once they run the version with the price fix; the Devices screen shows any counter that needs an update, and it keeps charging the reference price until then.'),
-                Select::make('audit_digest')
-                    ->label('Audit digest email to owners')
-                    ->options([
-                        'daily' => 'Daily',
-                        'weekly' => 'Weekly, on Mondays',
-                        'off' => 'Off',
-                    ])
-                    ->helperText('Each day\'s audit log fingerprint, kept in your own inbox, so any later change to the log would show.')
-                    ->required()
-                    ->selectablePlaceholder(false),
             ])
             ->statePath('data');
     }
@@ -156,7 +144,6 @@ class StoreSettings extends Page
         app(RefundCap::class)->set((int) $data['offline_refund_cap_rupees'], $this->user());
         app(ReturnWindow::class)->set((int) $data['return_window_days'], $this->user());
         app(BatchesAtReceiving::class)->set((bool) ($data['batches_at_receiving'] ?? false), $this->user());
-        app(AuditDigestSetting::class)->set((string) $data['audit_digest'], $this->user());
         if (array_key_exists('branch_code', $data) && $data['branch_code'] !== null) {
             app(BranchCode::class)->set((string) $data['branch_code'], $this->user());
         }

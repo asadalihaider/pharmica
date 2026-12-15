@@ -19,9 +19,9 @@ use Illuminate\Support\Carbon;
 use UnitEnum;
 
 /**
- * Netrex support access (PRM-4, Q-187), owner only: give access for 1 hour to 7 days, read-only
- * unless changes are allowed; end it early; and see every sign-in, page and change Netrex staff
- * made, with their names.
+ * Netrex support access (PRM-4, Q-187, Q-188), owner only: give access for 1 hour to 7 days,
+ * read-only unless changes are allowed; end it early; and see each grant. What staff did stays in
+ * the audit trail for Netrex.
  */
 class SupportAccessPage extends Page
 {
@@ -111,24 +111,10 @@ class SupportAccessPage extends Page
             'state' => $g->active ? 'Active' : 'Ended',
         ], $history['grants']);
 
-        $activity = array_map(function (object $e) {
-            $after = $e->after === null ? [] : (array) json_decode($e->after, true);
-
-            return [
-                'at' => self::time($e->occurred_at),
-                'staff' => $e->staff_name ?? '—',
-                'action' => $e->action.($e->outcome === 'refused' ? ' (refused)' : ''),
-                'detail' => $after['path'] ?? ($e->subject_type === null ? null : "{$e->subject_type} {$e->subject_id}"),
-            ];
-        }, $history['activity']);
-
         return [
             Section::make('Access given')
                 ->description('Netrex staff can sign in only while access is active, and only with their own account.')
                 ->schema([self::rows('grants', ['given' => 'Given', 'until' => 'Until', 'changes' => 'Changes', 'reason' => 'Reason', 'state' => 'State'], $grants, 'Netrex has never had access.')]),
-            Section::make('What Netrex staff did')
-                ->description('Every sign-in, page opened and change, newest first.')
-                ->schema([self::rows('activity', ['at' => 'When', 'staff' => 'Staff', 'action' => 'What', 'detail' => 'Where'], $activity, 'Nothing yet.')]),
         ];
     }
 }

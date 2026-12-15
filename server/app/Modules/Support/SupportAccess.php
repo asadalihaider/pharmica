@@ -106,9 +106,10 @@ final class SupportAccess
     }
 
     /**
-     * Every grant, newest first, with who gave it and the staff activity under it, for the owner.
+     * Every grant, newest first, with who gave it, for the owner. Staff page views and changes are not
+     * shown to the owner; they stay in the audit trail for Netrex (PRM-4, Q-188).
      *
-     * @return array{grants: list<object>, activity: list<object>}
+     * @return array{grants: list<object>}
      */
     public function history(User $by): array
     {
@@ -120,13 +121,8 @@ final class SupportAccess
              from support_grants g join users u on u.id = g.granted_by_user_id
              order by g.granted_at desc, g.id desc',
         );
-        $activity = DB::select(
-            'select e.occurred_at, e.action, e.outcome, e.after, e.subject_type, e.subject_id, s.name as staff_name, s.email as staff_email
-             from audit_events e left join staff_users s on s.id = e.staff_user_id
-             where e.staff_user_id is not null order by e.id desc limit 500',
-        );
 
-        return ['grants' => $grants, 'activity' => $activity];
+        return ['grants' => $grants];
     }
 
     private function ensureSupportUser(User $by): void

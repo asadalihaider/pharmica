@@ -2,7 +2,6 @@
 
 namespace App\Providers\Filament;
 
-use App\Filament\Pages\AuditLog;
 use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\BatchSearch;
 use App\Filament\Pages\DailyReport;
@@ -67,7 +66,6 @@ class AdminPanelProvider extends PanelProvider
                 ReconciliationPage::class,
                 PermissionsPage::class, // owner only (Q-186)
                 SupportAccessPage::class, // owner only (Q-187)
-                AuditLog::class, // owner only (Q-184, Q-185)
             ])
             // Receiving, opening stock and counts, owner and manager only (STK-6, STK-7, STK-10, Q-093).
             ->resources([
