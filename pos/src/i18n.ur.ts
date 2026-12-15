@@ -363,4 +363,7 @@ export const UR: Record<string, string> = {
   // A shift left open over several days (SYN-8, Q-159)
   "This shift opened on {date}. Close it and open today's shift.": "یہ شفٹ {date} کو کھلی تھی۔ اسے بند کریں اور آج کی شفٹ کھولیں۔",
   "Go to Shift": "شفٹ پر جائیں",
+  // Customers waiting to sync (Q-160)
+  "Waiting to sync": "سنک کا انتظار",
+  "This customer was added on this counter. Khata payments can be taken after the next sync.": "یہ گاہک اسی کاؤنٹر پر شامل ہوا۔ کھاتے کی ادائیگی اگلے سنک کے بعد لی جا سکے گی۔",
 };
