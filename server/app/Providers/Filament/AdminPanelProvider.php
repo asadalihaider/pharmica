@@ -2,6 +2,8 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Pages\BatchSearch;
+use App\Filament\Pages\Stock;
 use App\Filament\Pages\StoreSettings;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Devices\DeviceResource;
@@ -13,6 +15,7 @@ use App\Filament\Resources\QuickReceives\QuickReceiveResource;
 use App\Filament\Resources\ReceiptLots\ReceiptLotResource;
 use App\Filament\Resources\StockCounts\StockCountResource;
 use App\Filament\Resources\SupplierInvoices\SupplierInvoiceResource;
+use App\Filament\Resources\SupplierReturns\SupplierReturnResource;
 use App\Filament\Resources\Suppliers\SupplierResource;
 use App\Filament\Resources\Users\UserResource;
 use App\Http\Middleware\TenantWebContext;
@@ -46,12 +49,15 @@ class AdminPanelProvider extends PanelProvider
             ->pages([
                 Dashboard::class,
                 StoreSettings::class, // owner only (Q-110)
+                Stock::class, // owner and manager (Q-174)
+                BatchSearch::class,
             ])
             // Receiving, opening stock and counts, owner and manager only (STK-6, STK-7, STK-10, Q-093).
             ->resources([
                 SupplierResource::class,
                 SupplierInvoiceResource::class,
                 QuickReceiveResource::class,
+                SupplierReturnResource::class,
                 ReceiptLotResource::class,
                 OpeningStockResource::class,
                 StockCountResource::class,
