@@ -8,6 +8,7 @@ use App\Modules\Engineering\ChecksummedMigrator;
 use App\Modules\Engineering\Console\CheckRules;
 use App\Modules\Engineering\Console\MigrationChecksumsCommand;
 use App\Modules\Posting\Console\SweepInbox;
+use App\Modules\Reconciliation\Console\ReconcileNightly;
 use App\Modules\Stock\Console\FlagUnmatchedQuickReceives;
 use App\Modules\Stock\Console\ImportCatalog;
 use App\Modules\Stock\Console\RecomputeBalances;
@@ -59,7 +60,7 @@ class AppServiceProvider extends ServiceProvider
         Livewire::setUpdateRoute(fn ($handle, $path) => Route::post($path, $handle)->middleware(['web', 'tenant.web']));
 
         if ($this->app->runningInConsole()) {
-            $this->commands([CheckRules::class, MigrationChecksumsCommand::class, SweepInbox::class, RecomputeBalances::class, FlagUnmatchedQuickReceives::class, CreateEnrolmentCode::class, SetCashierPin::class, CreateTenant::class, SetPaidThrough::class, ImportCatalog::class]);
+            $this->commands([CheckRules::class, MigrationChecksumsCommand::class, SweepInbox::class, RecomputeBalances::class, ReconcileNightly::class, FlagUnmatchedQuickReceives::class, CreateEnrolmentCode::class, SetCashierPin::class, CreateTenant::class, SetPaidThrough::class, ImportCatalog::class]);
         }
     }
 }
