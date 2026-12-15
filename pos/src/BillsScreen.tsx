@@ -6,13 +6,16 @@
 // sync (`refreshKey`, Q-143). Slice 12 (RET-1, RET-3; Q-162): "Return items" opens the bill on
 // the Returns screen; a bill that has not synced can be cancelled with a reason, and a synced one
 // voided with a reason and an approval given online. "Custom range" picks From and To on a
-// calendar, shown as "From – To" with a clear button back to Today (owner, 2026-12-15). Today,
+// calendar, shown as "From – To" with a clear button back to Today (owner, 2026-12-15).
+// Returns, exchanges, cancellations and voids are rows of their own, tagged, with signed totals;
+// a bill shows what it was against and its history, each opening that bill (Q-165, Q-169). Rows
+// show the short number "#000013", the full one on hover (Q-168). Today,
 // Yesterday and the range go by the counter's business date (the open shift's, else the last
 // shift's), so a bill after midnight stays with its shift (Q-145).
 import { type CSSProperties, useCallback, useEffect, useState } from "react";
 import { ApprovalDialog, type ApprovalAction, type ApprovalUser } from "./ApprovalDialog";
 import { DateRangePicker } from "./DateRangePicker";
-import { METHOD_LABELS, addDays, dateLabel, localYmd, timeLabel } from "./format";
+import { METHOD_LABELS, addDays, dateLabel, localYmd, shortNumber, timeLabel } from "./format";
 import { type Translate, useT } from "./i18n";
 import { rupees } from "./SaleScreen";
 
@@ -34,18 +37,41 @@ export type Bill = {
   methods?: string[];
   /** The cashier who made the bill, when the counter knows the name. */
   cashier_name?: string | null;
+  /** "sale", "return", "exchange", "cancel" or "void"; a sale when absent (Q-165). */
+  kind?: string;
+  /** The original bill of a return, exchange, cancellation or void. */
+  against_receipt_number?: string | null;
 };
+
+/** One entry of a bill's history (Q-165): kind "elsewhere" is units another counter took back. */
+export type BillEvent = {
+  kind: string;
+  doc_id: string | null;
+  receipt_number: string | null;
+  occurred_at: string | null;
+  units: number;
+  amount_paisa: number;
+};
+
+type DetailLine = { name: string; quantity_base_units: number; pack_units: number; amount_paisa: number; discount_paisa: number };
+
+/** The tag of a document that is not a sale, as an i18n key. */
+const KIND_TAGS: Record<string, string> = { return: "Return", exchange: "Exchange", cancel: "Cancelled", void: "Voided" };
 
 export type BillDetail = {
   doc_id: string;
   receipt_number: string;
   occurred_at: string;
   business_date: string;
-  lines: { name: string; quantity_base_units: number; pack_units: number; amount_paisa: number; discount_paisa: number }[];
+  lines: DetailLine[];
   discount_paisa: number;
   cash_rounding_paisa: number;
   tenders: { method: string; amount_paisa: number }[];
   total_paisa: number;
+  kind?: string;
+  against_receipt_number?: string | null;
+  returned_lines?: DetailLine[];
+  history?: BillEvent[];
 };
 
 export type BillsApi = {
@@ -118,6 +144,19 @@ function seg(on: boolean): CSSProperties {
       : { background: "transparent", color: "#4A5068", fontWeight: 500 }),
   };
 }
+
+const kindTag: CSSProperties = {
+  fontSize: 11,
+  fontWeight: 600,
+  padding: "1px 7px",
+  borderRadius: 6,
+  color: "#9A4A0A",
+  background: "#FFF3E6",
+  flex: "none",
+};
+
+/** Hidden on screen, read by screen readers and found by searches. */
+const srOnly: CSSProperties = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" };
 
 function pill(ok: boolean): CSSProperties {
   return {
@@ -250,7 +289,25 @@ export function BillsScreen({
     else void reverse(target);
   }
 
+  function openBill(receiptNumber: string | null, docId?: string | null) {
+    const target = (bills ?? []).find((b) => (docId ? b.doc_id === docId : b.receipt_number === receiptNumber));
+    if (!target) {
+      setError(t("Bill {number} is not on this counter.", { number: receiptNumber ?? "" }));
+      return;
+    }
+    setError(null);
+    if (!shown.some((b) => b.doc_id === target.doc_id)) {
+      setSearch("");
+      setRange({ from: target.business_date, to: target.business_date });
+      setDay("range");
+    }
+    setSelected(target.doc_id);
+    setPrinted(null);
+    setReversing(null);
+  }
+
   const bill = shown.find((b) => b.doc_id === selected) ?? null;
+  const billKind = bill?.kind ?? "sale";
   const shownTotal = shown.reduce((sum, b) => sum + BigInt(b.total_paisa), 0n);
   const waiting = shown.filter((b) => !b.synced).length;
   const rangeText = range === null ? "" : `${dateLabel(range.from)} – ${dateLabel(range.to)}`;
@@ -260,7 +317,9 @@ export function BillsScreen({
       : day === "range"
         ? t("from {from} to {to}", { from: range ? dateLabel(range.from) : "", to: range ? dateLabel(range.to) : "" })
         : t(DAYS.find((d) => d.value === day)?.word ?? "");
-  const summary = `${t(shown.length === 1 ? "{n} bill {when}" : "{n} bills {when}", { n: shown.length, when: word })} · ${rupees(shownTotal)}${waiting > 0 ? ` · ${t("{n} waiting to upload", { n: waiting })}` : ""}`;
+  // Sales and exchanges count as bills; the total is net of refunds (Q-165).
+  const billCount = shown.filter((b) => (b.kind ?? "sale") === "sale" || b.kind === "exchange").length;
+  const summary = `${t(billCount === 1 ? "{n} bill {when}" : "{n} bills {when}", { n: billCount, when: word })} · ${rupees(shownTotal)}${waiting > 0 ? ` · ${t("{n} waiting to upload", { n: waiting })}` : ""}`;
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: "flex", gap: 20, padding: "20px 24px" }}>
@@ -363,7 +422,11 @@ export function BillsScreen({
                 }}
                 style={{ width: "100%", display: "grid", gridTemplateColumns: COLUMNS, gap: 10, alignItems: "center", padding: "12px 18px", border: 0, borderBottom: "1px solid #F3F4F8", background: b.doc_id === selected ? "#F6F3FF" : "#FFFFFF", textAlign: "start", fontSize: 14 }}
               >
-                <span style={{ fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{b.receipt_number}</span>
+                <span title={b.receipt_number} style={{ position: "relative", display: "flex", alignItems: "center", gap: 6, minWidth: 0, fontWeight: 500, whiteSpace: "nowrap" }}>
+                  <span style={srOnly}>{b.receipt_number}</span>
+                  <span aria-hidden="true">{shortNumber(b.receipt_number)}</span>
+                  {b.kind && KIND_TAGS[b.kind] && <span style={kindTag}>{t(KIND_TAGS[b.kind])}</span>}
+                </span>
                 <span style={{ color: "#6B7187" }}>{timeLabel(b.occurred_at)}</span>
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{b.customer_name ?? t("Walk-in")}</span>
                 <span style={{ color: "#6B7187" }}>{b.item_count ?? ""}</span>
@@ -400,11 +463,24 @@ export function BillsScreen({
             <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
               <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                 <span style={{ fontSize: 12, color: "#8A90A6" }}>{t("BILL")}</span>
-                <span style={{ fontSize: 18, fontWeight: 600 }}>{bill.receipt_number}</span>
+                <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontSize: 18, fontWeight: 600 }}>{bill.receipt_number}</span>
+                  {KIND_TAGS[billKind] && <span style={kindTag}>{t(KIND_TAGS[billKind])}</span>}
+                </span>
                 <span style={{ fontSize: 13, color: "#6B7187" }}>
                   {dateLabel(bill.occurred_at)}, {timeLabel(bill.occurred_at)}
                   {bill.cashier_name ? ` · ${bill.cashier_name}` : ""}
                 </span>
+                {bill.against_receipt_number && (
+                  <button
+                    type="button"
+                    onClick={() => openBill(bill.against_receipt_number ?? null)}
+                    title={bill.against_receipt_number}
+                    style={{ alignSelf: "flex-start", border: 0, background: "transparent", padding: 0, fontSize: 13, fontWeight: 500, color: "#5536E0" }}
+                  >
+                    {t("Against {number}", { number: shortNumber(bill.against_receipt_number) })}
+                  </button>
+                )}
               </div>
               <span style={pill(bill.synced)}>{bill.synced ? t("Synced") : t("Waiting")}</span>
             </div>
@@ -422,6 +498,45 @@ export function BillsScreen({
                   <span style={{ fontSize: 14, fontWeight: 500 }}>{rupees(BigInt(l.amount_paisa))}</span>
                 </div>
               ))}
+              {(detail?.returned_lines ?? []).map((l, i) => (
+                <div key={`r${i}`} style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "10px 0", borderBottom: "1px solid #F0F1F6" }}>
+                  <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2 }}>
+                    <span style={{ fontSize: 14, fontWeight: 500 }}>{l.name}</span>
+                    <span style={{ fontSize: 12, color: "#9A4A0A" }}>{t("{n} returned", { n: l.quantity_base_units })}</span>
+                  </span>
+                  <span style={{ fontSize: 14, fontWeight: 500, color: "#0E8A5F" }}>{rupees(BigInt(l.amount_paisa))}</span>
+                </div>
+              ))}
+              {(detail?.history ?? []).length > 0 && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "12px 0 4px" }}>
+                  <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: ".5px", color: "#8A90A6" }}>{t("HISTORY")}</span>
+                  <ul aria-label={t("History")} style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+                    {(detail?.history ?? []).map((h, i) => (
+                      <li key={i} style={{ fontSize: 13 }}>
+                        {h.kind === "elsewhere" ? (
+                          <span style={{ color: "#6B7187" }}>{t(h.units === 1 ? "{n} unit returned at another counter" : "{n} units returned at another counter", { n: h.units })}</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openBill(h.receipt_number, h.doc_id)}
+                            title={h.receipt_number ?? undefined}
+                            style={{ width: "100%", display: "flex", gap: 8, alignItems: "baseline", border: 0, borderRadius: 8, background: "#F8F8FC", padding: "8px 10px", textAlign: "start", fontSize: 13 }}
+                          >
+                            <span style={{ flex: 1, fontWeight: 500, color: "#5536E0" }}>
+                              {t(KIND_TAGS[h.kind] ?? h.kind)} {shortNumber(h.receipt_number ?? "")}
+                            </span>
+                            <span style={{ color: "#6B7187" }}>
+                              {t(h.units === 1 ? "{n} unit" : "{n} units", { n: h.units })}
+                              {h.occurred_at ? ` · ${timeLabel(h.occurred_at)}` : ""}
+                            </span>
+                            <span style={{ fontWeight: 500 }}>{rupees(BigInt(h.amount_paisa))}</span>
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {detail && detail.discount_paisa > 0 && (
                 <div style={{ display: "flex", justifyContent: "space-between", padding: "10px 0", fontSize: 13, color: "#6B7187" }}>
                   <span>{t("Discount")}</span>
@@ -457,17 +572,17 @@ export function BillsScreen({
               {printed === bill.doc_id ? t("Printed ✓") : t("Reprint receipt")}
             </button>
             <div style={{ display: "flex", gap: 8 }}>
-              {onReturn && (
+              {onReturn && (billKind === "sale" || billKind === "exchange") && (
                 <button type="button" onClick={() => onReturn(bill.receipt_number)} style={{ ...sideButton, flex: 1 }}>
                   {t("Return items")}
                 </button>
               )}
-              {!bill.synced && api.cancel && (
+              {billKind === "sale" && !bill.synced && api.cancel && (
                 <button type="button" onClick={() => { setReversing("cancel"); setError(null); }} style={{ ...sideButton, flex: 1, color: "#D6334F" }}>
                   {t("Cancel bill")}
                 </button>
               )}
-              {bill.synced && api.voidBill && (
+              {billKind === "sale" && bill.synced && api.voidBill && (
                 <button type="button" onClick={() => { setReversing("void"); setError(null); }} style={{ ...sideButton, flex: 1, color: "#D6334F" }}>
                   {t("Void bill")}
                 </button>
