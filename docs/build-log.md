@@ -1378,3 +1378,11 @@ Changed in the plan while building:
 - **Shell and POS:** no change.
 
 Checks: server 401 tests, pint, `rules:check` (37 required rules have tests) and migration checksums pass. The dev database has migration 000029. `reconcile:nightly` on the dev data closed 13 Dec (all shifts closed) and found no differences.
+
+**Owner testing on dev (2026-12-15).** The returns page showed unstyled, along with three other problems. They were fixed with tests first: fix 4, a new test `test_ACC_5_exchange_where_customer_pays_is_not_a_refund`, and fix 5.
+- The report pages had used hand-written HTML with Tailwind classes that Filament's stylesheet does not include. All five are rebuilt with Filament's own sections, labelled figures and tables.
+- The date filters now show the dates in use.
+- An exchange where the customer pays more showed as a negative refund. Returns and the daily report now split refunds from "customer paid".
+- Reconciliation differences name the product, customer or distributor.
+
+Checks after the fixes: server 402 tests, pint, `rules:check` and migration checksums pass.
