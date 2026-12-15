@@ -881,3 +881,35 @@ Answer (owner, 2026-12-15): (a).
 - **Rule edit 2026-12-15** (owner's instruction): SYN-3 now says the owner may rename the branch code (1 to 6 capital letters or digits, unique in the store); a counter uses the new code for receipts it makes after its next sync, and earlier receipts keep their numbers.
 - **Contract amendment**: the application role gets `UPDATE (code)` on `branches`; the owner renames the store's branch on the store screen (a store with more than one branch is refused, multi-branch being deferred); `/sync/state` sends `branch_code` on every response and the counter keeps it in its identity. Codes are stored in capitals; "dha" is saved as "DHA".
 Status: answered 2026-12-15 by the owner.
+
+## Q-165 RET-1, RET-3, SYN-5: returns and exchanges on the Bills screen and in today's totals
+Question (owner testing slice 12, 2026-12-15): an exchange (one `return` document, Q-162) does not appear on the Bills screen, and the top bar's "today" bill count and takings ignore it and every refund. A bill that was returned against or exchanged shows nothing about it.
+Options (Claude). Recommended first.
+(a) The Bills screen lists returns, exchanges, cancellations and voids as rows of their own, each marked (Return, Exchange, Cancelled, Voided) with its signed total ("− Rs 145"). The right side of a bill shows a short history under its lines: "Return B1-W1-E1-000013 · 2 items · − Rs 145 · 15 Dec 14:20", "Exchanged on B1-W1-E1-000014", "Voided". It also shows the original bill on a return or exchange ("Against B1-W1-E1-000011"), each a link that opens that bill. This counter's own documents come from what it holds. Another counter's returns against this bill come from the store bills feed: returned units only, no receipt numbers.
+The top bar's "today" figure becomes net: sales plus exchanges, less refunds. The bill count counts sales and exchanges. Underneath, a second line reads "Refunds − Rs X". The shift close already shows refunds (SYN-6).
+(b) As (a), but the history shows only this counter's own documents. The bills feed stays as it is.
+(c) Leave the Bills screen to sales only and add the history later.
+
+## Q-166 RET-1: return figures on the Returns screen
+Question (owner, 2026-12-15): should the Returns screen show figures, as the Customers screen does?
+(a) Three tiles above the search: returns today (count), refunded today (cash and khata), exchanges today. All come from this counter's documents of the open shift's business date. Under them sit the day's returns, newest first, each opening its bill. Nothing is added to the server or the sync.
+(b) Tiles only.
+(c) No figures on the counter. Returns are reported on the web only.
+
+## Q-167 RET-1, ACC-2: returns report in the back office
+Question (owner, 2026-12-15): the back office has the Quarantine screen (Q-162) but no returns report.
+(a) In the next web slice (reports and reconciliation, ACC-2), a Returns report: a date range, then every return, exchange, void and cancellation with counter, cashier, approver, reason, refund (cash and khata) and flags (DOUBLE_REFUND, APPROVAL_MISSING, SELF_APPROVAL), plus totals by day and by cashier. Not built in slice 12.
+(b) A simple list now in slice 12 (date range, document, counter, refund, flags), and the full report in the reports slice.
+
+## Q-168 SYN-3, Q-164: receipt numbers shorter and without dashes
+Question (owner, 2026-12-15): `B1-W1-E1-000013` is long, so it wraps on the counter. Could a receipt number be a date and a serial with no dashes, with a default and a per-branch setting?
+Background: SYN-3 builds the number from branch, counter, install epoch and sequence so that two counters, or a restored PC, never print the same number while offline. A date and serial alone would repeat across counters ("15120001" on both W1 and W2), and a restore would reuse numbers, unless every counter took numbers from the server, which offline selling cannot do.
+Options (Claude). Recommended first.
+(a) Keep the number as it is in the data. On screens, show the short form where space is tight: "#000013" on the sale screen's exchange row (done) and on lists, with the full number on hover and on the receipt. Search accepts the short form for this counter's own bills ("13" or "000013" finds B1-W1-E1-000013).
+(b) A printed format without dashes, `B1W1E1000013`, the same parts run together. It stays unique. Search accepts both forms.
+(c) A date-based format, `{prefix}{YYMMDD}{counter}{serial}`, e.g. `DHA2612151013`: prefix (Q-164), date, counter number, then a serial that restarts each day per counter and install. It stays unique only while the counter number and the install epoch are kept inside it, so it is not much shorter. This is a SYN-3 rule change and a new receipt format version.
+Rule edit needed for (b) or (c): SYN-3. (a) needs none.
+
+## Q-169 RET-1: a bill's link to its exchange
+Question (owner, 2026-12-15): bill 14 (an exchange) can be returned, but nothing shows that it came from bill 11.
+Covered by Q-165 (a): the exchange shows "Against B1-W1-E1-000011", and bill 11 shows "Exchanged on B1-W1-E1-000014". Answer here only if the owner wants it handled differently from Q-165.
