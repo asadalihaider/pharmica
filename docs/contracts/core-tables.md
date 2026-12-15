@@ -1042,11 +1042,19 @@ Insert-only. One row per tenant per closed day (Q-185). Tenant-level, like `tena
 - `sha256` = SHA-256 of `previous_sha256`, then the SHA-256 of each audit row's line in `id` order (rows with `occurred_at` in the window), then each `inbox.sha256` in `id` order (rows with `received_at` in the window). An audit row's line is the UTF-8 text PostgreSQL gives for `json_build_array(id, to_char(occurred_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US'), actor_user_id, staff_user_id, device_id, action, outcome, reason, subject_type, subject_id, before, after)::text`. This line is internal to the chain; it is not a document hash (TXN-2).
 - Index `inbox (tenant_id, received_at)` for the windows.
 - `audit:chain` (nightly, 02:15 Asia/Karachi) closes every day before today that has no window, oldest first, from the tenant's first audit or inbox row (or yesterday). Days with no rows are chained too. No lock is taken on writes.
-- `audit:verify` and the Audit page recompute every window and report the first that differs.
+- `audit:verify` recomputes every window and reports the first that differs.
+- The audit trail has no tenant screen (Q-188). `audit:trail --tenant --staff` lists a tenant's events for an enabled staff member, only while that tenant has an active support grant; each listing is an audit event `audit.view` carrying `staff_user_id`.
 
-### `tenants.audit_digest`
+### `tenants.activity_summary`
 
-text, `CHECK IN ('daily','weekly','off')`, default `'daily'` (Q-185). The owner sets it on the store screen (column `UPDATE` for the application role). After `audit:chain`, the digest email (each closed day's date, hash, counts and support sessions) goes to the tenant's enabled owners: daily for yesterday, or on Mondays for the last 7 days. Sending is an audit event `audit.digest_sent`.
+text, `CHECK IN ('off','daily','weekly')`, default `'off'` (Q-185, Q-188; was `audit_digest`, renamed by migration 000032). A premium setting: Netrex sets it with `tenant:activity-summary --tenant --frequency`, run as the owner role. The application role cannot change it and the store screen does not show it.
+
+After `audit:chain`, one email goes to the tenant's enabled owners:
+- `off`: on Mondays, the fingerprints (each closed day's date and hash) for the last 7 days;
+- `weekly`: on Mondays, the activity summary for the last 7 days with their fingerprints;
+- `daily`: every day, the activity summary for yesterday with its fingerprint.
+
+The activity summary counts, over the period's business dates or event times (Asia/Karachi): sales and their net total; returns and exchanges, voids and cancellations; wrong PINs, failed sign-ins and other refused actions; back-office stock documents; store setting changes; users added or disabled; support grants. Sending is an audit event `audit.digest_sent`.
 
 ### `role_permissions`
 
@@ -1067,7 +1075,7 @@ Tenant-level. The owner's choices per role (PRM-1, Q-186). A missing row means t
   - `stock_and_purchases` (suppliers, invoices, quick-receives, counts, opening stock, stock screen, batch search, products, receipt lots): yes / no / no;
   - `supplier_returns`, `supplier_payments`, `customers`, `promo_codes`, `reports` (including the reconciliation screen), `set_pins`, `devices`: yes / no / no;
   - `run_reconciliation`: no / no / no.
-- Owner-only, and never in this table: store settings, users and roles, permissions, support access and the audit log.
+- Owner-only, and never in this table: store settings, users and roles, permissions and support access. The audit trail is not a tenant screen (Q-188).
 - The `support` role holds every permission in the list and none of the owner-only screens (PRM-4).
 
 ### `staff_users`
@@ -1084,7 +1092,7 @@ Global, not tenant-owned and without row-level security; read-only to the applic
 | `disabled_at` | timestamptz | yes | PRM-4 |
 | `created_at` | timestamptz | no | PRM-4 |
 
-- Created by `staff:create` and disabled by `staff:disable`, operator commands run as the owner role. Super admin has no business-data screens; it enters a store only through a grant, as support does.
+- Created by `staff:create` and disabled by `staff:disable`, operator commands run as the owner role. Super admin has no business-data screens; it enters a store, or reads its audit trail, only through a grant, as support does.
 
 ### `support_grants`
 
@@ -1106,6 +1114,7 @@ Tenant-level. Access the owner gives Netrex staff (PRM-4, Q-187).
 - A grant is active while `ended_at` is null and `now() < ends_at`. Only the owner grants or ends one.
 - An enabled staff user signs in on the store's login page while a grant is active and acts as the tenant's `support` user. Each tenant has one such user (`users.role = 'support'`), created with the first grant, with an unusable password and no PIN. It cannot sign in itself, is hidden from the Users screen and is never sent to counters.
 - Each request checks the grant and ends the session once it is no longer active. Under a read-only grant the request's transaction is `READ ONLY`. Sign-ins and page views are audit events carrying `staff_user_id` (page views on the audit connection).
+- The owner's Support access page lists the grants (given when and by whom, until when, read-only or changes, reason, active or ended). It does not list staff page views or changes; those stay in the audit trail for Netrex (Q-188).
 - `users.role` gains `support`; `app.user_role` may be `support`.
 
 ## 20. Not in this contract

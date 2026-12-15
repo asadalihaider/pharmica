@@ -66,7 +66,7 @@ RX-3: not_yet
 RX-4: not_yet
 RX-5: not_yet
 
-AUD-1: required # events, refusals, daily hash chain and digest (Q-184, Q-185)
+AUD-1: required # events, refusals, daily hash chain, fingerprint email, Netrex-only trail (Q-184, Q-185, Q-188)
 
 TEN-1: required
 TEN-2: required

@@ -1521,3 +1521,17 @@ All tests in the list pass. Tests first: "Slice 15 tests", then three fixes:
 Checks: server 431 tests, pint, `rules:check` (39 required rules have tests) and migration checksums pass. The dev database has migrations 000030 and 000031. On the dev data, `audit:chain` closed one window and `audit:verify` found the chain intact.
 
 Owner tested on the dev server (2026-12-15). PR #21 opened for review. Follow-up Q-188: the audit log and digest move to Netrex (internal use; the digest is premium, set per tenant, hourly, daily or weekly).
+
+#### Q-188 changes in this PR (2026-12-15)
+
+The owner moved the audit trail to Netrex and made the activity summary premium (Q-188). Done in PR #21 before merge, rules first:
+- AUD-1, PRM-4, traceability and core-tables §19f updated.
+- Migration `000032` renames `tenants.audit_digest` to `activity_summary` (off, daily or weekly; default off) and removes the application role's `UPDATE` on it.
+- The owner's Audit log page and the store screen's digest setting are removed. The Support access page lists grants only.
+- Commands: `tenant:activity-summary --tenant --frequency` and `audit:trail --tenant --staff`.
+
+Tests changed (replacing `test_AUD_1_digest_email_daily_weekly_or_off`, `test_AUD_1_audit_page_is_owner_only_and_checks_chain` and `test_PRM_4_support_activity_audited_and_shown_to_owner`; the store-setting part of `test_AUD_1_user_pin_and_store_setting_changes_logged` loses the digest):
+- `test_AUD_1_fingerprints_emailed_weekly_to_every_owner`
+- `test_AUD_1_activity_summary_daily_or_weekly_set_by_netrex`
+- `test_AUD_1_audit_trail_not_a_tenant_screen_netrex_reads_it_under_grant`
+- `test_PRM_4_support_activity_audited_owner_sees_grants_only`
