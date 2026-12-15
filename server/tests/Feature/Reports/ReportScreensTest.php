@@ -128,6 +128,7 @@ class ReportScreensTest extends TestCase
         $text = $this->pageText($this->acme, $this->manager, '/admin/reconciliation');
         $this->assertStringContainsString('Stock quantities', $text);
         $this->assertStringContainsString("product {$this->brufen['product_id']} saleable", $text);
+        $this->assertStringContainsString('Brufen 400mg', $text, 'the product is named');
 
         $this->onPanel($this->acme, $this->manager, fn () => Livewire::test(ReconciliationPage::class)->assertActionHidden('runNow'));
         $this->onPanel($this->acme, $this->owner, fn () => Livewire::test(ReconciliationPage::class)->callAction('runNow')->assertHasNoActionErrors());
