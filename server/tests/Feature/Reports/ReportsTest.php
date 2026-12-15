@@ -74,6 +74,7 @@ class ReportsTest extends TestCase
         $this->fixture()->update("update users set name = 'Sana' where id = ?", [$this->manager]);
         $this->fixture()->update("update users set name = 'Imran' where id = ?", [$this->owner]);
         $this->customer = $this->makeCustomer($this->acme, 'Bilal');
+        $this->setCreditLimit($this->customer, 100_000);
         $this->brufen = $this->makeProduct('Brufen 400mg', 10, 1000);
         $this->activate($this->acme, $this->brufen['product_id'], 800, 10);
         $this->postCount($this->acme, $this->manager, 'opening_stock', [[$this->brufen, 100]]);
