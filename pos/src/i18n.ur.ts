@@ -366,4 +366,6 @@ export const UR: Record<string, string> = {
   // Customers waiting to sync (Q-160)
   "Waiting to sync": "سنک کا انتظار",
   "This customer was added on this counter. Khata payments can be taken after the next sync.": "یہ گاہک اسی کاؤنٹر پر شامل ہوا۔ کھاتے کی ادائیگی اگلے سنک کے بعد لی جا سکے گی۔",
+  // Lock screen (Q-161)
+  "Unlocking…": "کھل رہا ہے…",
 };
