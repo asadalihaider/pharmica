@@ -17,7 +17,7 @@ use crate::Error;
 /// Name of the database key in secure storage.
 pub const DATABASE_KEY: &str = "pharmica-pos-database-key";
 
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 
 const SCHEMA: &str = "
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -168,6 +168,57 @@ const SCHEMA_V7: &str = "
     );
 ";
 
+/// Schema version 8 (slice 12; RET-1, RET-3, SYN-6; Q-162): the store's sale bills from
+/// `/sync/state` `bills` and this counter's own bills, kept 90 days, with their lines; the lines
+/// this counter's returns took and the bills its voids and cancellations reversed (re-applied
+/// above the posted-through mark, like stock); and each shift's refunds and counts for its
+/// closing (version 4), with the cash refunded while offline for the offline refund cap.
+const SCHEMA_V8: &str = "
+    CREATE TABLE bills (
+        device_id INTEGER NOT NULL,
+        doc_id TEXT NOT NULL,
+        receipt_number TEXT NOT NULL,
+        occurred_at TEXT NOT NULL,
+        occurred_at_ms INTEGER NOT NULL,
+        customer_id INTEGER,
+        total_paisa INTEGER NOT NULL,
+        udhaar_paisa INTEGER NOT NULL,
+        voided INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (device_id, doc_id)
+    );
+    CREATE INDEX bills_receipt ON bills (receipt_number);
+    CREATE TABLE bill_lines (
+        device_id INTEGER NOT NULL,
+        doc_id TEXT NOT NULL,
+        line_id TEXT NOT NULL,
+        product_id INTEGER NOT NULL,
+        pack_units INTEGER NOT NULL,
+        quantity_base_units INTEGER NOT NULL,
+        paid_paisa INTEGER NOT NULL,
+        returned_base_units INTEGER NOT NULL,
+        PRIMARY KEY (device_id, doc_id, line_id)
+    );
+    CREATE TABLE document_returns (
+        doc_id TEXT NOT NULL,
+        bill_device_id INTEGER NOT NULL,
+        bill_doc_id TEXT NOT NULL,
+        line_id TEXT NOT NULL,
+        quantity_base_units INTEGER NOT NULL,
+        refund_paisa INTEGER NOT NULL
+    );
+    CREATE TABLE document_reversals (
+        doc_id TEXT PRIMARY KEY,
+        bill_device_id INTEGER NOT NULL,
+        bill_doc_id TEXT NOT NULL
+    );
+    ALTER TABLE shifts ADD COLUMN return_count INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE shifts ADD COLUMN void_count INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE shifts ADD COLUMN cancel_count INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE shifts ADD COLUMN refund_total_paisa INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE shifts ADD COLUMN khata_refund_total_paisa INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE shifts ADD COLUMN offline_refund_paisa INTEGER NOT NULL DEFAULT 0;
+";
+
 /// A document the shell holds (SYN-5).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeldDocument {
@@ -175,10 +226,11 @@ pub struct HeldDocument {
     pub install_epoch: i64,
     pub device_sequence: i64,
     pub receipt_number: String,
-    /// `sale`, `payout`, `shift_close` or `khata_payment` (envelope.md, Q-063, Q-064, Q-158).
+    /// `sale`, `payout`, `shift_close`, `khata_payment`, `return`, `sale_void` or `sale_cancel`
+    /// (envelope.md, Q-063, Q-064, Q-158, Q-162).
     pub doc_type: String,
-    /// The envelope's schema_version: 3 for shift closings since slice 11 (2 in slice 7, Q-081,
-    /// Q-158), else 1.
+    /// The envelope's schema_version: 4 for shift closings since slice 12 (2 in slice 7, 3 in
+    /// slice 11; Q-081, Q-158, Q-162), else 1.
     pub schema_version: i64,
     /// The exact bytes first signed and sent (TXN-2).
     pub bytes: Vec<u8>,
@@ -235,7 +287,7 @@ impl LocalDb {
             let step = |from: i64, sql: &'static str| if version < from { sql } else { "" };
             // An existing database lacks state that only a full pull fills in (customer names and
             // phones from version 3, cashiers from version 4, pack names, photos and promo codes
-            // from version 6): drop the state cursor so the next
+            // from version 6, the store's bills from version 8): drop the state cursor so the next
             // pull is a full pull (SYN-5, Q-074, Q-075, Q-079).
             let refill = if version >= 1 {
                 "DELETE FROM meta WHERE key = 'cursor';"
@@ -243,7 +295,7 @@ impl LocalDb {
                 ""
             };
             conn.execute_batch(&format!(
-                "BEGIN IMMEDIATE; {} {} {} {} {} {} {} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;",
+                "BEGIN IMMEDIATE; {} {} {} {} {} {} {} {} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;",
                 step(1, SCHEMA),
                 step(2, SCHEMA_V2),
                 step(3, SCHEMA_V3),
@@ -251,6 +303,7 @@ impl LocalDb {
                 step(5, SCHEMA_V5),
                 step(6, SCHEMA_V6),
                 step(7, SCHEMA_V7),
+                step(8, SCHEMA_V8),
             ))?;
         }
 
