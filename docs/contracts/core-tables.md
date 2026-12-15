@@ -786,7 +786,7 @@ One row per batch row of a receipt into saleable stock. Insert-only, except `rep
 |---|---|---|---|
 | tenancy columns | | no | TEN-3, STK-8 |
 | `id` | bigint | no | STK-2 |
-| `document_id` | bigint | no | TXN-5 (the `purchase` or `quick_receive` document, or the settling `purchase` for a replaced quick-receive lot) |
+| `document_id` | bigint | no | TXN-5 (the `purchase` or `quick_receive` document that received the units; a replacement lot keeps the replaced lot's) |
 | `product_id` | bigint | no | STK-2 |
 | `batch_id` | bigint | yes | STK-2 (null when not printed, or not given on a quick-receive) |
 | `not_printed` | boolean | no | Q-175 (the user chose "not printed"; then `batch_id` and `printed_mrp_paisa` are null) |
@@ -821,7 +821,7 @@ Primary key `(tenant_id, id)`.
 
 ### The shelf estimate (Q-174, Q-175)
 
-Per product and branch, worked out when `/sync/state` is pulled. Saleable stock on hand H is allocated to the live lots, newest `received_at` first (then highest `id`). Before each lot, the units left are H minus the units of all newer lots. A lot is reached when those units plus its margin are above 0. Its margin is the larger of 10 % of its units, rounded up, and `margin_pack_units`. Stock received before lots began is a last, oldest lot, with the product's largest pack as its margin. H at or below 0 reaches nothing. An uncounted product (STK-7) reaches every lot and the old stock. A batch is presumed gone when none of its live lots is reached; a batch with no lots is not presumed gone. `shelf_mrps.lowest_mrp_paisa` is the lowest MRP among reached lots; `reference_counts` is true when the old stock is reached or a reached lot is `not_printed`. Marking a batch or the old stock gone, and adding a batch at a shelf check (anchored to the sighting, Q-176), come in slice 13b.
+Per product and branch, worked out when `/sync/state` is pulled. Saleable stock on hand H is allocated to the live lots, newest `received_at` first (then highest `id`). Before each lot, the units left are H minus the units of all newer lots. A lot is reached when those units plus its margin are above 0. Its margin is the larger of 10 % of its units, rounded up, and `margin_pack_units`. Stock received before lots began is a last, oldest lot, with the product's largest pack as its margin. H at or below 0 reaches nothing. An uncounted product (STK-7) reaches every lot and the old stock. A batch is presumed gone when none of its live lots is reached; a batch with no lots is not presumed gone. A lot's MRP is its batch's current `printed_mrp_paisa` when it has a batch (so an MRP correction applies to every lot of the batch), else its own `printed_mrp_paisa` (a quick-receive lot without a batch). `shelf_mrps.lowest_mrp_paisa` is the lowest MRP among reached lots; `reference_counts` is true when the old stock is reached or a reached lot is `not_printed`. Marking a batch or the old stock gone, and adding a batch at a shelf check (anchored to the sighting, Q-176), come in slice 13b.
 
 `batches` and `shelf_mrps` are sent only to a device whose `shelf_mrp_since_xid` is set; when it is at or above the pull's cursor, both are sent in full (Q-176). Any other device gets both empty and prices at the reference MRP.
 

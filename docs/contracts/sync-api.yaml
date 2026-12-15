@@ -646,7 +646,7 @@ components:
         shelf_mrps:
           type: array
           description: |
-            Per product of the device's branch that has receipt lots or a stock balance: the MRPs the
+            Per product of the device's branch that has receipt lots: the MRPs the
             estimate says may still be on the shelf (STK-2, SAF-2, Q-174, Q-175; core-tables.md section 19c).
             Re-sent when the product's stock balance, receipt lots or batches change.
           items: { $ref: "#/components/schemas/ShelfMrpItem" }
