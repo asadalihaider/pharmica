@@ -1019,4 +1019,11 @@ All tests in the list pass. Tests first: "Slice 12 tests" (server), "Slice 12 te
 
 Checks: server 317 tests, pint, `rules:check` (35 required rules have tests) and migration checksums pass. Shell: 125 cargo tests, `cargo fmt --check` and clippy pass. POS: 79 Vitest tests and `tsc --noEmit` pass.
 
-Owner testing on the dev server: pending. The PR opens after it.
+Owner testing on the dev server (2026-12-15), first round:
+- Bill 12 could not be found and the counter's syncs were failing: the dev database had not run the returns migration (the `migrate` was tried as the app role). Fixed by running it as `pharmica_owner`. A new migration, `2026_12_15_000025_backfill_sale_bills`, writes bills and lines for sales posted before the returns tables existed (test `test_RET_1_sales_posted_before_returns_tables_are_backfilled`).
+- The 13 December bills did not show under This week. Not a fault: 13 December 2026 is a Sunday, and This week starts on Monday. The Bills screen gains a custom date range with a calendar and a clear button (test `test_SYN_5_bills_custom_date_range`).
+- Return window set by the store (Q-163) and receipt number prefix set by the store (Q-164) are open questions for the owner.
+
+Checks after the fixes: server 318 tests, pint, `rules:check` and migration checksums pass; POS 80 Vitest tests and `tsc --noEmit` pass; shell unchanged (125 cargo tests).
+
+Owner testing on the dev server: second round pending. The PR opens after it.
