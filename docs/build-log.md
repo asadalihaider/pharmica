@@ -24,7 +24,7 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 12 | Returns, exchanges, voids and cancellations | merged (asadalihaider/pharmica#17) | |
 | 13a | Batches at receiving and the counter's shelf MRP | merged (asadalihaider/pharmica#18) | |
 | 13b | Stock screen, batch search, shelf checks and returns to a distributor | merged (asadalihaider/pharmica#19) | 2a254bc |
-| 14 | Reports and reconciliation | planned; branch `slice-14-reports-reconciliation` | |
+| 14 | Reports and reconciliation | built, owner testing on dev; branch `slice-14-reports-reconciliation` | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
@@ -1303,7 +1303,7 @@ Design taken by Claude within ACC-2, ACC-5 and Q-181 to Q-183:
   - *distributors*: `supplier_balances` against the sum of `supplier_entries`, and the entries against invoices, credits and payments;
   - *cash and tenders*: each posted shift closing against its shift's `tender_entries` (expected cash = float + cash entries; each method's total against `tender_totals`; khata payment totals against `khata_payment_totals`).
 - **Reports (web, owner and manager), by business date (ACC-5):**
-  - **Daily report** for a date: open or closed (and when). Sales: count, gross, discounts, net, rounding, by tender and by counter and cashier. Then returns, voids and cancellations, khata given and received, pay-outs, cost of sales and margin, shift closings with their variances, and flagged documents. Late documents below.
+  - **Daily report** for a date: open or closed (and when). Sales: count, gross, discounts, net, by tender and by counter and cashier. Then returns, voids and cancellations, khata given and received, pay-outs, net takings, cost of sales and margin, shift closings with their variances, and flagged documents. Late documents below.
   - **Returns report (Q-167)**: a date range, then every return, exchange, void and cancellation with counter, cashier, approver, reason, refund (cash and khata) and flags (`DOUBLE_REFUND`, `APPROVAL_MISSING`, `SELF_APPROVAL`). Totals by day and by cashier.
   - **Khata report**: a date range, with each customer's opening balance, given, received and closing balance, and the totals.
   - **Distributor dues**: each supplier's balance and last payment, a statement per supplier (invoices, credits, payments with running balance), and a "Record payment" action.
@@ -1320,7 +1320,7 @@ Server (PHPUnit):
 - `test_ACC_5_day_closes_when_all_its_shifts_closed`
 - `test_ACC_5_day_closes_on_second_night_with_open_shifts_listed`
 - `test_ACC_5_document_for_closed_day_flagged_late`
-- `test_ACC_5_back_office_document_for_closed_day_flagged_late`
+- `test_ACC_5_today_never_closes_so_back_office_documents_are_not_late`
 - `test_ACC_5_closed_day_report_excludes_late_documents_and_lists_them`
 - `test_ACC_5_open_day_report_is_live`
 - `test_ACC_5_daily_report_sales_tenders_returns_khata_payouts_margin`
@@ -1350,3 +1350,31 @@ Server (PHPUnit):
 - RLS: tenant isolation for `business_days`, `supplier_entries`, `supplier_balances`, `supplier_payments`, `reconciliation_runs` and `reconciliation_differences`
 
 Manual acceptance pending: none beyond earlier slices.
+
+#### Result (2026-12-15)
+
+All tests in the list pass. Tests first: "Slice 14 tests", then three fixes:
+- fix 1 compares a timeout's open shifts by field, since jsonb does not keep key order;
+- fix 2 gives the daily report's khata customer a credit limit, so the khata sale is not also flagged `CREDIT_LIMIT_EXCEEDED`;
+- fix 3 closes the day of trade's shift with a version 4 closing. A version 1 closing cannot carry the shift's refund, so it went to review as undecodable.
+
+Changed in the plan while building:
+- One test was renamed. It is now `test_ACC_5_today_never_closes_so_back_office_documents_are_not_late`, because back-office documents are always dated today and today never closes.
+- The daily report has no rounding line and adds net takings.
+
+- **Migration `000029`:**
+  - adds the doc type `supplier_payment` and an index on documents by business date;
+  - creates the six tables with RLS;
+  - back-fills distributor entries for existing invoices and credits.
+- **Server:**
+  - **`BusinessDays`** closes due days under an advisory lock. Posting takes the lock shared in `PostingRecorder::finish`, so a document can't slip past a closing unflagged.
+  - **`SupplierLedger`**: entries are written by purchases and credits.
+  - **`SupplierPayments`.**
+  - **`Reconciliation`** runs `LedgerChecks` (stock quantities, lots, khata, distributors, shift closings) and `StockValueReplay`.
+  - **`StockValueReplay`** re-runs `CostLedger` per product over its documents. The trade price an uncounted product falls back to is not kept as it was. So a first count of a product with no cost row takes its value as posted: its `OPENING_BALANCE` fact plus the value recorded before it. This is noted in core-tables.md §19e.
+  - **`reconcile:nightly`** runs at 02:30 Asia/Karachi in place of `stock:recompute`, which stays as a command.
+  - **`Reports`**: daily, returns, khata, dues and statement.
+- **Back office:** pages under "Reports": Daily report, Returns report, Khata report, Distributor dues (statement and Record payment) and Reconciliation (Run now for the owner).
+- **Shell and POS:** no change.
+
+Checks: server 401 tests, pint, `rules:check` (37 required rules have tests) and migration checksums pass. The dev database has migration 000029. `reconcile:nightly` on the dev data closed 13 Dec (all shifts closed) and found no differences.
