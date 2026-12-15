@@ -8,6 +8,7 @@ use App\Filament\Resources\Devices\DeviceResource;
 use App\Filament\Resources\OpeningStocks\OpeningStockResource;
 use App\Filament\Resources\Products\ProductResource;
 use App\Filament\Resources\PromoCodes\PromoCodeResource;
+use App\Filament\Resources\Quarantine\QuarantineResource;
 use App\Filament\Resources\QuickReceives\QuickReceiveResource;
 use App\Filament\Resources\StockCounts\StockCountResource;
 use App\Filament\Resources\SupplierInvoices\SupplierInvoiceResource;
@@ -58,6 +59,7 @@ class AdminPanelProvider extends PanelProvider
                 ProductResource::class,
                 PromoCodeResource::class,
                 CustomerResource::class,
+                QuarantineResource::class,
             ])
             ->middleware([
                 DisableBladeIconComponents::class,
