@@ -2550,6 +2550,29 @@ impl Pos {
                 &cap.clamp(0, MAX_MONEY).to_string(),
             )?;
         }
+        // The store's return window comes with every response (RET-1, Q-163).
+        if let Some(days) = reply.get("return_window_days").and_then(Value::as_i64) {
+            set_meta_in(
+                &tx,
+                "return_window_days",
+                &days.clamp(1, BILL_DAYS).to_string(),
+            )?;
+        }
+        // A branch code renamed by the owner starts the receipts made from now on (SYN-3, Q-164).
+        if let Some(code) = reply.get("branch_code").and_then(Value::as_str) {
+            let stored: Option<String> = tx
+                .query_row("SELECT value FROM meta WHERE key = 'identity'", [], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            if let Some(json) = stored {
+                let mut identity: Identity = serde_json::from_str(&json)?;
+                if identity.branch_code != code {
+                    identity.branch_code = code.to_string();
+                    set_meta_in(&tx, "identity", &serde_json::to_string(&identity)?)?;
+                }
+            }
+        }
         // The store's bill discount limit comes with every response (PRM-2, Q-132).
         if let Some(percent) = reply.get("max_discount_percent").and_then(Value::as_i64) {
             set_meta_in(
