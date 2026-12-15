@@ -5,6 +5,7 @@ namespace App\Modules\Reconciliation;
 use App\Modules\Stock\ReceivingAccess;
 use App\Modules\Tenancy\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 
 /**
@@ -47,7 +48,7 @@ final class Reconciliation
     /**
      * The latest run for the user's branch, with its differences in check order; null before any.
      *
-     * @return array{started_at: string, trigger: string, difference_count: int, differences: list<object>}|null
+     * @return array{started_at: string, trigger: string, difference_count: int, differences: list<object>}|null each difference with the name of what it is about, where it has one
      */
     public function latest(User $user): ?array
     {
@@ -66,7 +67,22 @@ final class Reconciliation
             [$tenancy->tenant_id, $run->id, '{'.implode(',', self::CHECKS).'}'],
         );
 
+        foreach ($differences as $d) {
+            $d->name = $this->nameOf($db, $d->subject);
+        }
+
         return ['started_at' => (string) $run->started_at, 'trigger' => $run->trigger, 'difference_count' => (int) $run->difference_count, 'differences' => $differences];
+    }
+
+    /** The product's, customer's or distributor's name a difference is about; null for a document or shift. */
+    private function nameOf(Connection $db, string $subject): ?string
+    {
+        if (preg_match('/^(product|customer|supplier) (\d+)/', $subject, $m) !== 1) {
+            return null;
+        }
+        [$table, $column] = ['product' => ['products', 'brand_name'], 'customer' => ['customers', 'name'], 'supplier' => ['suppliers', 'name']][$m[1]];
+
+        return $db->selectOne("select {$column} as name from {$table} where id = ?", [(int) $m[2]])?->name;
     }
 
     /**
