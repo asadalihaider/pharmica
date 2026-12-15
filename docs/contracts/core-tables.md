@@ -40,6 +40,7 @@ Not tenant-owned; the application role reads only the row matching `app.tenant_i
 | `max_discount_percent` | integer, `CHECK BETWEEN 0 AND 100`, default 0 | no | PRM-2 (Q-127, Q-132; the owner sets it on the store screen, column `UPDATE` for the application role; sent at the top level of `/sync/state`) |
 | `name` | text, not null | no | TEN-2, SYN-5 (Q-146; set by `tenants:create --name`, default the slug; the owner changes it on the store screen, column `UPDATE` for the application role; sent as `store_name` in `/sync/state`) |
 | `offline_refund_cap_paisa` | bigint, `CHECK >= 0`, default 500000 | no | RET-1 (Q-162; the owner sets it on the store screen, column `UPDATE` for the application role; sent at the top level of `/sync/state`) |
+| `return_window_days` | smallint, `CHECK BETWEEN 1 AND 90`, default 90 | no | RET-1 (Q-163; the owner sets it on the store screen, column `UPDATE` for the application role; sent at the top level of `/sync/state`) |
 
 `expires_at` of a lease is the earlier of `issued_at` + 14 days and the end of `paid_through_date` + `LICENCE_GRACE_DAYS` (config, default 7), in Asia/Karachi. While `paid_through_date` is null, only the 14-day cap applies (Q-083).
 
@@ -84,7 +85,7 @@ Primary key `(tenant_id, id)`.
 | `tenant_id` | bigint | no | TEN-3, D8 |
 | `legal_entity_id` | bigint | no | TEN-3, D8 |
 | `id` | bigint | no | D8, STK-8 |
-| `code` | text | no | SYN-3 (branch part of the receipt number, e.g. `B2`) |
+| `code` | text, `CHECK (code ~ '^[A-Z0-9]{1,6}$')` | no | SYN-3 (branch part of the receipt number, e.g. `B2`; the owner may rename it on the store screen, column `UPDATE` for the application role, Q-164) |
 
 Primary key `(tenant_id, id)`; unique `(tenant_id, code)`.
 

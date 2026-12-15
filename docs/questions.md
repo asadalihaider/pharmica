@@ -865,7 +865,10 @@ Options (Claude). Recommended first.
 (b) The same, but up to 365 days. Counters then keep a year of the store's bill lines (more data on each PC and a larger first sync).
 (c) Keep 90 days fixed.
 Rule edit if (a) or (b): RET-1 "every device keeps 90 days" becomes "every device keeps the store's return window (at most 90 days)".
-Status: open, asked 2026-12-15.
+Answer (owner, 2026-12-15): (a).
+- **Rule edit 2026-12-15** (owner's instruction): RET-1 now says the counter accepts a return only on a bill within the store's return window, 1 to 90 days, default 90, set by the owner; devices still keep 90 days of the store's sale lines.
+- **Contract amendment**: `tenants.return_window_days` (smallint, 1 to 90, default 90; column `UPDATE` for the application role); `/sync/state` sends `return_window_days` on every response. A bill older than the window is not found at the counter ("No bill"), the same message as an unknown bill, naming the window. The server does not refuse or flag a return posted against an older bill (the window is the counter's check, as the offline refund cap).
+Status: answered 2026-12-15 by the owner.
 
 ## Q-164 SYN-3: receipt number prefix set by the store
 Question (owner testing slice 12, 2026-12-15): receipt numbers print as `B1-W1-E1-000012` (branch, counter, install epoch, sequence; SYN-3). The owner would like the store to set part of it per branch in the back office, with a default.
@@ -874,4 +877,7 @@ Options (Claude). Recommended first.
 (b) As (a), and the counter code (`W1`) can be renamed too, unique per branch.
 (c) A free receipt format (template). Not recommended: a format that drops the counter or epoch can repeat numbers after a restore.
 Multi-branch stays deferred (docs/deferred.md); with one branch, (a) is one code per store.
-Status: open, asked 2026-12-15.
+Answer (owner, 2026-12-15): (a).
+- **Rule edit 2026-12-15** (owner's instruction): SYN-3 now says the owner may rename the branch code (1 to 6 capital letters or digits, unique in the store); a counter uses the new code for receipts it makes after its next sync, and earlier receipts keep their numbers.
+- **Contract amendment**: the application role gets `UPDATE (code)` on `branches`; the owner renames the store's branch on the store screen (a store with more than one branch is refused, multi-branch being deferred); `/sync/state` sends `branch_code` on every response and the counter keeps it in its identity. Codes are stored in capitals; "dha" is saved as "DHA".
+Status: answered 2026-12-15 by the owner.
