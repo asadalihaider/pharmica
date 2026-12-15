@@ -889,17 +889,25 @@ Options (Claude). Recommended first.
 The top bar's "today" figure becomes net: sales plus exchanges, less refunds. The bill count counts sales and exchanges. Underneath, a second line reads "Refunds − Rs X". The shift close already shows refunds (SYN-6).
 (b) As (a), but the history shows only this counter's own documents. The bills feed stays as it is.
 (c) Leave the Bills screen to sales only and add the history later.
+Answer (owner, 2026-12-15): (a).
+- The shell's `bills` list carries every sale, return, exchange, cancellation and void the counter holds, each with `kind` (`sale`, `return`, `exchange`, `cancel`, `void`), its signed total and `against_receipt_number` (the original bill) where it has one. `bill_detail` gives a bill's `history`: this counter's returns, exchanges, cancellations and voids against it (kind, receipt number, doc_id, time, units, signed amount), and one entry "returned at another counter" with the units the server reports beyond this counter's own. A return or exchange's detail shows its returned and new lines.
+- `today_sales` becomes net: `total_paisa` is sales and exchanges less refunds, `bill_count` counts sales and exchanges, `refund_paisa` is what returns, cancellations and voids paid back, and tenders are net per method. The Today's sales dialog adds a Refunds row.
+Status: answered 2026-12-15 by the owner.
 
 ## Q-166 RET-1: return figures on the Returns screen
 Question (owner, 2026-12-15): should the Returns screen show figures, as the Customers screen does?
 (a) Three tiles above the search: returns today (count), refunded today (cash and khata), exchanges today. All come from this counter's documents of the open shift's business date. Under them sit the day's returns, newest first, each opening its bill. Nothing is added to the server or the sync.
 (b) Tiles only.
 (c) No figures on the counter. Returns are reported on the web only.
+Answer (owner, 2026-12-15): (a). Built from the same `bills` list, for the counter's business date.
+Status: answered 2026-12-15 by the owner.
 
 ## Q-167 RET-1, ACC-2: returns report in the back office
 Question (owner, 2026-12-15): the back office has the Quarantine screen (Q-162) but no returns report.
 (a) In the next web slice (reports and reconciliation, ACC-2), a Returns report: a date range, then every return, exchange, void and cancellation with counter, cashier, approver, reason, refund (cash and khata) and flags (DOUBLE_REFUND, APPROVAL_MISSING, SELF_APPROVAL), plus totals by day and by cashier. Not built in slice 12.
 (b) A simple list now in slice 12 (date range, document, counter, refund, flags), and the full report in the reports slice.
+Answer (owner, 2026-12-15): (a). The returns report goes into the reports slice (ACC-2); nothing is built in slice 12.
+Status: answered 2026-12-15 by the owner.
 
 ## Q-168 SYN-3, Q-164: receipt numbers shorter and without dashes
 Question (owner, 2026-12-15): `B1-W1-E1-000013` is long, so it wraps on the counter. Could a receipt number be a date and a serial with no dashes, with a default and a per-branch setting?
@@ -909,7 +917,11 @@ Options (Claude). Recommended first.
 (b) A printed format without dashes, `B1W1E1000013`, the same parts run together. It stays unique. Search accepts both forms.
 (c) A date-based format, `{prefix}{YYMMDD}{counter}{serial}`, e.g. `DHA2612151013`: prefix (Q-164), date, counter number, then a serial that restarts each day per counter and install. It stays unique only while the counter number and the install epoch are kept inside it, so it is not much shorter. This is a SYN-3 rule change and a new receipt format version.
 Rule edit needed for (b) or (c): SYN-3. (a) needs none.
+Answer (owner, 2026-12-15): (a). Stored and printed numbers stay as SYN-3 has them. Screens show the short "#000013" where space is tight, with the full number on hover. `find_bill` also accepts a short number (digits only, leading zeros optional) for this counter's own bills, the latest install first.
+Status: answered 2026-12-15 by the owner.
 
 ## Q-169 RET-1: a bill's link to its exchange
 Question (owner, 2026-12-15): bill 14 (an exchange) can be returned, but nothing shows that it came from bill 11.
 Covered by Q-165 (a): the exchange shows "Against B1-W1-E1-000011", and bill 11 shows "Exchanged on B1-W1-E1-000014". Answer here only if the owner wants it handled differently from Q-165.
+Answer (owner, 2026-12-15): as Q-165 (a).
+Status: answered 2026-12-15 by the owner.
