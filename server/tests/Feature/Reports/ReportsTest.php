@@ -137,7 +137,7 @@ class ReportsTest extends TestCase
         $this->assertSame('open', $day['status']);
         $this->assertSame(['count' => 3, 'gross_paisa' => 1800, 'discount_paisa' => 50, 'net_paisa' => 1750], $day['sales']);
         $this->assertSame(['card' => 300, 'cash' => 1150, 'udhaar' => 300], $day['tenders']);
-        $this->assertSame(['count' => 1, 'cash_paisa' => 190, 'khata_paisa' => 0], $day['returns']);
+        $this->assertSame(['count' => 1, 'cash_paisa' => 190, 'khata_paisa' => 0, 'paid_paisa' => 0], $day['returns']);
         $this->assertSame(['given_paisa' => 300, 'received_paisa' => 100], $day['khata']);
         $this->assertSame(250, $day['payouts_paisa']);
         $this->assertSame(1560, $day['net_takings_paisa'], 'sales less refunds');
@@ -233,10 +233,28 @@ class ReportsTest extends TestCase
 
         $this->assertSame(['2026-12-10' => ['count' => 1, 'refund_paisa' => 190], '2026-12-11' => ['count' => 3, 'refund_paisa' => 1355]], $report['by_day']);
         $this->assertSame(['Imran' => ['count' => 1, 'refund_paisa' => 100], 'Sana' => ['count' => 3, 'refund_paisa' => 1445]], $report['by_cashier']);
-        $this->assertSame(['count' => 4, 'refund_paisa' => 1545], $report['total']);
+        $this->assertSame(['count' => 4, 'refund_paisa' => 1545, 'paid_paisa' => 0], $report['total']);
 
         // The date range is by business date.
         $this->assertCount(1, $this->report($this->acme, $this->owner, 'returns', '2026-12-10', '2026-12-10')['rows']);
+    }
+
+    public function test_ACC_5_exchange_where_customer_pays_is_not_a_refund(): void
+    {
+        [$first] = $this->dayOfTrade();
+
+        // 11 December: 1 back from the first sale (95) for 3 new (300). The customer pays 205 in cash.
+        $exchange = $this->push($this->w1, $this->returnDoc($this->w1, 7, $first, [$this->returnedLine($first['body']['lines'][0]['line_id'], 1, 95)],
+            ['cashier_user_id' => $this->manager, 'new_lines' => [$this->line(3)]], $this->inShift($this->newShift(), '2026-12-11')));
+        $this->assertSame(205, $exchange['body']['total_paisa']);
+
+        $report = $this->report($this->acme, $this->owner, 'returns', '2026-12-11', '2026-12-11');
+        $this->assertSame([['exchange', 0, 0, 205]], array_map(fn ($r) => [$r['kind'], $r['refund_cash_paisa'], $r['refund_khata_paisa'], $r['paid_paisa']], $report['rows']));
+        $this->assertSame(['count' => 1, 'refund_paisa' => 0, 'paid_paisa' => 205], $report['total']);
+        $this->assertSame(['2026-12-11' => ['count' => 1, 'refund_paisa' => 0]], $report['by_day']);
+
+        $day = $this->report($this->acme, $this->manager, 'daily', '2026-12-11');
+        $this->assertSame(['count' => 1, 'cash_paisa' => 0, 'khata_paisa' => 0, 'paid_paisa' => 205], $day['returns']);
     }
 
     public function test_ACC_5_khata_report_opening_given_received_closing(): void
