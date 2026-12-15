@@ -338,8 +338,17 @@ export function ReturnsScreen({
                   <div key={l.line_id} style={{ display: "grid", gridTemplateColumns: COLUMNS, gap: 10, alignItems: "center", padding: "10px 4px", borderBottom: "1px solid #F3F4F8", fontSize: 14 }}>
                     <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                       <span style={{ fontWeight: 500 }}>{l.name}</span>
-                      <span style={{ fontSize: 12, color: "#8A90A6" }}>
-                        {rupees(BigInt(l.paid_paisa))} · {t("{n} left to return", { n: l.remaining_base_units })}
+                      <span style={{ fontSize: 12, color: "#8A90A6", display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                        <span>{rupees(BigInt(l.paid_paisa))}</span>
+                        {l.quantity_base_units > l.remaining_base_units && (
+                          <span
+                            data-testid={`returned-${l.line_id}`}
+                            style={{ fontSize: 11, fontWeight: 600, padding: "1px 7px", borderRadius: 6, color: "#9A4A0A", background: "#FFF3E6" }}
+                          >
+                            {l.remaining_base_units === 0 ? t("All returned") : t("{n} returned", { n: l.quantity_base_units - l.remaining_base_units })}
+                          </span>
+                        )}
+                        {l.remaining_base_units > 0 && <span>{t("{n} left to return", { n: l.remaining_base_units })}</span>}
                       </span>
                     </span>
                     <span style={{ color: "#6B7187" }}>{l.quantity_base_units}</span>
