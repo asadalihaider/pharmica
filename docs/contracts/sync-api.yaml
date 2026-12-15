@@ -155,6 +155,53 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /approvals:
+    post:
+      operationId: requestApproval
+      summary: A user with the permission approves a return without a bill or a void at the counter
+      description: |
+        Online only (PRM-2, SYN-1, Q-162). The device token identifies the device; the approver is
+        identified by `approver_user_id` and checked with their PIN against `users.pin_hash`, as for
+        `/users/profile`: the user must belong to the device's branch, have a PIN and not be disabled,
+        or it is the same 403 `wrong_pin`. The approver's role must have the action's permission
+        (`return_without_bill` needs `approve_return_without_bill`, `void_bill` needs `void_bill`),
+        else 403 `not_permitted`. The approver may be the user who started it (`started_by_user_id`);
+        the document is then flagged `SELF_APPROVAL` at posting. The approval is recorded in
+        `approvals` and its ID goes into the document, which posting checks again. Wrong PINs share
+        the `/users/profile` rate limits per user and per device (SYN-7).
+      x-rule: [PRM-2, RET-2, RET-3, SYN-7]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovalRequest"
+      responses:
+        "201":
+          description: Approved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: "`wrong_pin` (as /users/profile) or `not_permitted` (the approver's role lacks the permission)"
+          x-rule: [PRM-2, SYN-7]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Too many wrong PINs for this user or from this device
+          x-rule: [SYN-7]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /sync/documents:
     post:
       operationId: postDocuments
@@ -388,8 +435,8 @@ components:
           x-rule: [TXN-2]
         doc_type:
           type: string
-          enum: [sale, payout, shift_close, khata_payment]
-          description: "`khata_payment` from slice 11 (Q-158)."
+          enum: [sale, payout, shift_close, khata_payment, return, sale_void, sale_cancel]
+          description: "`khata_payment` from slice 11 (Q-158); `return`, `sale_void` and `sale_cancel` from slice 12 (Q-162)."
           x-rule: [TXN-1]
         schema_version:
           type: integer
@@ -494,8 +541,13 @@ components:
       allOf:
         - $ref: "#/components/schemas/ServerMeta"
         - type: object
-          required: [cursor, full, changes, posted_through, recovery_public_key, lease_public_key, lease, max_discount_percent, store_name]
+          required: [cursor, full, changes, posted_through, recovery_public_key, lease_public_key, lease, max_discount_percent, store_name, offline_refund_cap_paisa]
           properties:
+            offline_refund_cap_paisa:
+              type: integer
+              minimum: 0
+              description: The most a counter may refund in cash per shift while offline (`tenants.offline_refund_cap_paisa`, default Rs 5,000); sent on every response. Online refunds are not capped (RET-1, Q-162).
+              x-rule: [RET-1]
             max_discount_percent:
               type: integer
               minimum: 0
@@ -537,7 +589,7 @@ components:
 
     StateChanges:
       type: object
-      required: [products, packs, pack_prices, batches, stock_snapshot, credit_limits, cashiers, promo_codes, deletions]
+      required: [products, packs, pack_prices, batches, stock_snapshot, credit_limits, cashiers, promo_codes, bills, deletions]
       x-rule: [SYN-5]
       properties:
         products:
@@ -586,6 +638,15 @@ components:
             false and is never deleted.
           items: { $ref: "#/components/schemas/PromoCodeItem" }
           x-rule: [PRM-2, SYN-5]
+        bills:
+          type: array
+          description: |
+            The branch's sale bills (and exchanges) that happened in the last 90 days, each with all its
+            lines, so any counter can find any receipt offline (RET-1, Q-162). Re-sent whole when a line's
+            returned quantity changes or the bill is voided (`sale_bills.change_xid`, `sale_lines.change_xid`).
+            Bills older than 90 days are not sent; the device drops them itself, so they are not deletions.
+          items: { $ref: "#/components/schemas/BillItem" }
+          x-rule: [RET-1, SYN-5]
         deletions:
           type: array
           items: { $ref: "#/components/schemas/DeletionItem" }
@@ -891,6 +952,110 @@ components:
           type: integer
           description: Khata balance owed, as posted, from `khata_balances`; 0 when the customer has no khata entries (Q-066).
           x-rule: [SYN-1, ACC-1]
+
+    BillItem:
+      type: object
+      additionalProperties: false
+      required: [doc_id, device_id, receipt_number, occurred_at, customer_id, total_paisa, udhaar_paisa, voided, lines]
+      x-rule: [RET-1]
+      properties:
+        doc_id:
+          allOf: [{ $ref: "#/components/schemas/Uuid" }]
+          description: The sale's `doc_id`, sent back as `original.sale_doc_id`.
+          x-rule: [RET-1]
+        device_id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          description: The counter that made the bill; a device cancels only its own unsynced bills (RET-3).
+          x-rule: [RET-3]
+        receipt_number:
+          type: string
+          x-rule: [RET-1]
+        occurred_at:
+          type: string
+          format: date-time
+          x-rule: [RET-1]
+        customer_id:
+          oneOf:
+            - $ref: "#/components/schemas/ServerId"
+            - type: "null"
+          x-rule: [ACC-1]
+        total_paisa:
+          type: integer
+          x-rule: [RET-1]
+        udhaar_paisa:
+          type: integer
+          minimum: 0
+          description: The bill's udhaar; a refund takes at most this off the khata, the rest is paid in cash (Q-162).
+          x-rule: [RET-1, ACC-1]
+        voided:
+          type: boolean
+          description: True once a void or cancellation of the bill has posted; nothing more can be returned.
+          x-rule: [RET-3]
+        lines:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [line_id, product_id, pack_units, quantity_base_units, paid_paisa, returned_base_units]
+            properties:
+              line_id:
+                allOf: [{ $ref: "#/components/schemas/Uuid" }]
+                x-rule: [RET-1]
+              product_id:
+                allOf: [{ $ref: "#/components/schemas/ServerId" }]
+                x-rule: [RET-1]
+              pack_units:
+                type: integer
+                minimum: 1
+                x-rule: [RET-1]
+              quantity_base_units:
+                type: integer
+                minimum: 1
+                x-rule: [RET-1]
+              paid_paisa:
+                type: integer
+                description: "`line_amount_paisa` - `discount_paisa`; refunds are worked out from it (Q-162)."
+                x-rule: [RET-1]
+              returned_base_units:
+                type: integer
+                minimum: 0
+                description: Units returned, voided or cancelled so far, as posted.
+                x-rule: [RET-1]
+
+    ApprovalRequest:
+      type: object
+      additionalProperties: false
+      required: [action, approver_user_id, pin, started_by_user_id]
+      x-rule: [PRM-2]
+      properties:
+        action:
+          enum: [return_without_bill, void_bill]
+          x-rule: [PRM-2, RET-2, RET-3]
+        approver_user_id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          x-rule: [PRM-2]
+        pin:
+          type: string
+          pattern: "^[0-9]{4,6}$"
+          description: The approver's PIN. Never stored or logged.
+          x-rule: [PRM-2, SYN-7]
+        started_by_user_id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          description: The user signed in at the counter who started the return or void.
+          x-rule: [PRM-2]
+
+    ApprovalResponse:
+      allOf:
+        - $ref: "#/components/schemas/ServerMeta"
+        - type: object
+          required: [approval_id, approver_user_id]
+          properties:
+            approval_id:
+              allOf: [{ $ref: "#/components/schemas/Uuid" }]
+              x-rule: [PRM-2]
+            approver_user_id:
+              allOf: [{ $ref: "#/components/schemas/ServerId" }]
+              x-rule: [PRM-2]
 
     DeletionItem:
       type: object

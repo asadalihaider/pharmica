@@ -14,7 +14,7 @@ A flag never blocks posting. A flagged document posts and its `document_postings
 |---|---|---|---|---|
 | `SEQUENCE_GAP` | A device's sequence (within one install epoch) has a gap that has not filled after the timeout; posting continues past it | any device document | document | TXN-1 |
 | `UNKNOWN_PRODUCT` | A line references a product the server does not know; the line posts against a suspense product | sale | line | TXN-1 |
-| `UNKNOWN_CUSTOMER` | The document references a customer the server does not know; it posts against a suspense customer | sale, khata_payment (Q-158) | document | TXN-1 |
+| `UNKNOWN_CUSTOMER` | The document references a customer the server does not know; it posts against a suspense customer | sale, khata_payment (Q-158), return, sale_void, sale_cancel (Q-162) | document | TXN-1 |
 | `DUPLICATE_RECEIPT_NUMBER` | A receipt number already posted for the tenant arrives on a different document; it still posts | sale | document | SYN-3 |
 | `SEQUENCE_FORK` | Two different documents arrive for the same (device, install epoch, sequence). Stage 2 posts them in inbox order (`inbox.id`); the first posts normally and every later one posts with this flag, `details` `{"other_doc_id": …, "other_inbox_id": …}` naming the first. The first document is never changed (Q-080) | any device document | document | SYN-7 (Q-080) |
 | `NEGATIVE_STOCK` | A sale line posts below zero saleable stock without an override or sell-through, whether captured offline or from two online counters racing; it still posts. Not raised for an uncounted product, whose quantity is unknown (STK-7, Q-097) | sale | line | STK-5, STK-7, TXN-1 (Q-097) |
@@ -33,7 +33,8 @@ A flag never blocks posting. A flagged document posts and its `document_postings
 | `PROVISIONAL_NAME_ONLY` | A provisional item was entered by name only, without a scan; listed for the owner daily | sale | line | CAT-3 |
 | `QUICK_RECEIVE_UNMATCHED` | A quick-receive has no matching invoice 48 hours after receipt; raised once by an hourly scheduled job (Q-095) | quick-receive | document | STK-6 (Q-095) |
 | `LICENCE_RESTRICTION` | A product's licence restriction does not fit the store's licence; shown to the owner only, never blocks | purchase, sale | line | STK-6 |
-| `DOUBLE_REFUND` | The same receipt has been refunded at two counters | return | document | RET-1 |
+| `DOUBLE_REFUND` | Returns, voids and cancellations of a sale line together exceed what was sold, as when the same receipt is refunded at two counters; the return still posts (Q-162) | return, sale_void, sale_cancel | line | RET-1 |
+| `APPROVAL_MISSING` | The document's `approval_id` names no approval of this tenant, or one for another action or device, or one already used by another document; it still posts (Q-162) | return, sale_void | document | PRM-2, RET-2, RET-3 |
 | `WEAK_APPROVAL` | A no-invoice return was approved offline with a manager's PIN; listed for the owner | return | document | RET-2 |
 | `SELF_APPROVAL` | The approver is the user who started the action (allowed when their role has the permission, Q-162); appears on the exception report | any approved action | document | PRM-2 (Q-162) |
 | `LATE_SHIFT_CLOSE` | A `shift_close` whose `closed_at` local date (Asia/Karachi) is later than the shift's business date; it still posts (Q-071, Q-081) | shift_close | document | SYN-8 (Q-071, Q-081) |
@@ -71,4 +72,5 @@ A posting fact is an immutable amount derived at posting: (document_id, line, pr
 | `COUNT_VARIANCE` | Value of a count difference, including adjustment by bills that happened before the count but posted after it, except for a product's first count (Q-104) | STK-10 (Q-014) |
 | `OPENING_BALANCE` | Value of opening stock set at first count or through the opening stock document, including adjustment by bills that happened before a first count but posted after it (Q-104) | STK-7 (Q-014) |
 | `INPUT_TAX` | Purchase tax on an invoice line under the `registered` tax profile; recoverable, so left out of cost (D10, Q-094) | D10, STK-3 (Q-094) |
+| `WRITE_OFF` | Value of returned stock written off from quarantine, at the quarantine lot's cost (Q-162) | RET-1, STK-4 |
 | `CASH_ROUNDING` | Cash rounding recorded on a bill; written at posting when `cash_rounding_paisa` is not zero (from slice 6, Q-068) | ACC-4 (Q-014) |
