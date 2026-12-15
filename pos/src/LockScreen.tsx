@@ -35,6 +35,9 @@ export function lockInitials(name: string): string {
   return letters.toUpperCase();
 }
 
+/** The longest PIN (4 to 6 digits, Q-079). */
+const MAX_PIN = 6;
+
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -89,6 +92,8 @@ export function LockScreen({
   // A refused PIN marks the PIN field until it is typed in again (LOC-2).
   const [pinRefused, setPinRefused] = useState(false);
   const pinRef = useRef<HTMLInputElement>(null);
+  // Set at once, so a 6th digit and a click on Unlock never send the PIN twice.
+  const checking = useRef(false);
   const t = useT();
 
   // An error hides by itself (LOC-2).
@@ -127,17 +132,24 @@ export function LockScreen({
     pinEdited();
     if (value === "clear") setPin("");
     else if (value === "back") setPin((p) => p.slice(0, -1));
-    else setPin((p) => (p.length < 6 ? p + value : p));
+    else if (pin.length < MAX_PIN) typed(pin + value);
     pinRef.current?.focus();
   }
 
-  async function unlock() {
-    if (busy || userId === "") return;
+  /** A new PIN as typed; the 6th digit, the longest PIN, tries to unlock at once (Q-161). */
+  function typed(next: string) {
+    setPin(next);
+    if (next.length === MAX_PIN) void unlock(next);
+  }
+
+  async function unlock(entered: string = pin) {
+    if (checking.current || userId === "") return;
+    checking.current = true;
     setBusy(true);
     setError(null);
     try {
       // The PIN goes exactly as typed: a leading 0 matters.
-      await api.unlock(Number(userId), pin);
+      await api.unlock(Number(userId), entered);
       setPin("");
       onUnlocked();
     } catch (e) {
@@ -146,6 +158,7 @@ export function LockScreen({
       setPinRefused(true);
       pinRef.current?.focus();
     } finally {
+      checking.current = false;
       setBusy(false);
     }
   }
@@ -241,11 +254,11 @@ export function LockScreen({
               inputMode="numeric"
               autoComplete="off"
               autoFocus
-              maxLength={6}
+              maxLength={MAX_PIN}
               value={pin}
               onChange={(e) => {
-                setPin(e.target.value.replace(/\D/g, ""));
                 pinEdited();
+                typed(e.target.value.replace(/\D/g, "").slice(0, MAX_PIN));
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") void unlock();
@@ -269,9 +282,11 @@ export function LockScreen({
             type="button"
             onClick={() => void unlock()}
             disabled={busy}
-            style={{ width: "100%", height: 56, borderRadius: 14, border: 0, background: "#6D4AFF", boxShadow: "0 8px 18px rgba(109,74,255,.35)", color: "#FFFFFF", fontSize: 17, fontWeight: 600 }}
+            aria-busy={busy}
+            style={{ width: "100%", height: 56, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, borderRadius: 14, border: 0, background: busy ? "#8B72FF" : "#6D4AFF", boxShadow: "0 8px 18px rgba(109,74,255,.35)", color: "#FFFFFF", fontSize: 17, fontWeight: 600 }}
           >
-            {t("Unlock")}
+            {busy && <span data-testid="unlock-spinner" className="spinner" aria-hidden="true" />}
+            {busy ? t("Unlocking…") : t("Unlock")}
           </button>
           {error && (
             <p role="alert" style={{ margin: 0, fontSize: 13, color: "#D6334F", textAlign: "center" }}>
