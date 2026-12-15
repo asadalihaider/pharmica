@@ -21,7 +21,7 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 9 | POS screens | merged (asadalihaider/pharmica#14); manual acceptance pending | b6504e9 |
 | 10 | Customers by phone, promo codes, Urdu, own profile, pack names | merged (asadalihaider/pharmica#15); manual acceptance pending on Windows | 0c0680c |
 | 11 | Counter error handling, customers and khata payments | merged (asadalihaider/pharmica#16); manual acceptance pending on Windows | 1de9436 |
-| 12 | Returns, exchanges, voids and cancellations | in progress; branch `slice-12-returns` | |
+| 12 | Returns, exchanges, voids and cancellations | built; owner testing on the dev server before the PR; branch `slice-12-returns` | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
@@ -1007,3 +1007,16 @@ POS (Vitest):
 - `test_SYN_6_closed_shift_shows_refunds`
 
 Manual acceptance pending (Windows): refund slip and void slip on the thermal printer; cash drawer opens for a cash refund.
+
+#### Result (2026-12-15)
+
+All tests in the list pass. Tests first: "Slice 12 tests" (server), "Slice 12 tests (shell)", "Slice 12 tests (POS)", then fixes: server fix 1 and 2 (RLS fixtures for `return` documents and `approvals`), shell formatting, POS fix 1 (type the PIN again after a refused approval) and POS fix 2 (a type in the sale mock).
+
+- **Keys:** `sale_bills` is unique per (tenant, device, doc_id), and `sale_lines` is keyed by its `sale_bill_id`, because a document id and a line id are only unique per device. A return finds its bill by doc_id and prefers the one with the same receipt number. The unreleased returns migration was changed to match, and its checksum was written again.
+- **Server:** `POST /approvals` checks the permission and the PIN. Posting covers `ReturnPoster`, `SaleReversalPoster` (void and cancel) and shift_close v4. The Quarantine screen in the back office (release or write off) needs `release_quarantine`. Store settings gain the offline refund cap in rupees.
+- **Shell:** schema v8 adds the bills, bill lines, the counter's unposted returns and reversals, and shift refund counts. It also provides `find_bill`, `record_return`, `record_return_without_bill`, exchanges through `complete_sale`, `reverse_sale` (cancel or void), `request_approval`, the refund slip, and shift_close v4.
+- **POS:** the Returns screen; the approval dialog (any user of the counter, the server decides who may approve); on the Bills screen, Return items, Cancel bill (not synced) and Void bill (synced, approval); the exchange credit on the sale screen; refunds and counts on the closed shift; Urdu text.
+
+Checks: server 317 tests, pint, `rules:check` (35 required rules have tests) and migration checksums pass. Shell: 125 cargo tests, `cargo fmt --check` and clippy pass. POS: 79 Vitest tests and `tsc --noEmit` pass.
+
+Owner testing on the dev server: pending. The PR opens after it.
