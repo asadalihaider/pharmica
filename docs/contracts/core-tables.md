@@ -769,6 +769,57 @@ Insert-only, except `used_by_document_id`. One row per approval given through `P
 
 Named in code (`App\Modules\Users\Permissions`), not in a table, until the permissions slice lets the owner edit roles (PRM-1, Q-162): owner and manager have `approve_return_without_bill`, `void_bill` and `release_quarantine`; qp and cashier have none.
 
+## 19c. Batches at receiving (slice 13a)
+
+Receiving records batch, expiry and printed MRP (STK-2, Q-174, Q-175). A purchase invoice line splits its units (billed plus bonus) over one or more batch rows, each a batch or a deliberate "not printed". A quick-receive line has one batch row: MRP required, batch and expiry optional. Expiry is entered as month and year and stored in `batches.expiry` as the last day of that month. The same product, number and expiry reuse the batch row; `supplier_invoice_lines.batch_id` and `quick_receive_lines.batch_id` stay null from this slice (the lots carry the batches).
+
+`batches`: the application role gets column `UPDATE (printed_mrp_paisa)`, used only by an MRP correction (a `lot_corrections` row), which re-sends the batch.
+
+### `receipt_lots`
+
+One row per batch row of a receipt into saleable stock. Insert-only, except `replaced_by_correction_id`.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3, STK-8 |
+| `id` | bigint | no | STK-2 |
+| `document_id` | bigint | no | TXN-5 (the `purchase` or `quick_receive` document, or the settling `purchase` for a replaced quick-receive lot) |
+| `product_id` | bigint | no | STK-2 |
+| `batch_id` | bigint | yes | STK-2 (null when not printed, or not given on a quick-receive) |
+| `not_printed` | boolean | no | Q-175 (the user chose "not printed"; then `batch_id` and `printed_mrp_paisa` are null) |
+| `printed_mrp_paisa` | bigint, `CHECK (>= 0)` | yes | SAF-2, Q-061 (for the product's largest pack; null only when `not_printed`) |
+| `units_base_units` | bigint, `CHECK (> 0)` | no | STK-1 |
+| `margin_pack_units` | integer, `CHECK (> 0)` | no | Q-174 (units of the pack it was received in) |
+| `received_at` | timestamptz | no | STK-2 (kept by a replacement lot) |
+| `supplier_id` | bigint | no | STK-6 (for the batch search, slice 13b) |
+| `replaced_by_correction_id` | bigint | yes | Q-175 (set once, from null) |
+| `change_xid` | xid8 | no | SYN-5 |
+
+- Primary key `(tenant_id, id)`; index `(tenant_id, branch_id, product_id, received_at)`. `CHECK (not_printed = (printed_mrp_paisa is null and batch_id is null) or (not not_printed and printed_mrp_paisa is not null))`.
+- The application role has `SELECT, INSERT` and column `UPDATE (replaced_by_correction_id)`; a trigger refuses any other change and a second setting.
+- A lot is live while `replaced_by_correction_id` is null. A replacement has the same `received_at`, and the live lots that replace one lot sum to its units.
+
+### `lot_corrections`
+
+Insert-only. One row per correction of receipt lots or of a batch's printed MRP.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | Q-175 |
+| `kind` | text, `CHECK IN ('lot','batch_mrp','quick_receive_settled')` | no | Q-175 |
+| `batch_id` | bigint | yes | Q-175 (for `batch_mrp`) |
+| `old_mrp_paisa`, `new_mrp_paisa` | bigint | yes | Q-175 (for `batch_mrp`) |
+| `document_id` | bigint | yes | Q-175 (the settling invoice, for `quick_receive_settled`) |
+| `user_id` | bigint | no | AUD-1 |
+| `created_at` | timestamptz | no | AUD-1 |
+
+Primary key `(tenant_id, id)`.
+
+### The shelf estimate (Q-174, Q-175)
+
+Per product and branch, worked out when `/sync/state` is pulled. Saleable stock on hand H is allocated to the live lots, newest `received_at` first (then highest `id`). Before each lot, the units left are H minus the units of all newer lots. A lot is reached when those units plus its margin are above 0. Its margin is the larger of 10 % of its units, rounded up, and `margin_pack_units`. Stock received before lots began is a last, oldest lot, with the product's largest pack as its margin. H at or below 0 reaches nothing. An uncounted product (STK-7) reaches every lot and the old stock. A batch is presumed gone when none of its live lots is reached; a batch with no lots is not presumed gone. `shelf_mrps.lowest_mrp_paisa` is the lowest MRP among reached lots; `reference_counts` is true when the old stock is reached or a reached lot is `not_printed`. Marking a batch gone and adding one at a shelf check come in slice 13b.
+
 ## 20. Not in this contract
 
 - Users, sessions and device tokens: slice 2 (TEN). `created_by_user_id` references the users table defined there.
