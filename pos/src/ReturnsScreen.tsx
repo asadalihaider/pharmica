@@ -9,7 +9,8 @@
 // medicine, units, a reason and an approval given online.
 import { type CSSProperties, useCallback, useEffect, useState } from "react";
 import { ApprovalDialog, type ApprovalAction, type ApprovalUser } from "./ApprovalDialog";
-import { dateLabel, timeLabel } from "./format";
+import type { Bill } from "./BillsScreen";
+import { dateLabel, shortNumber, timeLabel } from "./format";
 import { useT } from "./i18n";
 import { type CatalogPack, rupees } from "./SaleScreen";
 
@@ -66,6 +67,8 @@ export type ReturnsApi = {
   offlineRefundLeft(): Promise<number | null>;
   /** How many days after a sale a return is accepted (RET-1, Q-163); 90 when not given. */
   returnWindowDays?(): Promise<number>;
+  /** The counter's bills list (the Bills screen's), for today's figures (Q-166). */
+  bills?(): Promise<Bill[]>;
   recordReturn(refund: { receipt_number: string; lines: ReturnLine[] }): Promise<CompletedRefund>;
   recordReturnWithoutBill(refund: NoBillReturn): Promise<CompletedRefund>;
   catalog(): Promise<CatalogPack[]>;
@@ -138,13 +141,20 @@ const COLUMNS = "1fr 70px 150px 110px";
 
 type Toast = { kind: "ok" | "warn" | "error"; text: string };
 
+const KIND_LABELS: Record<string, string> = { return: "Return", exchange: "Exchange", cancel: "Cancelled", void: "Voided" };
+
+const tile: CSSProperties = { padding: "12px 14px", borderRadius: 12, background: "#F8F8FC", display: "flex", flexDirection: "column", gap: 2 };
+
 export function ReturnsScreen({
   api,
   receipt,
   onExchange,
   onSaved,
+  businessDate,
 }: {
   api: ReturnsApi;
+  /** The counter's business date, for today's figures (Q-166). */
+  businessDate?: string;
   /** A bill to open at once, from the Bills screen's "Return items". */
   receipt?: string | null;
   onExchange?(credit: ExchangeCredit): void;
@@ -172,6 +182,23 @@ export function ReturnsScreen({
   useEffect(() => {
     api.returnWindowDays?.().then(setWindowDays, () => undefined);
   }, [api]);
+
+  // Today's returns, exchanges, cancellations and voids on this counter (Q-166), again after each
+  // save.
+  const [todays, setTodays] = useState<Bill[]>([]);
+  useEffect(() => {
+    let live = true;
+    api.bills?.().then(
+      (all) => live && setTodays(all.filter((b) => b.kind && b.kind !== "sale" && (businessDate === undefined || b.business_date === businessDate))),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, businessDate, toast]);
+  const returnsToday = todays.filter((b) => b.kind === "return").length;
+  const exchangesToday = todays.filter((b) => b.kind === "exchange").length;
+  const refundedToday = todays.filter((b) => b.kind !== "exchange").reduce((sum, b) => sum - BigInt(b.total_paisa), 0n);
 
   const find = useCallback(
     async (receiptNumber: string, keepToast = false) => {
@@ -375,6 +402,51 @@ export function ReturnsScreen({
           <p role="alert" style={{ margin: 0, fontSize: 13, color: "#D6334F" }}>
             {error}
           </p>
+        )}
+        {!bill && api.bills && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 6 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
+              <div style={tile}>
+                <span style={{ fontSize: 12, color: "#6B7187" }}>{t("Returns today")}</span>
+                <span data-testid="returns-today" style={{ fontSize: 20, fontWeight: 600 }}>{returnsToday}</span>
+              </div>
+              <div style={tile}>
+                <span style={{ fontSize: 12, color: "#6B7187" }}>{t("Refunded today")}</span>
+                <span data-testid="refunded-today" style={{ fontSize: 20, fontWeight: 600 }}>{rupees(refundedToday)}</span>
+              </div>
+              <div style={tile}>
+                <span style={{ fontSize: 12, color: "#6B7187" }}>{t("Exchanges today")}</span>
+                <span data-testid="exchanges-today" style={{ fontSize: 20, fontWeight: 600 }}>{exchangesToday}</span>
+              </div>
+            </div>
+            <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: ".5px", color: "#8A90A6" }}>{t("TODAY'S RETURNS")}</span>
+            <ul aria-label={t("Today's returns")} style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+              {todays.map((b) => (
+                <li key={b.doc_id}>
+                  <button
+                    type="button"
+                    disabled={!b.against_receipt_number}
+                    title={b.receipt_number}
+                    onClick={() => {
+                      if (!b.against_receipt_number) return;
+                      setNumber(b.against_receipt_number);
+                      void find(b.against_receipt_number);
+                    }}
+                    style={{ width: "100%", display: "flex", gap: 10, alignItems: "baseline", border: "1px solid #ECEEF4", borderRadius: 10, background: "#FFFFFF", padding: "10px 12px", textAlign: "start", fontSize: 13 }}
+                  >
+                    <span style={{ fontWeight: 600 }}>{shortNumber(b.receipt_number)}</span>
+                    <span style={{ color: "#9A4A0A" }}>{t(KIND_LABELS[b.kind ?? ""] ?? "Return")}</span>
+                    <span style={{ flex: 1, color: "#6B7187" }}>
+                      {b.against_receipt_number ? t("Against {number}", { number: shortNumber(b.against_receipt_number) }) : t("No bill")}
+                      {` · ${timeLabel(b.occurred_at)}`}
+                    </span>
+                    <span style={{ fontWeight: 500 }}>{rupees(BigInt(b.total_paisa))}</span>
+                  </button>
+                </li>
+              ))}
+              {todays.length === 0 && <li style={{ fontSize: 13, color: "#8A90A6" }}>{t("No returns yet today.")}</li>}
+            </ul>
+          </div>
         )}
       </section>
 

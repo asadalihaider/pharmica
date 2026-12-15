@@ -970,6 +970,7 @@ export function App() {
             {view === "returns" && (
               <ReturnsScreen
                 api={returnsApi}
+                businessDate={businessDate}
                 receipt={returnReceipt}
                 onSaved={onSaved}
                 onExchange={(credit) => {
