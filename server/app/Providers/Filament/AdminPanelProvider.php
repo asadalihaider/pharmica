@@ -2,14 +2,18 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Pages\AuditLog;
+use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\BatchSearch;
 use App\Filament\Pages\DailyReport;
 use App\Filament\Pages\DistributorDues;
 use App\Filament\Pages\KhataReport;
+use App\Filament\Pages\PermissionsPage;
 use App\Filament\Pages\ReconciliationPage;
 use App\Filament\Pages\ReturnsReport;
 use App\Filament\Pages\Stock;
 use App\Filament\Pages\StoreSettings;
+use App\Filament\Pages\SupportAccessPage;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Devices\DeviceResource;
 use App\Filament\Resources\OpeningStocks\OpeningStockResource;
@@ -47,7 +51,7 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path('admin')
-            ->login()
+            ->login(Login::class)
             ->colors([
                 'primary' => Color::Amber,
             ])
@@ -61,6 +65,9 @@ class AdminPanelProvider extends PanelProvider
                 KhataReport::class,
                 DistributorDues::class,
                 ReconciliationPage::class,
+                PermissionsPage::class, // owner only (Q-186)
+                SupportAccessPage::class, // owner only (Q-187)
+                AuditLog::class, // owner only (Q-184, Q-185)
             ])
             // Receiving, opening stock and counts, owner and manager only (STK-6, STK-7, STK-10, Q-093).
             ->resources([
