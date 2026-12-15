@@ -325,6 +325,12 @@ async fn offline_refund_left(shell: tauri::State<'_, Shell>) -> Result<Option<i6
     with_shell(shell.inner().clone(), |pos| pos.offline_refund_left()).await
 }
 
+/// How many days after a sale a return is accepted (RET-1, Q-163).
+#[tauri::command]
+async fn return_window_days(shell: tauri::State<'_, Shell>) -> Result<i64, String> {
+    with_shell(shell.inner().clone(), |pos| pos.return_window_days()).await
+}
+
 #[tauri::command]
 async fn record_return(
     shell: tauri::State<'_, Shell>,
@@ -670,6 +676,7 @@ pub fn run() {
             update_profile,
             find_bill,
             offline_refund_left,
+            return_window_days,
             record_return,
             record_return_without_bill,
             reverse_sale,
