@@ -1033,4 +1033,12 @@ Owner answers 2026-12-15: (a) for Q-163 and Q-164, with rule edits to RET-1 and 
 
 Checks: server 320 tests, pint, `rules:check` and migration checksums pass. Shell: 127 cargo tests, `cargo fmt --check` and clippy pass. POS: 81 Vitest tests and `tsc --noEmit` pass. The dev database has migrations 000025 and 000026.
 
-Owner testing on the dev server: second round pending. The PR opens after it.
+Owner testing on the dev server (2026-12-15), second round:
+- The exchange (bill 14) and a return (bill 13) did not post. A queue worker started at 11:57 from an earlier Claude shell was still running code from before slice 12. It had no decoder for `return` documents, so it set both aside as UNDECODABLE. With today's code both decode. The stale worker was stopped, the two postings were put back to pending on the dev database, and a posting run was queued. Both posted (14 with NO_COST, as on dev). After code changes, a running worker must be restarted.
+- The Bills screen and the top bar count only `sale` documents, so the exchange did not show there. How returns and exchanges show is asked in Q-165.
+- Done: no This week filter (Today, Yesterday, Custom range); the exchange credit row on one line with the bill's short number; units already returned shown on each line of the Returns screen (`test_RET_1_returns_screen_shows_units_already_returned`).
+- Open questions: Q-165 (returns on the Bills screen and in today's totals, bill history), Q-166 (figures on the Returns screen), Q-167 (returns report on the web), Q-168 (shorter receipt numbers), Q-169 (link between an exchange and its bill).
+
+Checks: POS 82 Vitest tests and `tsc --noEmit` pass; server and shell unchanged this round.
+
+Owner testing on the dev server: waiting on Q-165 to Q-169. The PR opens after them.
