@@ -370,9 +370,7 @@ export const UR: Record<string, string> = {
   "Unlocking…": "کھل رہا ہے…",
   // Returns, exchanges, cancellations and voids (RET-1 to RET-3, PRM-2; slice 12, Q-162)
   Returns: "واپسی",
-  "Return against a bill within 90 days": "90 دن کے اندر بل پر واپسی",
   "Type the bill number from the receipt.": "رسید سے بل نمبر لکھیں۔",
-  "No bill {number} on this counter. Bills of the last 90 days can be returned.": "اس کاؤنٹر پر بل {number} نہیں ملا۔ پچھلے 90 دن کے بل واپس ہو سکتے ہیں۔",
   "This bill was voided or cancelled. Nothing can come back.": "یہ بل منسوخ یا کالعدم ہو چکا ہے۔ کچھ واپس نہیں ہو سکتا۔",
   "Offline, this shift can pay back at most {amount} more in cash. Sync first, or put the refund on the customer's khata.": "آف لائن یہ شفٹ نقد میں زیادہ سے زیادہ {amount} اور واپس کر سکتی ہے۔ پہلے سنک کریں، یا رقم گاہک کے کھاتے میں ڈالیں۔",
   "The return was not saved: {error}": "واپسی محفوظ نہیں ہوئی: {error}",
@@ -384,7 +382,6 @@ export const UR: Record<string, string> = {
   "Bill number": "بل نمبر",
   "Find bill": "بل تلاش کریں",
   "{amount} on khata": "{amount} کھاتے پر",
-  "Within 90 days": "90 دن کے اندر",
   MEDICINE: "دوا",
   SOLD: "فروخت",
   RETURN: "واپسی",
@@ -475,4 +472,9 @@ export const UR: Record<string, string> = {
   Fr: "جمعہ",
   Sa: "ہفتہ",
   Su: "اتوار",
+  // The store's return window (RET-1, Q-163)
+  "No bill {number} on this counter. Bills of the last {days} days can be returned.": "اس کاؤنٹر پر بل {number} نہیں ملا۔ پچھلے {days} دن کے بل واپس ہو سکتے ہیں۔",
+  "Within {days} days": "{days} دن کے اندر",
+  "Returns are accepted within {days} days of the sale.": "فروخت کے {days} دن کے اندر واپسی ہو سکتی ہے۔",
+  "Return items against a bill": "بل پر اشیاء واپس کریں",
 };
