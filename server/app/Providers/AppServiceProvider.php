@@ -2,6 +2,10 @@
 
 namespace App\Providers;
 
+use App\Modules\Audit\Audit;
+use App\Modules\Audit\Console\ChainAudit;
+use App\Modules\Audit\Console\VerifyAudit;
+use App\Modules\Audit\SignIns;
 use App\Modules\Devices\Console\CreateEnrolmentCode;
 use App\Modules\Engineering\ChecksummedMigrationRepository;
 use App\Modules\Engineering\ChecksummedMigrator;
@@ -12,13 +16,17 @@ use App\Modules\Reconciliation\Console\ReconcileNightly;
 use App\Modules\Stock\Console\FlagUnmatchedQuickReceives;
 use App\Modules\Stock\Console\ImportCatalog;
 use App\Modules\Stock\Console\RecomputeBalances;
+use App\Modules\Support\Console\CreateStaff;
+use App\Modules\Support\Console\DisableStaff;
 use App\Modules\Tenancy\Console\CreateTenant;
 use App\Modules\Tenancy\Console\SetPaidThrough;
 use App\Modules\Tenancy\Models\User;
 use App\Modules\Tenancy\TenantTransaction;
 use App\Modules\Users\Console\SetCashierPin;
+use App\Modules\Users\RolePermissions;
 use Illuminate\Auth\Events\Authenticated;
-use App\Modules\Audit\Audit;
+use Illuminate\Auth\Events\Failed;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
@@ -30,6 +38,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(TenantTransaction::class);
+        $this->app->singleton(RolePermissions::class);
 
         // The audit log's second connection (AUD-1): the default connection's settings, so refusals
         // are written as the same application role in a transaction of their own.
@@ -60,12 +69,16 @@ class AppServiceProvider extends ServiceProvider
             }
         });
 
+        // Sign-ins and failed sign-ins are audit events (AUD-1, Q-184).
+        Event::listen(Login::class, fn (Login $event) => $this->app->make(SignIns::class)->signedIn($event));
+        Event::listen(Failed::class, fn (Failed $event) => $this->app->make(SignIns::class)->failed($event));
+
         // Livewire form posts (the Filament login) run inside the tenant transaction too,
         // as real route middleware rather than Livewire's re-applied "persistent" middleware.
         Livewire::setUpdateRoute(fn ($handle, $path) => Route::post($path, $handle)->middleware(['web', 'tenant.web']));
 
         if ($this->app->runningInConsole()) {
-            $this->commands([CheckRules::class, MigrationChecksumsCommand::class, SweepInbox::class, RecomputeBalances::class, ReconcileNightly::class, FlagUnmatchedQuickReceives::class, CreateEnrolmentCode::class, SetCashierPin::class, CreateTenant::class, SetPaidThrough::class, ImportCatalog::class]);
+            $this->commands([CheckRules::class, MigrationChecksumsCommand::class, SweepInbox::class, RecomputeBalances::class, ReconcileNightly::class, FlagUnmatchedQuickReceives::class, CreateEnrolmentCode::class, SetCashierPin::class, CreateTenant::class, SetPaidThrough::class, ImportCatalog::class, CreateStaff::class, DisableStaff::class, ChainAudit::class, VerifyAudit::class]);
         }
     }
 }

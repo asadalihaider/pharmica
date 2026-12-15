@@ -259,7 +259,7 @@ final class StateFeed
 
         return array_map(fn (object $u) => self::cashierItem($u), DB::select(
             "select id, email, name, role, pin_hash, encode(photo, 'base64') as photo from users
-             where branch_id = ? and pin_hash is not null and disabled_at is null {$where} order by id",
+             where branch_id = ? and pin_hash is not null and disabled_at is null and role <> 'support' {$where} order by id",
             [$branchId, ...$bindings],
         ));
     }
