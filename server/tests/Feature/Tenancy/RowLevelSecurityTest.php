@@ -7,6 +7,7 @@ use App\Modules\Tenancy\TenantContext;
 use App\Modules\Tenancy\TenantTransaction;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Tests\Support\SalesFixtures;
 use Tests\TestCase;
 
@@ -119,6 +120,22 @@ class RowLevelSecurityTest extends TestCase
             $this->sendSale($device, $sale)->assertOk();
             $this->makeCountRows($tenant, $userId, $device, $product, $sale);
             $this->sendSale($device, $this->shiftClose($device, 2))->assertOk();
+            // Slice 12 (Q-162): the sale filled sale_bills and sale_lines; a return of its line
+            // fills return_lines, and an approval row fills approvals.
+            $this->sendSale($device, $this->deviceDocument($device, 3, 'return', [
+                'cashier_user_id' => $userId,
+                'kind' => 'with_bill',
+                'original' => ['sale_doc_id' => $sale['doc_id'], 'receipt_number' => $sale['receipt_number']],
+                'returned_lines' => [['line_id' => (string) Str::uuid7(), 'original_line_id' => $sale['body']['lines'][0]['line_id'], 'quantity_base_units' => 1, 'refund_paisa' => 46]],
+                'tenders' => [['method' => 'cash', 'amount_paisa' => -46]],
+                'cash_rounding_paisa' => 0,
+                'total_paisa' => -46,
+            ]))->assertOk();
+            $this->fixture()->insert(
+                "insert into approvals (tenant_id, legal_entity_id, branch_id, id, action, device_id, approver_user_id, started_by_user_id, created_at)
+                 values (?, ?, ?, ?, 'void_bill', ?, ?, ?, now())",
+                [$tenant['tenant_id'], $tenant['legal_entity_id'], $tenant['branch_id'], (string) Str::uuid7(), $device['device_id'], $userId, $userId],
+            );
             $changed = $this->sale($device, 1, [$this->saleLine(999_999, 1, 2)], ['doc_id' => $sale['doc_id']]);
             $this->sendSale($device, $changed)->assertJsonPath('results.0.status', 'conflict');
         }
