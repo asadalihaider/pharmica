@@ -112,8 +112,7 @@ final class Reports
         ));
         $names = $this->names($db);
         $ids = array_map(fn ($d) => $d->id, $documents);
-        $cash = $this->perDocument($db, $tenancy, 'tender_entries', $ids);
-        $khata = $this->perDocument($db, $tenancy, 'khata_entries', $ids);
+        $money = $this->refundsAndPayments($db, $tenancy, $ids);
         $approvers = [];
         foreach ($db->select('select used_by_document_id, approver_user_id from approvals where tenant_id = ? and used_by_document_id = any(?::bigint[])', [$tenancy->tenant_id, self::array($ids)]) as $a) {
             $approvers[(int) $a->used_by_document_id] = $names[(int) $a->approver_user_id] ?? "User {$a->approver_user_id}";
@@ -122,7 +121,7 @@ final class Reports
         $rows = [];
         $byDay = [];
         $byCashier = [];
-        $total = ['count' => 0, 'refund_paisa' => 0];
+        $total = ['count' => 0, 'refund_paisa' => 0, 'paid_paisa' => 0];
         foreach ($documents as $d) {
             $row = [
                 'business_date' => $d->business_date,
@@ -137,8 +136,9 @@ final class Reports
                 'cashier' => $this->cashier($d, $names),
                 'approver' => $approvers[$d->id] ?? null,
                 'reason' => $d->body->reason ?? null,
-                'refund_cash_paisa' => -($cash[$d->id] ?? 0),
-                'refund_khata_paisa' => -($khata[$d->id] ?? 0),
+                'refund_cash_paisa' => $money[$d->id]['cash'] ?? 0,
+                'refund_khata_paisa' => $money[$d->id]['khata'] ?? 0,
+                'paid_paisa' => $money[$d->id]['paid'] ?? 0,
                 'flags' => array_values(array_intersect($d->codes, self::RETURN_FLAGS)),
             ];
             $rows[] = $row;
@@ -147,6 +147,7 @@ final class Reports
             self::add($byCashier, $row['cashier'], $refund);
             $total['count']++;
             $total['refund_paisa'] += $refund;
+            $total['paid_paisa'] += $row['paid_paisa'];
         }
         ksort($byDay);
         ksort($byCashier);
@@ -298,8 +299,9 @@ final class Reports
             'tenders' => $tenders,
             'returns' => [
                 'count' => count($refunding),
-                'cash_paisa' => -array_sum($this->perDocument($db, $tenancy, 'tender_entries', $refunding)),
-                'khata_paisa' => -array_sum($this->perDocument($db, $tenancy, 'khata_entries', $refunding)),
+                'cash_paisa' => array_sum(array_column($money = $this->refundsAndPayments($db, $tenancy, $refunding), 'cash')),
+                'khata_paisa' => array_sum(array_column($money, 'khata')),
+                'paid_paisa' => array_sum(array_column($money, 'paid')),
             ],
             'khata' => ['given_paisa' => (int) $khata->given, 'received_paisa' => (int) $khata->received],
             'payouts_paisa' => $payouts,
@@ -348,20 +350,36 @@ final class Reports
     }
 
     /**
+     * Per return, exchange, void or cancellation: what went back to the customer, in money
+     * (tender entries paid out) and off their khata, and what the customer paid on an exchange that
+     * cost more (tender entries taken in, or put on khata).
+     *
      * @param  list<int>  $ids
-     * @return array<int, int> the ledger's sum per document
+     * @return array<int, array{cash: int, khata: int, paid: int}>
      */
-    private function perDocument(Connection $db, object $tenancy, string $table, array $ids): array
+    private function refundsAndPayments(Connection $db, object $tenancy, array $ids): array
     {
-        $sums = [];
+        $money = [];
         foreach ($db->select(
-            "select document_id, sum(amount_paisa)::bigint as amount from {$table} where tenant_id = ? and document_id = any(?::bigint[]) group by document_id",
-            [$tenancy->tenant_id, self::array($ids)],
+            "select document_id, 'tender' as ledger, amount_paisa from tender_entries where tenant_id = ? and document_id = any(?::bigint[])
+             union all
+             select document_id, 'khata', amount_paisa from khata_entries where tenant_id = ? and document_id = any(?::bigint[])",
+            [$tenancy->tenant_id, self::array($ids), $tenancy->tenant_id, self::array($ids)],
         ) as $r) {
-            $sums[(int) $r->document_id] = (int) $r->amount;
+            $amount = (int) $r->amount_paisa;
+            $entry = &$money[(int) $r->document_id];
+            $entry ??= ['cash' => 0, 'khata' => 0, 'paid' => 0];
+            if ($amount > 0) {
+                $entry['paid'] += $amount;
+            } elseif ($r->ledger === 'tender') {
+                $entry['cash'] -= $amount;
+            } else {
+                $entry['khata'] -= $amount;
+            }
+            unset($entry);
         }
 
-        return $sums;
+        return $money;
     }
 
     /** @return list<int> */
