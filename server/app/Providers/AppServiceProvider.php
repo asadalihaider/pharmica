@@ -18,6 +18,7 @@ use App\Modules\Tenancy\Models\User;
 use App\Modules\Tenancy\TenantTransaction;
 use App\Modules\Users\Console\SetCashierPin;
 use Illuminate\Auth\Events\Authenticated;
+use App\Modules\Audit\Audit;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
@@ -29,6 +30,10 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(TenantTransaction::class);
+
+        // The audit log's second connection (AUD-1): the default connection's settings, so refusals
+        // are written as the same application role in a transaction of their own.
+        config(['database.connections.'.Audit::CONNECTION => config('database.connections.'.config('database.default'))]);
 
         // Migrations are checksummed and forward-repair only (ENG-5).
         $this->app->extend('migration.repository', fn ($repository, $app) => new ChecksummedMigrationRepository(
