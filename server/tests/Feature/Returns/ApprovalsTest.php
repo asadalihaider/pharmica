@@ -78,7 +78,7 @@ class ApprovalsTest extends TestCase
         // A bad request is 400; no device token is 401.
         $this->assertError($this->approve($this->device, 'discount', $manager, '4321', $cashier), 400);
         $this->assertError($this->approve($this->device, 'void_bill', $manager, '12', $cashier), 400);
-        $this->assertError($this->postJson('/api/v1/approvals', ['action' => 'void_bill', 'approver_user_id' => $manager, 'pin' => '4321', 'started_by_user_id' => $cashier]), 401);
+        $this->assertError($this->withoutToken()->postJson('/api/v1/approvals', ['action' => 'void_bill', 'approver_user_id' => $manager, 'pin' => '4321', 'started_by_user_id' => $cashier]), 401);
         $this->assertSame(4, (int) $this->fixture()->selectOne('select count(*) as n from approvals')->n, 'refusals record nothing');
     }
 
