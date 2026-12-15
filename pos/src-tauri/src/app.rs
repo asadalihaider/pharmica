@@ -13,8 +13,9 @@ use crate::printer::Printer;
 use crate::transport::HttpTransport;
 use crate::{
     Bill, BillDetail, BillDiscount, Cashier, CatalogPack, ClockCheck, CompletedKhataPayment,
-    CompletedPayout, CustomerInput, CustomerRow, CustomerSummary, Identity, KhataPaymentInput,
-    PayoutInput, Pos, PromoCode, SaleInput, SaleLineInput, Shift, ShiftClosing, ShiftSummary,
+    CompletedPayout, CompletedRefund, CustomerInput, CustomerRow, CustomerSummary, ExchangeCredit,
+    FoundBill, Identity, KhataPaymentInput, NoBillReturnInput, PayoutInput, Pos, PromoCode,
+    ReturnInput, ReturnLineInput, SaleInput, SaleLineInput, Shift, ShiftClosing, ShiftSummary,
     TenderInput, TodaySales,
 };
 
@@ -41,6 +42,38 @@ struct SaleDraft {
     /// The promo code applied, as stored (PRM-2, Q-129).
     #[serde(default)]
     promo_code: Option<String>,
+    /// Items given back in an exchange (RET-1, Q-162).
+    #[serde(default)]
+    exchange: Option<ExchangeCredit>,
+}
+
+/// A return against a bill from the Returns screen (RET-1, Q-162).
+#[derive(Deserialize)]
+struct ReturnDraft {
+    cashier_user_id: Option<i64>,
+    receipt_number: String,
+    lines: Vec<ReturnLineInput>,
+}
+
+/// A return without a bill (RET-2, Q-162).
+#[derive(Deserialize)]
+struct NoBillReturnDraft {
+    cashier_user_id: Option<i64>,
+    lines: Vec<SaleLineInput>,
+    reason: String,
+    #[serde(default)]
+    reason_note: Option<String>,
+    approval_id: String,
+}
+
+/// A cancellation or void from the Bills screen (RET-3, Q-162); a void carries its approval.
+#[derive(Deserialize)]
+struct ReversalDraft {
+    cashier_user_id: Option<i64>,
+    receipt_number: String,
+    reason: String,
+    #[serde(default)]
+    approval_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -145,6 +178,7 @@ async fn complete_sale(
             bill_discount: sale.bill_discount,
             bill_name: sale.bill_name,
             promo_code: sale.promo_code,
+            exchange: sale.exchange,
         };
         let done = pos.complete_sale(&input)?;
         Ok(Completed {
@@ -269,6 +303,100 @@ async fn record_khata_payment(
             reference: payment.reference,
         };
         pos.record_khata_payment(&input)
+    })
+    .await
+}
+
+/// A bill to return against, by its receipt number (RET-1, Q-162).
+#[tauri::command]
+async fn find_bill(
+    shell: tauri::State<'_, Shell>,
+    receipt_number: String,
+) -> Result<Option<FoundBill>, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.find_bill(&receipt_number)
+    })
+    .await
+}
+
+/// How much cash the shift may still refund offline; None online (RET-1, Q-162).
+#[tauri::command]
+async fn offline_refund_left(shell: tauri::State<'_, Shell>) -> Result<Option<i64>, String> {
+    with_shell(shell.inner().clone(), |pos| pos.offline_refund_left()).await
+}
+
+#[tauri::command]
+async fn record_return(
+    shell: tauri::State<'_, Shell>,
+    refund: ReturnDraft,
+    utc_offset_minutes: i32,
+) -> Result<CompletedRefund, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.set_utc_offset_minutes(utc_offset_minutes);
+        let input = ReturnInput {
+            cashier_user_id: cashier(refund.cashier_user_id, pos)?,
+            receipt_number: refund.receipt_number,
+            lines: refund.lines,
+        };
+        pos.record_return(&input)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn record_return_without_bill(
+    shell: tauri::State<'_, Shell>,
+    refund: NoBillReturnDraft,
+    utc_offset_minutes: i32,
+) -> Result<CompletedRefund, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.set_utc_offset_minutes(utc_offset_minutes);
+        let input = NoBillReturnInput {
+            cashier_user_id: cashier(refund.cashier_user_id, pos)?,
+            lines: refund.lines,
+            reason: refund.reason,
+            reason_note: refund.reason_note,
+            approval_id: refund.approval_id,
+        };
+        pos.record_return_without_bill(&input)
+    })
+    .await
+}
+
+/// Cancels an unsynced bill of this counter, or voids a synced bill when an approval is given
+/// (RET-3, Q-162).
+#[tauri::command]
+async fn reverse_sale(
+    shell: tauri::State<'_, Shell>,
+    reversal: ReversalDraft,
+    utc_offset_minutes: i32,
+) -> Result<CompletedRefund, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.set_utc_offset_minutes(utc_offset_minutes);
+        let cashier_user_id = cashier(reversal.cashier_user_id, pos)?;
+        match reversal.approval_id {
+            Some(approval_id) => pos.void_sale(
+                cashier_user_id,
+                &reversal.receipt_number,
+                &reversal.reason,
+                &approval_id,
+            ),
+            None => pos.cancel_sale(cashier_user_id, &reversal.receipt_number, &reversal.reason),
+        }
+    })
+    .await
+}
+
+/// An approval given online by a user with the permission, with their own PIN (PRM-2, Q-162).
+#[tauri::command]
+async fn request_approval(
+    shell: tauri::State<'_, Shell>,
+    action: String,
+    approver_user_id: i64,
+    pin: String,
+) -> Result<String, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.request_approval(&action, approver_user_id, &pin)
     })
     .await
 }
@@ -539,7 +667,13 @@ pub fn run() {
             language,
             set_language,
             promo_codes,
-            update_profile
+            update_profile,
+            find_bill,
+            offline_refund_left,
+            record_return,
+            record_return_without_bill,
+            reverse_sale,
+            request_approval
         ])
         .run(tauri::generate_context!())
         .expect("error while running the PharmicaPro shell");
