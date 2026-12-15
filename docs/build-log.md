@@ -1239,3 +1239,30 @@ Server (PHPUnit):
 - RLS: tenant isolation for `supplier_returns`, `supplier_return_lines`, `supplier_return_settlements` and `stock_marks`
 
 Manual acceptance pending: none beyond earlier slices.
+
+#### Result (2026-12-15)
+
+All tests in the list pass. Tests first: "Slice 13b tests", then one fix. Fix 1 renamed a test helper that clashed with a fixture method. It also took dates from the database clock, which stamps documents, lots and returns, instead of the test's clock (a returned date is set back in the fixture to test the age).
+
+- **Migration `000028`:**
+  - new document types `supplier_return`, `supplier_return_credit` and `supplier_return_cancel`;
+  - `return_lines` gains the state `with_supplier`. Its trigger now also lets a lot come back from `with_supplier` to quarantine (Q-179).
+  - new tables `supplier_returns`, `supplier_return_lines`, `supplier_return_settlements` and `stock_marks`, with RLS. `stock_marks` has change tracking.
+- **Server:**
+  - `SupplierReturns` (send, credit, cancel, suggested credit, open lines). Settlements are serialised on the product's `with_supplier` balance row, because the lines are insert-only.
+  - `StockMarks`.
+  - `ShelfEstimate` takes known facts:
+    - named returns take units off the batch's lots, oldest first, and a lot left with nothing is not reached;
+    - marks change only whether lots are reached;
+    - a sighting is live until sold through (sales posted after it) or stock reaches 0.
+  - `StateFeed` re-sends a product when its marks change.
+  - `StockOverview` (rows, expiry known from, priced below newest, batch search, movements).
+- **Back office:**
+  - **Stock:** rows, "estimated" nearest expiry, priced below newest batch with the reason, movements per product, and the shelf-check actions Batch gone, Old stock gone and Batch seen.
+  - **Batch search.**
+  - **Returns to distributor:** the open claims list (with age and value, Record credit with a suggested amount and the tax part for a registered store, and Cancel) and the create form (from the shelf, or a whole quarantine lot).
+- **Shell and POS:** no change.
+
+Checks: server 371 tests, pint, `rules:check` (35 required rules have tests) and migration checksums pass. The shell and POS are unchanged since slice 13a (135 cargo tests, 85 Vitest tests). The dev database has migration 000028.
+
+Owner testing on the dev server: pending. The PR opens after it.
