@@ -1026,4 +1026,11 @@ Owner testing on the dev server (2026-12-15), first round:
 
 Checks after the fixes: server 318 tests, pint, `rules:check` and migration checksums pass; POS 80 Vitest tests and `tsc --noEmit` pass; shell unchanged (125 cargo tests).
 
+Owner answers 2026-12-15: (a) for Q-163 and Q-164, with rule edits to RET-1 and SYN-3.
+- **Return window:** `tenants.return_window_days` is 1 to 90 days, default 90. The owner sets it on the store screen, and `/sync/state` sends it to counters. A counter does not find bills older than the window. The Returns screen names the window in its hint and in the "No bill" message.
+- **Branch code:** the owner can rename it on the store screen as "Receipt number prefix". It takes 1 to 6 letters or digits and is saved in capitals. A store with more than one branch cannot rename it there. `/sync/state` sends `branch_code`, and the counter uses it for new receipts. Earlier receipts keep their numbers. The app role gets `UPDATE (code)` on `branches`. The Q-056 grant test now expects that column only (tests fix 5).
+- Tests: `test_RET_1_return_window_set_in_store_settings_and_sent_to_devices`, `test_SYN_3_branch_code_renamed_in_store_settings_and_sent_to_devices` (server); `test_RET_1_bills_outside_return_window_not_found`, `test_SYN_3_renamed_branch_code_used_for_new_receipts` (shell); `test_RET_1_returns_screen_names_store_return_window` (POS).
+
+Checks: server 320 tests, pint, `rules:check` and migration checksums pass. Shell: 127 cargo tests, `cargo fmt --check` and clippy pass. POS: 81 Vitest tests and `tsc --noEmit` pass. The dev database has migrations 000025 and 000026.
+
 Owner testing on the dev server: second round pending. The PR opens after it.
