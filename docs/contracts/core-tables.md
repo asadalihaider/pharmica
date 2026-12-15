@@ -473,7 +473,7 @@ Insert-only. The khata (customer credit) sub-ledger (ACC-1, Q-065).
 
 - Primary key `(tenant_id, id)`.
 - FKs `(tenant_id, customer_id)` → `customers`, `(tenant_id, document_id)` → `documents`.
-- A sale's `udhaar` tender writes one positive entry for the sale's customer (the existing customer, the customer created offline, or the suspense customer for an unknown customer), in the posting transaction (ACC-1, TXN-5). A khata payment (khata_payment.schema.json, slice 11) writes one negative entry of its `amount_paisa` for its customer (the suspense customer for an unknown one, flagged `UNKNOWN_CUSTOMER`), in the posting transaction (Q-158). Nothing else writes negative entries in R1.
+- A sale's `udhaar` tender writes one positive entry for the sale's customer (the existing customer, the customer created offline, or the suspense customer for an unknown customer), in the posting transaction (ACC-1, TXN-5). A khata payment (khata_payment.schema.json, slice 11) writes one negative entry of its `amount_paisa` for its customer (the suspense customer for an unknown one, flagged `UNKNOWN_CUSTOMER`), in the posting transaction (Q-158). A `return`, `sale_void` or `sale_cancel` writes one entry per `udhaar` tender, negative for a refund taken off the khata (positive for an exchange put on khata) (Q-162).
 
 ## 13. `khata_balances`
 
@@ -510,7 +510,7 @@ Insert-only. The cash and tender sub-ledger together; cash is method `cash` (ACC
 
 - Primary key `(tenant_id, id)`; FK `(tenant_id, document_id)` → `documents`.
 - Index `(tenant_id, device_id, shift_id)`.
-- A sale writes one positive entry per tender except `udhaar`, which goes to `khata_entries`. A pay-out writes one negative `cash` entry for its `amount_paisa` (Q-063). A khata payment writes one positive entry for its tender's method, `amount_paisa` and reference (Q-158).
+- A sale writes one positive entry per tender except `udhaar`, which goes to `khata_entries`. A pay-out writes one negative `cash` entry for its `amount_paisa` (Q-063). A khata payment writes one positive entry for its tender's method, `amount_paisa` and reference (Q-158). A `return`, `sale_void` or `sale_cancel` writes one entry per non-`udhaar` tender with its signed amount: negative for cash paid back, positive for what an exchange collected (Q-162).
 - `TENDER_MISMATCH` is raised when a sale's tenders (all methods, `udhaar` included) do not add up to `total_paisa`; the sale still posts. A non-zero `cash_rounding_paisa` writes a `CASH_ROUNDING` posting fact (Q-068).
 
 ## 15. `shift_closings`
