@@ -233,7 +233,7 @@ class SupportAccessTest extends TestCase
     {
         $grantId = $this->grantSupport($this->acme, $this->owner, allowChanges: true);
 
-        foreach (['/admin/store-settings', '/admin/permissions', '/admin/support-access', '/admin/audit-log', '/admin/users/create'] as $path) {
+        foreach (['/admin/store-settings', '/admin/permissions', '/admin/support-access', '/admin/users/create'] as $path) { // the audit trail has no screen (Q-188)
             $this->assertSame(403, $this->staffStatus($grantId, $path), $path);
         }
         foreach (['/admin/daily-report', '/admin/stock', '/admin/customers'] as $path) {
