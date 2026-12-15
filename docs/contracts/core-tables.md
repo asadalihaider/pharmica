@@ -533,9 +533,13 @@ Insert-only. The device's shift closing as sent; the server does not recompute i
 | `tender_totals` | jsonb | no | SYN-6, ACC-4 (as sent) |
 | `sale_count` | integer | no | SYN-6 |
 | `payout_total_paisa` | bigint | no | SYN-6 |
-| `refund_total_paisa` | bigint | no | SYN-6 (0 until returns, Q-067) |
+| `refund_total_paisa` | bigint | no | SYN-6 (0 until returns, Q-067; from schema version 4 the cash refunds, Q-162) |
 | `khata_payment_count` | integer | yes | SYN-6 (schema version 3, Q-158; null for versions 1 and 2) |
 | `khata_payment_totals` | jsonb | yes | SYN-6, ACC-4 (schema version 3, as sent, Q-158; null for versions 1 and 2) |
+| `return_count` | integer | yes | SYN-6, RET-1 (schema version 4, Q-162; null for versions 1 to 3) |
+| `void_count` | integer | yes | SYN-6, RET-3 (schema version 4; null before) |
+| `cancel_count` | integer | yes | SYN-6, RET-3 (schema version 4; null before) |
+| `khata_refund_total_paisa` | bigint | yes | SYN-6, ACC-1 (schema version 4; null before) |
 
 - Primary key `(tenant_id, id)`; unique `(tenant_id, document_id)`; FK `(tenant_id, document_id)` → `documents`.
 - Index `(tenant_id, device_id, shift_id)`.
