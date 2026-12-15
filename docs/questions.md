@@ -937,3 +937,32 @@ Options (Claude). Recommended first.
 (c) One large web slice covering all of (a).
 Answer (owner, 2026-12-15): (a).
 Status: answered 2026-12-15 by the owner.
+
+## Q-171 RET-4, STK-3, STK-4: how a purchase return is entered and credited (slice 13)
+Question (Claude, 2026-12-15): RET-4 credits the distributor "at the billed rate" and puts the difference from average cost into `PURCHASE_RETURN_VARIANCE`, but nothing says where the rate comes from, which stock the units leave, or where the credit is kept. No distributor ledger exists (core-tables §20).
+Options (Claude). Recommended first.
+(a) Against a supplier invoice: the manager picks the supplier and one of its posted invoices, then returns lines from it. The rate is that line's billed rate per pack, and quantities are capped at what the invoice brought in less earlier returns. Units leave saleable stock (or a whole quarantine lot) at average cost. The credit is stored on the return; distributor balances come with the reports slice (ACC-2).
+(b) Free lines: supplier, product, pack, packs and rate, with the rate prefilled from the supplier's latest invoice for that product and editable. Stock bought before go-live can be returned too. Otherwise as (a).
+Status: open.
+
+## Q-172 RET-4, STK-4: expiry stock sent back and its credit (slice 13)
+Question (Claude, 2026-12-15): RET-4 records expiry stock sent back as "with supplier" and posts the distributor's later credit as a purchase return. deferred.md forbids expiry-claim workflow states.
+Options (Claude). Recommended first.
+(a) Two documents only: "Send expired stock" moves the units from saleable (or a whole quarantine lot) to with supplier, holding their average cost. "Record credit" closes the whole consignment at once with the amount the distributor credited (zero if refused): the units leave with supplier, and the difference from the held cost goes to `PURCHASE_RETURN_VARIANCE`. No partial credits and no other states.
+(b) As (a), but credits may arrive in parts, each closing some lines.
+Status: open.
+
+## Q-173 SAF-1, RX-5, STK-2: recalls in slice 13
+Question (Claude, 2026-12-15): Q-170 put recalls in slice 13. But the counter never captures a batch yet (no scan or pick, Q-061), stock balances are per product only (Q-013), and recall records are not in the contract (core-tables §20). Blocking a recalled batch at the sale can only work once batches are scanned or picked.
+Options (Claude). Recommended first.
+(a) Recall records on the web now. The owner or manager enters product, batch numbers and reason. `/sync/state` sends `recalled = true`, and the counter's lowest-MRP rule skips recalled and expired batches. "Pull from shelf" is a back-office document that moves units from saleable to quarantine. Records cannot be deleted (RX-5 retention). Blocking at a scanned or picked batch comes with batch capture in the prescription module (it also needs SAF-4 batches).
+(b) Leave recalls to the prescription module, together with batch capture; slice 13 covers stock and distributor returns only.
+Status: open.
+
+## Q-174 STK-2, STK-4: the web Stock screen and "presumed gone" (slice 13)
+Question (Claude, 2026-12-15): Stock.dc.html lists MEDICINE, ON HAND, IN PACKS, BATCHES · NEAREST EXPIRY and STATUS. Its Receive and Count tabs already exist on the web (Quick receive, Counts). Nearest expiry should skip batches presumed gone, but STK-2's "plus a margin" has no value, and presumed gone has not been built.
+Options (Claude). Recommended first.
+(a) One row per product: saleable on hand, in packs, quarantine, with supplier, and nearest expiry among batches not presumed gone. Status is one of Out, Negative, Uncounted, or Expires within 90 days. A row opens the product's movements. Presumed gone uses a margin of 10 % of the batch's received units, and it is also sent to counters (`presumed_gone`, now always false).
+(b) As (a) with no margin (0 units).
+(c) As (a) without presumed gone: nearest expiry from every received batch not past its expiry.
+Status: open.
