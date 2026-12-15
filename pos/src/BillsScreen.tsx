@@ -1,18 +1,18 @@
 // The bills list (docs/design/pos/Bills.dc.html; SYN-5, Q-126, Q-137, Q-144): the sales this
 // counter holds, newest first, with whether the server has them, filtered by Today, Yesterday or
-// This week and by a search. The right side shows the selected bill (lines, tenders, total) read
+// a custom range (no This week: owner, 2026-12-15) and by a search. The right side shows the selected bill (lines, tenders, total) read
 // from the stored document, with a reprint from it. The first bill is selected by default.
 // Reading and reprinting save nothing and need no server. The list is read again after every
 // sync (`refreshKey`, Q-143). Slice 12 (RET-1, RET-3; Q-162): "Return items" opens the bill on
 // the Returns screen; a bill that has not synced can be cancelled with a reason, and a synced one
 // voided with a reason and an approval given online. "Custom range" picks From and To on a
 // calendar, shown as "From – To" with a clear button back to Today (owner, 2026-12-15). Today,
-// Yesterday and This week go by the counter's business date (the open shift's, else the last
+// Yesterday and the range go by the counter's business date (the open shift's, else the last
 // shift's), so a bill after midnight stays with its shift (Q-145).
 import { type CSSProperties, useCallback, useEffect, useState } from "react";
 import { ApprovalDialog, type ApprovalAction, type ApprovalUser } from "./ApprovalDialog";
 import { DateRangePicker } from "./DateRangePicker";
-import { METHOD_LABELS, addDays, dateLabel, localYmd, timeLabel, weekStartOf } from "./format";
+import { METHOD_LABELS, addDays, dateLabel, localYmd, timeLabel } from "./format";
 import { type Translate, useT } from "./i18n";
 import { rupees } from "./SaleScreen";
 
@@ -64,7 +64,7 @@ export type BillsApi = {
 /** A saved cancellation or void: what was refunded, and whether the slip printed. */
 export type Reversal = { receipt_number: string; refund_paisa: number; cash_refund_paisa: number; khata_refund_paisa: number; printed: boolean };
 
-type Day = "today" | "yesterday" | "week" | "range";
+type Day = "today" | "yesterday" | "range";
 
 /** A custom range of business dates, both ends included. */
 type Range = { from: string; to: string };
@@ -73,7 +73,6 @@ type Range = { from: string; to: string };
 const DAYS: { value: Day; label: string; word: string }[] = [
   { value: "today", label: "Today", word: "today" },
   { value: "yesterday", label: "Yesterday", word: "yesterday" },
-  { value: "week", label: "This week", word: "this week" },
 ];
 
 const COLUMNS = "130px 80px 1fr 60px 100px 110px 90px";
@@ -134,8 +133,7 @@ function onDay(bill: Bill, day: Day, businessDate: string, range: Range | null):
   const date = bill.business_date;
   if (day === "range") return range !== null && date >= range.from && date <= range.to;
   if (day === "today") return date === businessDate;
-  if (day === "yesterday") return date === addDays(businessDate, -1);
-  return date >= weekStartOf(businessDate) && date <= businessDate;
+  return day === "yesterday" && date === addDays(businessDate, -1);
 }
 
 export function BillsScreen({
