@@ -1077,7 +1077,8 @@ Question (Claude, 2026-12-15): AUD-1 says each event records actor, reason, tena
 Options (Claude). Recommended first.
 (a) Every back-office command and every online counter command: sign-in and failed sign-in, users, roles, PINs, store settings, permission changes, approvals, back-office documents (purchases, counts, returns to a distributor, supplier payments and so on), reconciliation runs and support access. Before/after is the changed columns' old and new values, or the document id. Refusals (permission refused, wrong PIN, validation refused by a service) are written on a separate connection. Device documents are not audit events: the inbox hashes are chained instead, as AUD-1 says.
 (b) Security events only: sign-ins, users, roles, PINs, permissions, store settings and support access.
-Status: open.
+Answer (owner, 2026-12-15): (a).
+Status: answered 2026-12-15 by the owner.
 
 ## Q-185 AUD-1: the hash chain window and the owner's daily digest (slice 15)
 Question (Claude, 2026-12-15): AUD-1 hash-chains "each closed time window" of audit rows and inbox hashes per tenant, and the day's digest appears in "the owner's daily summary email". No window length is set, and no daily summary email exists (mail goes to the log on dev).
@@ -1092,11 +1093,13 @@ Question (Claude, 2026-12-15): Q-170 puts "permission settings per role" in this
 Options (Claude). Recommended first.
 (a) A per-tenant `role_permissions` table. The owner ticks permissions for manager, qp and cashier on a Permissions page; the owner role always has every permission and cannot be edited. The list: approve returns without a bill, void bills, release quarantine, receiving and purchases, returns to a distributor, supplier payments, customers and limits, promo codes, reports, reconciliation, set PINs, device enrolment codes. Defaults are today's behaviour. Store settings, users and roles, permissions and support access stay owner-only. Each change is audited.
 (b) Keep the permissions fixed in code; the Permissions page only shows the matrix.
-Status: open.
+Answer (owner, 2026-12-15): (a). No Laravel permissions package: a plain table and a PHP service in `App\Modules\Users` (no new dependency, CLAUDE.md).
+Status: answered 2026-12-15 by the owner.
 
 ## Q-187 PRM-4: how support and super admin get in (slice 15)
 Question (Claude, 2026-12-15): PRM-4 says support access is read-only by default, time-limited, logged and shown to the owner, and super admin cannot read business data outside audited support access. Neither role exists yet (Q-029 deferred them). Netrex works only through operator commands today.
 Options (Claude). Recommended first.
 (a) Netrex staff accounts in a global `staff_users` table (role support or super_admin), not tenant users. A staff user enters a tenant's back office only through a grant the owner gives on a Support access page: length (1 hour to 7 days), read-only unless the owner ticks "allow changes". Every staff sign-in, page view and change is audited and listed for the owner, who can end a grant early. Super admin manages staff accounts and tenants by operator commands and has no business-data screens.
 (b) As (a), but support opens access itself with a command (`support:open --tenant --hours --reason`); the owner is shown it and can end it, but does not grant it.
-Status: open.
+Answer (owner, 2026-12-15): (a).
+Status: answered 2026-12-15 by the owner.
