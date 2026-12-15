@@ -293,9 +293,12 @@ class RegistrationTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/(^|[{,])=X/', $fn->acl, 'PUBLIC must not have EXECUTE');
         $this->assertStringContainsString('pharmica_app=X', $fn->acl);
 
-        // No UPDATE grant on branches, on the table or any column (Q-056).
+        // No UPDATE grant on branches (Q-056) but on its code, which the owner may rename (Q-164).
         $this->assertFalse(DB::selectOne("select has_table_privilege('branches', 'UPDATE') as u")->u);
-        $this->assertFalse(DB::selectOne("select has_any_column_privilege('branches', 'UPDATE') as u")->u);
+        $this->assertTrue(DB::selectOne("select has_column_privilege('branches', 'code', 'UPDATE') as u")->u);
+        foreach (['tenant_id', 'legal_entity_id', 'id'] as $column) {
+            $this->assertFalse(DB::selectOne("select has_column_privilege('branches', ?, 'UPDATE') as u", [$column])->u, $column);
+        }
 
         // Acme's own branch: the call succeeds and the row stays locked until the transaction ends.
         $lockedElsewhere = null;

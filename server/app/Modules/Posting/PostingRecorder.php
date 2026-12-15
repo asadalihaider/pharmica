@@ -106,6 +106,23 @@ final class PostingRecorder
         return (new DateTimeImmutable($dateTime))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u\Z');
     }
 
+    /**
+     * Holds a document that depends on a sale not yet posted: status held, with HELD_DEPENDENT
+     * when that sale is under review (TXN-1, envelope.md, Q-162). It goes back to pending when the
+     * sale posts (SaleBills).
+     *
+     * @return string the new document_postings status
+     */
+    public function hold(Connection $db, object $row, bool $dependsOnReview): string
+    {
+        $db->update(
+            "update document_postings set status = 'held', review_reason = ?, attempts = attempts + 1 where inbox_id = ?",
+            [$dependsOnReview ? 'HELD_DEPENDENT' : null, $row->id],
+        );
+
+        return 'held';
+    }
+
     private function review(Connection $db, object $row, string $reason): void
     {
         $db->update(

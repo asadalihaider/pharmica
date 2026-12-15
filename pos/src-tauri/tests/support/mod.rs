@@ -193,6 +193,8 @@ pub const OTHER_PIN_HASH: &str =
     "$argon2id$v=19$m=1024,t=1,p=1$swAV9iC34mSJ37rgKRavLA$WHXrERpWrpEjyD+3Hnh61mc8PeJRQUU4skh+bRxGwWk";
 /// The manager in the default cashiers, with PIN "1357" (PIN_1357_HASH).
 pub const MANAGER_USER_ID: i64 = 8;
+/// The approval_id the fake server's POST /approvals answers with by default (slice 12).
+pub const APPROVAL_ID: &str = "0192f3a1-7b2c-7d3e-8f40-123456789abc";
 pub const MANAGER_PIN: &str = "1357";
 /// Another hash, of "1357".
 pub const PIN_1357_HASH: &str =
@@ -444,6 +446,19 @@ pub struct FakeState {
     /// `{error: profile_error}` (403 `wrong_pin`, 422 `photo_too_large` and so on).
     pub profile_status: u16,
     pub profile_error: String,
+    /// The store's offline refund cap sent as `offline_refund_cap_paisa` on every /sync/state
+    /// response (RET-1, Q-162); not sent when None.
+    pub offline_refund_cap_paisa: Option<i64>,
+    /// The store's return window sent as `return_window_days` (RET-1, Q-163); not sent when None.
+    pub return_window_days: Option<i64>,
+    /// The branch code sent as `branch_code` (SYN-3, Q-164); not sent when None.
+    pub branch_code: Option<String>,
+    /// Status POST /approvals answers with (slice 12, PRM-2, Q-162): 201 answers
+    /// `{approval_id: approval_id, approver_user_id}` with the request's approver; any other
+    /// status answers `{error: approval_error}` (403 `wrong_pin` or `not_permitted`, 429).
+    pub approval_status: u16,
+    pub approval_error: String,
+    pub approval_id: String,
 }
 
 /// What the fake server puts in `lease` (sync-api.yaml Lease).
@@ -513,6 +528,12 @@ impl FakeServer {
             store_name: None,
             profile_status: 200,
             profile_error: "wrong_pin".to_string(),
+            offline_refund_cap_paisa: None,
+            return_window_days: None,
+            branch_code: None,
+            approval_status: 201,
+            approval_error: "wrong_pin".to_string(),
+            approval_id: APPROVAL_ID.to_string(),
         })))
     }
 
@@ -682,6 +703,21 @@ impl Transport for FakeServer {
             return Ok(Self::reply(200, json!({ "cashier": cashier }), &state));
         }
 
+        if request.path.ends_with("/approvals") {
+            let status = state.approval_status;
+            if status != 201 {
+                let error = state.approval_error.clone();
+                return Ok(Self::reply(status, json!({ "error": error }), &state));
+            }
+            let sent: Value = serde_json::from_slice(request.body.as_deref().unwrap_or(b"{}"))
+                .unwrap_or(Value::Null);
+            let reply = json!({
+                "approval_id": state.approval_id,
+                "approver_user_id": sent["approver_user_id"],
+            });
+            return Ok(Self::reply(201, reply, &state));
+        }
+
         if request.path.ends_with("/sync/state") {
             state.cursor_counter += 1;
             let full = !request.query.iter().any(|(k, _)| k == "cursor");
@@ -703,6 +739,15 @@ impl Transport for FakeServer {
             if let Some(name) = &state.store_name {
                 body["store_name"] = json!(name);
             }
+            if let Some(days) = state.return_window_days {
+                body["return_window_days"] = json!(days);
+            }
+            if let Some(code) = &state.branch_code {
+                body["branch_code"] = json!(code);
+            }
+            if let Some(cap) = state.offline_refund_cap_paisa {
+                body["offline_refund_cap_paisa"] = json!(cap);
+            }
             return Ok(Self::reply(200, body, &state));
         }
 
@@ -721,6 +766,7 @@ pub fn catalog_changes(saleable: i64) -> Value {
         "credit_limits": [],
         "cashiers": default_cashiers(),
         "promo_codes": [],
+        "bills": [],
         "deletions": []
     })
 }

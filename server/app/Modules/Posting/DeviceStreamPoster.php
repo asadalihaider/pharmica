@@ -2,6 +2,8 @@
 
 namespace App\Modules\Posting;
 
+use App\Modules\Returns\ReturnPoster;
+use App\Modules\Returns\SaleReversalPoster;
 use App\Modules\Tenancy\TenantContext;
 use App\Modules\Tenancy\TenantTransaction;
 use Illuminate\Database\Connection;
@@ -21,8 +23,8 @@ use Throwable;
  * A gap in the sequence is waited on until the timeout (Q-035), counted from the earliest
  * document waiting behind it; then the next document posts with SEQUENCE_GAP. A document
  * that fills a gap late posts when it arrives. A document under review does not stop the
- * stream; nothing in sale, payout or shift_close schema_version 1 depends on another
- * document, so nothing is held (Q-034). A posting that fails is rolled back and the stream
+ * stream. A return, void or cancellation depends on its original sale: until that sale posts it
+ * is held, the stream moves on, and it posts out of order once the sale posts (Q-034, Q-162). A posting that fails is rolled back and the stream
  * stops there so order is kept; the sweeper retries it. Temporary failures (serialisation,
  * deadlock, lost connection) do not count. After 5 counted failures the document goes to
  * review as POSTING_FAILED and the stream moves on; a document later resolved from review
@@ -47,6 +49,8 @@ final class DeviceStreamPoster
         private readonly PayoutPoster $payouts,
         private readonly ShiftClosePoster $closings,
         private readonly KhataPaymentPoster $khataPayments,
+        private readonly ReturnPoster $returns,
+        private readonly SaleReversalPoster $reversals,
     ) {}
 
     public function run(int $tenantId, int $deviceId, int $installEpoch): void
@@ -197,6 +201,8 @@ final class DeviceStreamPoster
                 'payout' => $this->payouts->post($db, $next, $document, $flags),
                 'shift_close' => $this->closings->post($db, $next, $document, $flags),
                 'khata_payment' => $this->khataPayments->post($db, $next, $document, $flags),
+                'return' => $this->returns->post($db, $next, $document, $flags),
+                'sale_void', 'sale_cancel' => $this->reversals->post($db, $next, $document, $flags),
             };
         }
 

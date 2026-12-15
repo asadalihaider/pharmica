@@ -11,10 +11,12 @@ export type TodaySales = {
   business_date?: string;
   bill_count: number;
   total_paisa: number;
+  /** What returns, cancellations and voids paid back today (Q-165). */
+  refund_paisa?: number;
   tenders: { method: string; amount_paisa: number }[];
 };
 
-/** The design's rows, in its order. Returns come with the returns slice (Q-126). */
+/** The design's rows, in its order; net of refunds (Q-165). */
 const ROWS: { method: string; label: string }[] = [
   { method: "cash", label: "Cash" },
   { method: "card", label: "Card" },
@@ -76,6 +78,10 @@ export function TodaySalesModal({ load, onClose, deviceCode }: { load: () => Pro
                   <span style={{ fontWeight: 500 }}>{rupees(BigInt(sales.tenders.find((t) => t.method === r.method)?.amount_paisa ?? 0))}</span>
                 </div>
               ))}
+              <div data-testid="today-refunds" style={{ display: "flex", justifyContent: "space-between", padding: "9px 0", fontSize: 14 }}>
+                <span style={{ color: "#4A5068" }}>{t("Refunds")}</span>
+                <span style={{ fontWeight: 500, color: "#9A4A0A" }}>− {rupees(BigInt(sales.refund_paisa ?? 0))}</span>
+              </div>
             </div>
             <span style={{ fontSize: 12, color: "#8A90A6" }}>{t("Cash in the drawer is counted when the shift closes, on the Shift screen.")}</span>
           </>

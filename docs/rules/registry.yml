@@ -10,7 +10,7 @@ TXN-3: not_yet
 TXN-4: not_yet
 TXN-5: required
 
-SYN-1: required # partly built (Q-076): offline cash, non-cash and udhaar sales within the cached credit limit, customer search and offline creation, pay-outs, cash closing; prescriptions, controlled medicines, provisional items and returns come with their own slices
+SYN-1: required # partly built (Q-076): offline cash, non-cash and udhaar sales within the cached credit limit, customer search and offline creation, pay-outs, cash closing; returns and exchanges (Q-162); prescriptions, controlled medicines and provisional items come with their own slices
 SYN-2: required
 SYN-3: required
 SYN-4: required
@@ -31,10 +31,10 @@ STK-8: not_yet
 STK-9: not_yet
 STK-10: required
 
-RET-1: not_yet
-RET-2: not_yet
-RET-3: not_yet
-RET-4: not_yet
+RET-1: required
+RET-2: required
+RET-3: required
+RET-4: not_yet # purchase returns and expiry credits: the web stock and purchases slice (Q-162)
 
 ACC-1: required # stock, khata, cash and tender sub-ledgers; distributor ledgers in slice 5
 ACC-2: not_yet
@@ -44,7 +44,7 @@ ACC-5: not_yet
 ACC-6: not_yet
 
 PRM-1: required # own name and photo only (Q-131); the role matrix comes in its own slice
-PRM-2: required # bill discount limit only (Q-127): refused above the store limit on the counter; manager approvals in their own slice
+PRM-2: required # bill discount limit (Q-127) and online approvals by permission for returns without a bill and voids (Q-162); other approvals in their own slices
 PRM-3: not_yet
 PRM-4: not_yet
 PRM-5: not_yet

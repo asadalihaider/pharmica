@@ -210,8 +210,8 @@ fn test_SYN_8_shift_close_sent_as_v2() {
 
     let doc = held_document(rig.pos(), &closing.doc_id);
     assert_eq!(doc["doc_type"], json!("shift_close"));
-    // Version 3 since slice 11 (Q-158); closed_at and clock_confirmation as in version 2.
-    assert_eq!(doc["schema_version"], json!(3));
+    // Version 4 since slice 12 (Q-162); closed_at and clock_confirmation as in version 2.
+    assert_eq!(doc["schema_version"], json!(4));
     assert_eq!(doc["business_date"], json!("2026-12-10"));
     assert_eq!(doc["shift_id"], json!(shift.shift_id));
     let body = doc["body"].as_object().unwrap();
@@ -220,6 +220,7 @@ fn test_SYN_8_shift_close_sent_as_v2() {
     assert_eq!(
         keys,
         vec![
+            "cancel_count",
             "cashier_user_id",
             "clock_confirmation",
             "closed_at",
@@ -227,20 +228,23 @@ fn test_SYN_8_shift_close_sent_as_v2() {
             "expected_cash_paisa",
             "khata_payment_count",
             "khata_payment_totals",
+            "khata_refund_total_paisa",
             "opened_at",
             "opening_float_paisa",
             "payout_total_paisa",
             "refund_total_paisa",
+            "return_count",
             "sale_count",
             "tender_totals",
-            "variance_paisa"
+            "variance_paisa",
+            "void_count"
         ]
     );
     assert_eq!(body["closed_at"], json!("2026-12-11T01:30:00+05:00"));
     assert_eq!(body["clock_confirmation"], Value::Null);
     assert_eq!(body["opened_at"], json!("2026-12-10T09:00:00+05:00"));
 
-    // Sent with schema_version 3 in clear text; sales stay at 1.
+    // Sent with schema_version 4 in clear text; sales stay at 1.
     rig.pos().sync().unwrap();
     let mut versions = std::collections::BTreeMap::new();
     for batch in document_batch_bodies(&rig.server.requests()) {
@@ -251,7 +255,7 @@ fn test_SYN_8_shift_close_sent_as_v2() {
             );
         }
     }
-    assert_eq!(versions[&closing.doc_id], json!(3));
+    assert_eq!(versions[&closing.doc_id], json!(4));
     assert_eq!(versions[&late_sale.doc_id], json!(1));
     assert!(rig
         .pos()

@@ -4,8 +4,9 @@
 // menu) or, on Bills and Shift, as their design files (title and subtitle, sync chip, avatar),
 // and the sale, bills and shift screens filling the window. Registration, the lock screen, the
 // journal and lease banners and the journal folder setting come from slices 4 to 7. The commands
-// are in src-tauri/src/app.rs. Customers, Returns, Rx, Stock and Recalls stay out of the menu
-// until their slices (Q-126).
+// are in src-tauri/src/app.rs. Rx, Stock and Recalls stay out of the menu until their slices
+// (Q-126). Slice 12 (RET-1 to RET-3, PRM-2; Q-162): the Returns screen, an exchange carried to
+// the sale screen as a credit, and cancelling or voiding a bill from the Bills screen.
 //
 // Sync runs by itself (Q-143): right after each saved sale, pay-out and shift close, and every
 // 60 seconds; a failed attempt is silent (the sync popover shows the last error) and is tried
@@ -17,7 +18,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open as chooseDirectory } from "@tauri-apps/plugin-dialog";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type Bill, type BillDetail, type BillsApi, BillsScreen } from "./BillsScreen";
+import type { ApprovalAction, ApprovalUser } from "./ApprovalDialog";
+import { type Bill, type BillDetail, type BillsApi, BillsScreen, type Reversal } from "./BillsScreen";
 import { type CustomerRow, type CustomersApi, CustomersScreen, type KhataPaymentDone, type KhataPaymentDraft } from "./CustomersScreen";
 import { backdropClose, useEscape, usePopoverDismiss } from "./dismiss";
 import { ROLE_LABELS, clockLabel, dateLabel, initialsOf, instantDateLabel, localYmd, shortRupees } from "./format";
@@ -36,6 +38,7 @@ import {
   DEFAULT_MEDICINES_ON_SCREEN,
   SaleScreen,
 } from "./SaleScreen";
+import { type CompletedRefund, type ExchangeCredit, type FoundBill, type NoBillReturn, type ReturnLine, type ReturnsApi, ReturnsScreen } from "./ReturnsScreen";
 import {
   type ClockCheck,
   type CloseDraft,
@@ -51,7 +54,7 @@ import { type TodaySales, TodaySalesModal } from "./TodaySalesModal";
 
 type Identity = { device_id: number; branch_code: string; device_code: string; install_epoch: number };
 
-type View = "sale" | "bills" | "customers" | "shift";
+type View = "sale" | "bills" | "returns" | "customers" | "shift";
 
 const utcOffsetMinutes = () => -new Date().getTimezoneOffset();
 
@@ -63,10 +66,33 @@ const api: SaleApi = {
   promoCodes: () => invoke<PromoCode[] | null>("promo_codes").then((list) => list ?? []),
 };
 
+/** An approval given online (PRM-2, Q-162). */
+const requestApproval = (action: ApprovalAction, approverUserId: number, pin: string) => invoke<string>("request_approval", { action, approverUserId, pin });
+const counterUsers = () => invoke<ApprovalUser[]>("cashiers");
+
 const billsApi: BillsApi = {
   bills: () => invoke<Bill[]>("bills"),
   detail: (docId: string) => invoke<BillDetail>("bill_detail", { docId }),
   reprint: (docId: string) => invoke<void>("reprint", { docId }),
+  cancel: (receiptNumber: string, reason: string) =>
+    invoke<Reversal>("reverse_sale", { reversal: { receipt_number: receiptNumber, reason }, utcOffsetMinutes: utcOffsetMinutes() }),
+  voidBill: (receiptNumber: string, reason: string, approvalId: string) =>
+    invoke<Reversal>("reverse_sale", { reversal: { receipt_number: receiptNumber, reason, approval_id: approvalId }, utcOffsetMinutes: utcOffsetMinutes() }),
+  cashiers: counterUsers,
+  requestApproval,
+};
+
+const returnsApi: ReturnsApi = {
+  findBill: (receiptNumber: string) => invoke<FoundBill | null>("find_bill", { receiptNumber }),
+  offlineRefundLeft: () => invoke<number | null>("offline_refund_left"),
+  returnWindowDays: () => invoke<number>("return_window_days"),
+  recordReturn: (refund: { receipt_number: string; lines: ReturnLine[] }) =>
+    invoke<CompletedRefund>("record_return", { refund, utcOffsetMinutes: utcOffsetMinutes() }),
+  recordReturnWithoutBill: (refund: NoBillReturn) =>
+    invoke<CompletedRefund>("record_return_without_bill", { refund, utcOffsetMinutes: utcOffsetMinutes() }),
+  catalog: () => invoke<CatalogPack[]>("catalog"),
+  cashiers: counterUsers,
+  requestApproval,
 };
 
 const customersApi: CustomersApi = {
@@ -234,6 +260,10 @@ export function App() {
   const [view, setView] = useState<View>("sale");
   // The Bills screen showing one customer's bills, from the Customers screen.
   const [billsCustomer, setBillsCustomer] = useState<{ customer_id: number; name: string } | null>(null);
+  // The bill opened on the Returns screen from the Bills screen, and an exchange's credit on the
+  // sale screen (RET-1, Q-162).
+  const [returnReceipt, setReturnReceipt] = useState<string | null>(null);
+  const [exchange, setExchange] = useState<ExchangeCredit | null>(null);
   const [railOpen, setRailOpen] = useState(true);
   const [accountOpen, setAccountOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
@@ -583,6 +613,16 @@ export function App() {
         </>
       ),
     },
+    {
+      id: "returns",
+      label: t("Returns"),
+      icon: (
+        <>
+          <path d="M9 14L4 9l5-5" />
+          <path d="M4 9h11a5 5 0 0 1 0 10h-3" />
+        </>
+      ),
+    },
     { id: "shift", label: t("Shift"), icon: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /> },
   ];
 
@@ -727,6 +767,8 @@ export function App() {
       ? `${t("Counter {code}", { code: counter })} · ${t("reprint a receipt or start a return")}`
       : view === "customers"
         ? t("Khata balances and payments")
+        : view === "returns"
+          ? t("Return items against a bill")
         : `${t("Counter {code}", { code: counter })} · ${t("business date {date}", { date: dateLabel(businessDate) })}`;
 
   const lockFooter = `${lastSync ? t("Synced {time}", { time: clockLabel(lastSync) }) : t("Not synced yet")} · ${shellStatus?.lease_lapsed ? t("licence lapsed") : t("licence valid")}`;
@@ -767,6 +809,7 @@ export function App() {
                 onClick={() => {
                   setView(v.id);
                   setBillsCustomer(null);
+                  setReturnReceipt(null);
                   setSyncOpen(false);
                   setAccountOpen(false);
                   setLanguageOpen(false);
@@ -825,7 +868,7 @@ export function App() {
               </>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                <span style={{ fontSize: 19, fontWeight: 600 }}>{view === "bills" ? t("Bills") : view === "customers" ? t("Customers") : t("Shift")}</span>
+                <span style={{ fontSize: 19, fontWeight: 600 }}>{view === "bills" ? t("Bills") : view === "customers" ? t("Customers") : view === "returns" ? t("Returns") : t("Shift")}</span>
                 <span style={{ fontSize: 13, color: "#6B7187" }}>{subtitle}</span>
               </div>
             )}
@@ -907,9 +950,35 @@ export function App() {
                 active={view === "sale" && !locked && !settingsOpen && !todayOpen && !shortcutsOpen}
                 slots={slots}
                 onSaved={onSaved}
+                exchange={exchange}
+                onClearExchange={() => setExchange(null)}
               />
             </div>
-            {view === "bills" && <BillsScreen api={billsApi} refreshKey={syncCount} businessDate={businessDate} customer={billsCustomer} onClearCustomer={() => setBillsCustomer(null)} />}
+            {view === "bills" && (
+              <BillsScreen
+                api={billsApi}
+                refreshKey={syncCount}
+                businessDate={businessDate}
+                customer={billsCustomer}
+                onClearCustomer={() => setBillsCustomer(null)}
+                onReturn={(receiptNumber) => {
+                  setReturnReceipt(receiptNumber);
+                  setView("returns");
+                }}
+              />
+            )}
+            {view === "returns" && (
+              <ReturnsScreen
+                api={returnsApi}
+                businessDate={businessDate}
+                receipt={returnReceipt}
+                onSaved={onSaved}
+                onExchange={(credit) => {
+                  setExchange(credit);
+                  setView("sale");
+                }}
+              />
+            )}
             {view === "customers" && (
               <CustomersScreen
                 api={customersApi}

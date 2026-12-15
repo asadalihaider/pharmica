@@ -20,7 +20,7 @@ The device keeps the exact bytes it first sent and re-sends the same bytes on ev
 | Field | Type | Required | Meaning | Rule |
 |---|---|---|---|---|
 | `doc_id` | string, UUIDv7 | yes | Created on the device; unique per tenant and device | TXN-2 |
-| `doc_type` | string, enum `sale`, `payout`, `shift_close`, `khata_payment` | yes | Document type. Later slices add their own types | TXN-1 (Q-017, Q-063, Q-064, Q-158) |
+| `doc_type` | string, enum `sale`, `payout`, `shift_close`, `khata_payment`, `return`, `sale_void`, `sale_cancel` | yes | Document type. Later slices add their own types | TXN-1 (Q-017, Q-063, Q-064, Q-158, Q-162) |
 | `schema_version` | integer ≥ 1 | yes | Version of this `doc_type`'s body schema the document was created in; starts at 1 per type | TXN-4 (Q-005) |
 | `install_epoch` | integer ≥ 1 | yes | Epoch issued by the server at registration (every install or restore) | SYN-3 |
 | `device_sequence` | integer ≥ 1 | yes | Restarts at 1 for each install epoch; increases by 1 per document | TXN-1, SYN-3, SYN-8 (Q-004) |
@@ -77,9 +77,10 @@ The acknowledgement is not signed; TLS protects it (Q-010). A duplicate returns 
 |---|---|
 | Each device's documents post one at a time in order of (device_id, install_epoch, device_sequence), each in its own transaction | TXN-1, TXN-5 (Q-004) |
 | A gap in a device's sequence is flagged (`SEQUENCE_GAP`) after a timeout and never waited on | TXN-1 |
-| Any decodable signed sale posts, possibly with flags; unknown references map to the suspense product or the tenant's suspense customer. Valid JSON that fails the body schema for its `doc_type` (`sale.schema.json`, `payout.schema.json`, `shift_close.schema.json` and its later versions, `khata_payment.schema.json`) goes to review as `UNDECODABLE` | TXN-1 |
+| Any decodable signed sale posts, possibly with flags; unknown references map to the suspense product or the tenant's suspense customer. Valid JSON that fails the body schema for its `doc_type` (`sale.schema.json`, `payout.schema.json`, `shift_close.schema.json` and its later versions, `khata_payment.schema.json`, `return.schema.json`, `sale_void.schema.json`, `sale_cancel.schema.json`) goes to review as `UNDECODABLE` | TXN-1 |
 | Posting a device document creates its `documents` row (source `device`, with `inbox_id`); stock movements, flags and posting facts reference that row | TXN-5 (Q-025) |
 | Documents that depend on one under review are held (`HELD_DEPENDENT`), not failed | TXN-1 |
+| A `return`, `sale_void` or `sale_cancel` depends on its original sale (`original.sale_doc_id`). While that sale is not posted (not yet arrived, or under review) the document is held (status `held`; flag `HELD_DEPENDENT` when the sale is under review), the device's later documents keep posting, and it posts as soon as the sale posts (Q-034, Q-162) | TXN-1, RET-1 |
 | Old schema versions are decoded forever | TXN-4 |
 | Posted documents are never edited; corrections are new documents | TXN-3 |
 | Posting status lives in `document_postings`; the inbox stays insert-only | TXN-1 (Q-011) |

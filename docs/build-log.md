@@ -20,11 +20,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 8 | Store setup | merged | |
 | 9 | POS screens | merged (asadalihaider/pharmica#14); manual acceptance pending | b6504e9 |
 | 10 | Customers by phone, promo codes, Urdu, own profile, pack names | merged (asadalihaider/pharmica#15); manual acceptance pending on Windows | 0c0680c |
-| 11 | Counter error handling, customers and khata payments | PR open, waiting for owner review and merge; branch `slice-11-errors-customers-khata`; manual acceptance pending on Windows | |
+| 11 | Counter error handling, customers and khata payments | merged (asadalihaider/pharmica#16); manual acceptance pending on Windows | 1de9436 |
+| 12 | Returns, exchanges, voids and cancellations | built; owner testing on the dev server before the PR; branch `slice-12-returns` | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 11. Order after it (Q-157): returns, then the web back-office slices, then the prescription module. From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 12 (returns). Order after it (Q-157): the web back-office slices, then the prescription module. From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -944,3 +945,110 @@ Owner testing on the dev server (2026-12-15):
 - Tests fixes 4 to 7 carry these tests; fix 6 updates the unlinked-customer test that Q-160 supersedes.
 
 Final checks: server 297 tests, pint, `rules:check` and migration checksums pass; shell 112 cargo tests, `cargo fmt --check` and clippy pass; POS 71 Vitest tests and `tsc --noEmit` pass. PR opened; manual acceptance pending on Windows (khata payment receipt on the thermal printer).
+
+### Slice 12: Returns, exchanges, voids and cancellations (RET-1, RET-2, RET-3, PRM-2; Q-162)
+
+Branch: `slice-12-returns`, base commit 1de9436 (main after PR #16). Built in the main session (Q-157). Owner answers: Q-162 (3522734, 7ed0000); RET-2 and PRM-2 amended: approvals by permission, online, own PIN allowed and flagged `SELF_APPROVAL`. RET-4 (purchase returns, expiry credits) moves to the web stock and purchases slice.
+
+#### Plan
+
+Contracts first (one commit): `return.schema.json` (version 1; returns with a bill, without a bill, and exchanges as one document), `sale_cancel.schema.json`, `sale_void.schema.json`, `shift_close.v4.schema.json` (real refunds); envelope and sync `doc_type`s; `POST /approvals`; `/sync/state` gains `bills` (the store's sale bills and lines of the last 90 days with returned quantities) and `offline_refund_cap_paisa`; core tables `sale_bills`, `sale_lines`, `return_lines` (quarantine lots), `approvals`, `tenants.offline_refund_cap_paisa`; flags `APPROVAL_MISSING`; posting fact `WRITE_OFF`.
+
+- **Server:** permissions in code (owner and manager: `approve_return_without_bill`, `void_bill`, `release_quarantine`); `POST /approvals` (PIN, permission, rate limits, recorded); sale posting records `sale_bills` and `sale_lines`; `ReturnPoster` (returned units into quarantine at the original line's cost, `COGS_REVERSAL`; without a bill at average cost; new exchange lines as a sale; signed tenders, udhaar refunds lower the khata; held while the original sale is not posted; `DOUBLE_REFUND` above the line's quantity; approval checked, `APPROVAL_MISSING`, `SELF_APPROVAL`); `SaleVoidPoster` and `SaleCancelPoster` (remaining units back to saleable at the original cost); shift_close v4; web Quarantine screen (release to saleable at the lot's cost, or write off) and the offline refund cap in store settings.
+- **Shell (Rust):** store bills from state kept 90 days; `find_bill` (own and other counters' bills, remaining quantities); `record_return` (refund per line from the paid amount, remainder on the last return, udhaar part to khata, rest cash, offline refund cap per shift, refund slip); exchanges through the sale (`complete_sale` with a return credit becomes one `return` document); `cancel_sale` for an unsynced own bill with a reason; `request_approval` (online only) for returns without a bill and voids; `void_sale` (online, approved); shift closing v4.
+- **POS (React):** Returns screen as Returns.dc.html (bill number, lines with − / +, refund panel, Refund button, slip toast, Exchange, "No bill?" with product, quantity, reason and approval); approval dialog (user and PIN); Bills screen gains Return items, Cancel bill (unsynced) and Void bill (synced); credit row on the sale screen for an exchange; closed shift shows refunds; Urdu text.
+
+#### Test list
+
+Server (PHPUnit):
+- `test_RET_1_sale_posting_records_bill_and_lines`
+- `test_RET_1_return_puts_units_into_quarantine_at_original_line_cost`
+- `test_RET_1_return_refund_tenders_and_khata_reduction`
+- `test_RET_1_return_held_until_original_sale_posts`
+- `test_RET_1_returns_above_sold_quantity_flagged_double_refund`
+- `test_RET_1_exchange_is_one_document_with_return_and_new_lines`
+- `test_RET_1_state_sends_store_bills_of_last_90_days_with_returned_quantities`
+- `test_RET_1_quarantine_release_moves_stock_to_saleable_at_lot_cost`
+- `test_RET_1_quarantine_write_off_posts_write_off_fact`
+- `test_RET_1_quarantine_screen_needs_permission`
+- `test_RET_1_offline_refund_cap_set_in_store_settings_and_sent_to_devices`
+- `test_RET_2_return_without_bill_goes_to_quarantine_at_average_cost`
+- `test_RET_2_return_without_bill_without_valid_approval_flagged`
+- `test_RET_3_void_returns_remaining_units_to_saleable_and_refunds`
+- `test_RET_3_cancel_of_unsynced_bill_posts_after_its_sale`
+- `test_PRM_2_approval_needs_pin_and_permission`
+- `test_PRM_2_approval_by_own_pin_flagged_self_approval`
+- `test_PRM_2_approval_rate_limited`
+- `test_SYN_6_shift_close_v4_stored_with_refunds`
+- schema copies byte for byte for the new contracts (as earlier slices)
+
+Shell (cargo test, `tests/returns.rs`; shift tests move to version 4):
+- `test_RET_1_find_bill_from_store_bills_and_own_bills`
+- `test_RET_1_return_refund_from_paid_amount_with_remainder_on_last_return`
+- `test_RET_1_return_capped_at_remaining_quantity`
+- `test_RET_1_return_udhaar_part_lowers_khata_rest_in_cash`
+- `test_RET_1_offline_refunds_capped_per_shift`
+- `test_RET_1_exchange_saved_as_one_return_document`
+- `test_RET_1_store_bills_older_than_90_days_dropped`
+- `test_RET_2_return_without_bill_needs_reason_and_approval`
+- `test_RET_3_cancel_only_unsynced_own_bill_with_reason`
+- `test_RET_3_void_needs_online_approval`
+- `test_PRM_2_approval_refused_offline`
+- `test_SYN_6_shift_close_v4_counts_refunds`
+
+POS (Vitest):
+- `test_RET_1_returns_screen_find_bill_and_pick_quantities`
+- `test_RET_1_refund_records_return_and_prints_slip`
+- `test_RET_1_return_above_offline_cap_marks_field`
+- `test_RET_1_exchange_carries_credit_to_sale_screen`
+- `test_RET_2_no_bill_return_with_reason_and_approval`
+- `test_RET_3_bills_screen_cancel_and_void`
+- `test_PRM_2_approval_dialog_user_and_pin`
+- `test_SYN_6_closed_shift_shows_refunds`
+
+Manual acceptance pending (Windows): refund slip and void slip on the thermal printer; cash drawer opens for a cash refund.
+
+#### Result (2026-12-15)
+
+All tests in the list pass. Tests first: "Slice 12 tests" (server), "Slice 12 tests (shell)", "Slice 12 tests (POS)", then fixes: server fix 1 and 2 (RLS fixtures for `return` documents and `approvals`), shell formatting, POS fix 1 (type the PIN again after a refused approval) and POS fix 2 (a type in the sale mock).
+
+- **Keys:** `sale_bills` is unique per (tenant, device, doc_id), and `sale_lines` is keyed by its `sale_bill_id`, because a document id and a line id are only unique per device. A return finds its bill by doc_id and prefers the one with the same receipt number. The unreleased returns migration was changed to match, and its checksum was written again.
+- **Server:** `POST /approvals` checks the permission and the PIN. Posting covers `ReturnPoster`, `SaleReversalPoster` (void and cancel) and shift_close v4. The Quarantine screen in the back office (release or write off) needs `release_quarantine`. Store settings gain the offline refund cap in rupees.
+- **Shell:** schema v8 adds the bills, bill lines, the counter's unposted returns and reversals, and shift refund counts. It also provides `find_bill`, `record_return`, `record_return_without_bill`, exchanges through `complete_sale`, `reverse_sale` (cancel or void), `request_approval`, the refund slip, and shift_close v4.
+- **POS:** the Returns screen; the approval dialog (any user of the counter, the server decides who may approve); on the Bills screen, Return items, Cancel bill (not synced) and Void bill (synced, approval); the exchange credit on the sale screen; refunds and counts on the closed shift; Urdu text.
+
+Checks: server 317 tests, pint, `rules:check` (35 required rules have tests) and migration checksums pass. Shell: 125 cargo tests, `cargo fmt --check` and clippy pass. POS: 79 Vitest tests and `tsc --noEmit` pass.
+
+Owner testing on the dev server (2026-12-15), first round:
+- Bill 12 could not be found and the counter's syncs were failing: the dev database had not run the returns migration (the `migrate` was tried as the app role). Fixed by running it as `pharmica_owner`. A new migration, `2026_12_15_000025_backfill_sale_bills`, writes bills and lines for sales posted before the returns tables existed (test `test_RET_1_sales_posted_before_returns_tables_are_backfilled`).
+- The 13 December bills did not show under This week. Not a fault: 13 December 2026 is a Sunday, and This week starts on Monday. The Bills screen gains a custom date range with a calendar and a clear button (test `test_SYN_5_bills_custom_date_range`).
+- Return window set by the store (Q-163) and receipt number prefix set by the store (Q-164) are open questions for the owner.
+
+Checks after the fixes: server 318 tests, pint, `rules:check` and migration checksums pass; POS 80 Vitest tests and `tsc --noEmit` pass; shell unchanged (125 cargo tests).
+
+Owner answers 2026-12-15: (a) for Q-163 and Q-164, with rule edits to RET-1 and SYN-3.
+- **Return window:** `tenants.return_window_days` is 1 to 90 days, default 90. The owner sets it on the store screen, and `/sync/state` sends it to counters. A counter does not find bills older than the window. The Returns screen names the window in its hint and in the "No bill" message.
+- **Branch code:** the owner can rename it on the store screen as "Receipt number prefix". It takes 1 to 6 letters or digits and is saved in capitals. A store with more than one branch cannot rename it there. `/sync/state` sends `branch_code`, and the counter uses it for new receipts. Earlier receipts keep their numbers. The app role gets `UPDATE (code)` on `branches`. The Q-056 grant test now expects that column only (tests fix 5).
+- Tests: `test_RET_1_return_window_set_in_store_settings_and_sent_to_devices`, `test_SYN_3_branch_code_renamed_in_store_settings_and_sent_to_devices` (server); `test_RET_1_bills_outside_return_window_not_found`, `test_SYN_3_renamed_branch_code_used_for_new_receipts` (shell); `test_RET_1_returns_screen_names_store_return_window` (POS).
+
+Checks: server 320 tests, pint, `rules:check` and migration checksums pass. Shell: 127 cargo tests, `cargo fmt --check` and clippy pass. POS: 81 Vitest tests and `tsc --noEmit` pass. The dev database has migrations 000025 and 000026.
+
+Owner testing on the dev server (2026-12-15), second round:
+- The exchange (bill 14) and a return (bill 13) did not post. A queue worker started at 11:57 from an earlier Claude shell was still running code from before slice 12. It had no decoder for `return` documents, so it set both aside as UNDECODABLE. With today's code both decode. The stale worker was stopped, the two postings were put back to pending on the dev database, and a posting run was queued. Both posted (14 with NO_COST, as on dev). After code changes, a running worker must be restarted.
+- The Bills screen and the top bar count only `sale` documents, so the exchange did not show there. How returns and exchanges show is asked in Q-165.
+- Done: no This week filter (Today, Yesterday, Custom range); the exchange credit row on one line with the bill's short number; units already returned shown on each line of the Returns screen (`test_RET_1_returns_screen_shows_units_already_returned`).
+- Open questions: Q-165 (returns on the Bills screen and in today's totals, bill history), Q-166 (figures on the Returns screen), Q-167 (returns report on the web), Q-168 (shorter receipt numbers), Q-169 (link between an exchange and its bill).
+
+Checks: POS 82 Vitest tests and `tsc --noEmit` pass; server and shell unchanged this round.
+
+Owner answers 2026-12-15: (a) for Q-165 to Q-169.
+- **Bills screen (Q-165, Q-169):** the list shows every sale, return, exchange, cancellation and void on the counter. Each row shows the short number "#000013" (the full number on hover) and a tag (Return, Exchange, Cancelled, Voided). Amounts are signed. The footer counts sales and exchanges as bills and gives the net total. A bill shows its history under its lines: this counter's returns, exchanges, cancellations and voids against it, each opening that document, and "N units returned at another counter" when the server's count is higher. A return or exchange shows "Against #000011", which opens the original bill, plus the lines that came back. Only sales and exchanges offer Return items, and only sales offer Cancel or Void.
+- **Today's sales (Q-165):** the total is net of refunds. Bills counts sales and exchanges, the tender rows are net, and a Refunds row shows what returns, cancellations and voids paid back. The top bar shows the net figure.
+- **Returns screen (Q-166):** before a bill is opened, three tiles show returns today, refunded today and exchanges today. Below them is today's list, newest first; a document opens its original bill.
+- **Returns report (Q-167):** recorded only. It goes in the reports slice (ACC-2).
+- **Short numbers (Q-168):** stored and printed numbers do not change. `find_bill` also takes digits alone ("13", "000013", "#13") for this counter's own bills.
+- Tests: `test_RET_1_bills_list_includes_returns_exchanges_and_reversals`, `test_RET_1_bill_detail_shows_history`, `test_RET_1_today_sales_net_of_refunds`, `test_SYN_3_find_own_bill_by_short_number` (shell); `test_RET_1_bills_screen_marks_returns_and_shows_history`, `test_RET_1_today_sales_shows_refunds`, `test_RET_1_returns_screen_today_figures` (POS).
+
+Checks: server 320 tests, pint, `rules:check` (35 required rules have tests) and migration checksums pass. Shell: 131 cargo tests, `cargo fmt --check` and clippy pass. POS: 85 Vitest tests and `tsc --noEmit` pass.
+
+Owner testing on the dev server: third round pending. The PR opens after it.

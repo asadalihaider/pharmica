@@ -21,6 +21,7 @@ import { backdropClose, useEscape } from "./dismiss";
 import { ERROR_TOAST_MS, useFieldFault } from "./fieldError";
 import { localYmd } from "./format";
 import { type Translate, useT } from "./i18n";
+import type { ExchangeCredit } from "./ReturnsScreen";
 import { unitWord, unitWordPlural } from "./units";
 
 export type CatalogPack = {
@@ -79,6 +80,8 @@ export type SaleDraft = {
   bill_name?: string;
   /** The promo code applied, as stored (PRM-2, Q-129). */
   promo_code?: string;
+  /** Items given back in an exchange (RET-1, Q-162): the bill is then saved as one return. */
+  exchange?: { receipt_number: string; lines: { original_line_id: string; quantity_base_units: number }[] };
 };
 
 export type Completed = { receipt_number: string; printed: boolean };
@@ -406,6 +409,8 @@ export function SaleScreen({
   slots,
   onSaved,
   businessDate,
+  exchange = null,
+  onClearExchange,
 }: {
   api: SaleApi;
   cashierUserId?: number;
@@ -423,6 +428,10 @@ export function SaleScreen({
   onSaved?: (done: Completed) => void;
   /** The bill's business date, YYYY-MM-DD: promo codes apply from their first to their last day. */
   businessDate?: string;
+  /** Items given back on the Returns screen, credited against this bill (RET-1, Q-162). */
+  exchange?: ExchangeCredit | null;
+  /** The exchange is dropped, or saved with the bill. */
+  onClearExchange?: () => void;
 }) {
   const t = useT();
   const today = businessDate ?? localYmd();
@@ -556,7 +565,9 @@ export function SaleScreen({
   const discountShown = discountPaisa > subtotal ? subtotal : discountPaisa;
   // The promo comes after the typed discount and never counts against the store's limit (Q-150).
   const promoShown = promo === null ? 0n : promoPaisa(promo, subtotal - discountShown);
-  const total = subtotal - discountShown - promoShown;
+  // An exchange's credit comes off the bill; a negative total is paid back in cash (Q-162).
+  const credit = exchange === null ? 0n : BigInt(exchange.credit_paisa);
+  const total = subtotal - discountShown - promoShown - credit;
 
   const splitTotal = splits.reduce((sum, s) => sum + BigInt(wholeNumber(s.amount) ?? 0) * 100n, 0n);
   const firstAmount = total - splitTotal;
@@ -816,6 +827,12 @@ export function SaleScreen({
       if (draft.bill_name === "") delete draft.bill_name;
     }
     if (promo !== null) draft.promo_code = promo.code;
+    if (exchange !== null) {
+      // One return document: no name on the bill and no promo code (return.schema.json).
+      draft.exchange = { receipt_number: exchange.receipt_number, lines: exchange.lines };
+      delete draft.bill_name;
+      delete draft.promo_code;
+    }
     return draft;
   }
 
@@ -834,6 +851,7 @@ export function SaleScreen({
       const done = await api.completeSale(draft);
       // Straight to a new bill (Q-143); the receipt number shows in the toast.
       resetBill();
+      if (exchange !== null) onClearExchange?.();
       setToast(
         done.printed
           ? { kind: "ok", text: t("Bill {number} saved", { number: done.receipt_number }) }
@@ -1275,6 +1293,22 @@ export function SaleScreen({
               <span style={{ color: "#0E8A5F" }} data-testid="promo-amount" data-paisa={String(promoShown)}>
                 − {rupees(promoShown)}
               </span>
+            </div>
+          )}
+          {exchange !== null && (
+            <div style={{ display: "flex", alignItems: "center", gap: 8, whiteSpace: "nowrap" }} data-testid="exchange-credit" data-paisa={String(credit)}>
+              <span title={exchange.receipt_number} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
+                {t("Exchange #{number}", { number: exchange.receipt_number.split("-").pop() ?? exchange.receipt_number })}
+              </span>
+              <button
+                type="button"
+                aria-label={t("Remove exchange")}
+                onClick={() => onClearExchange?.()}
+                style={{ width: 20, height: 20, flex: "none", border: 0, borderRadius: 6, background: "#F1EDFF", color: "#5536E0", fontSize: 13, lineHeight: 1, padding: 0 }}
+              >
+                ×
+              </button>
+              <span style={{ flex: "none", color: "#0E8A5F" }}>− {rupees(credit)}</span>
             </div>
           )}
           {/* Still to pay and Change always show (Q-154). */}

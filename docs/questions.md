@@ -835,3 +835,93 @@ Status: answered 2026-12-15 by the owner.
 Question (owner testing slice 11, 2026-12-15): after typing the PIN the screen gives no sign that it is checking, so it looks stuck, and the cashier must still press Unlock.
 Answer (owner, 2026-12-15): the 6th digit (the longest PIN, Q-079) tries to unlock without pressing Unlock, whether typed or from the keypad; shorter PINs still use Unlock or Enter. While the shell checks the PIN the Unlock button is disabled and shows a small spinner with "Unlocking…".
 Status: answered 2026-12-15 by the owner.
+
+## Q-162 RET-1, RET-2, RET-3, PRM-2, SYN-1, SYN-6, Q-157: Returns at the counter (slice 12)
+Questions (Claude, 2026-12-15, before slice 12's tests). Recommended option first.
+1. Scope. (a) This slice: returns and exchanges against a bill (RET-1), no-invoice returns (RET-2), cancelling an unsynced bill and voiding a synced one (RET-3), and a web Quarantine screen where a manager or owner releases returned stock to saleable or writes it off. Purchase returns and expiry credits (RET-4) go to the web stock and purchases slice (Q-157). (b) As (a) without no-invoice returns and voids. (c) As (a) with RET-4 too.
+2. Manager PIN at the counter. RET-2 and Returns.dc.html have the manager approve a no-invoice return with their PIN on the counter; Q-157 point 3 refused manager PINs at the counter for discounts. (a) Allow a manager or owner PIN at the counter only for no-invoice returns and voids, never the cashier's own PIN (PRM-2); offline approvals are flagged `WEAK_APPROVAL` and listed for the owner. (b) No-invoice returns only on the web.
+3. How a refund is paid. (a) A bill paid on udhaar first reduces that customer's khata, up to the bill's udhaar amount; the rest is refunded in cash. Card and wallet payments are refunded in cash too (no card reversals in R1). (b) Always cash.
+4. Offline refund cap per shift (RET-1). (a) Rs 5,000 per shift while the counter is offline, set by the owner in the back office (store settings); online refunds are not capped. (b) Another amount.
+5. Exchanges. (a) On the Returns screen, "Exchange" carries the return to the sale screen as a credit row ("Return of B1-W1-000118 − Rs X"); the new bill and the return are one document; the customer pays the difference or gets it back in cash. (b) A return and a new sale as two separate actions (contradicts RET-1's one document).
+6. Void versus return. (a) Void (synced bill, online, manager PIN, reason, from the Bills screen) reverses the whole bill and the stock goes back to saleable, because the goods never left; a return sends stock to quarantine. Cancelling an unsynced bill on the same counter needs a reason only, no PIN, and stock goes back to saleable. (b) Voids also send stock to quarantine.
+7. No-invoice returns. (a) Reason from a list (Wrong medicine, Damaged, Near expiry, Doctor changed, Other), refund at the product's current price for the units returned, stock into quarantine at current average cost. (b) No refund, khata credit only.
+Details Claude proposes to take unless the owner objects: new doc types `return` (covers exchanges and no-invoice returns), `sale_cancel` and `sale_void`; refund per line = returned units × the line's paid amount per unit (after its share of the bill discount and promo), rounded down, the last return of a line getting the remainder, so refunds never exceed what was paid; devices receive the store's sale lines of the last 90 days with returned quantities in `/sync/state` so any counter can link any receipt offline; the server flags `DOUBLE_REFUND` when returns at two counters together exceed a line; shift closing version 4 carries real refunds and exchange cash; refund slip printed in English.
+Answer (owner, 2026-12-15): (a) for questions 1 and 3 to 7, and the details. On question 2: approvals are not tied to a manager PIN. Every user has a role, and the role's permissions decide what they may approve (a return without a bill, a void, later a discount above the limit). The person with the permission approves with their own PIN, and an approval always needs the server online: the server checks the PIN and the permission and allows it or not. The tenant owner will set roles and permissions in the dashboard later; design for that, without building it now.
+Details taken by Claude from the answer:
+- Permissions are named in code (`approve_return_without_bill`, `void_bill`); for now owner and manager have both and cashier and qp have neither. Editing roles and permissions on the web is the permissions slice (PRM-1); branch-level roles stay deferred (deferred.md).
+- New endpoint `POST /approvals`: the counter sends the action, the approver's user ID and PIN; the server checks the PIN (with the Q-131 rate limits), the permission and that the approver is not the cashier who started it (PRM-2), records the approval in a new `approvals` table and returns its ID. The document carries the approval ID and posting checks it again. Offline, these actions are refused with "This needs the server. Try again when online."
+- RET-2's offline PIN approval is removed (rule edit below); flag `WEAK_APPROVAL` stays in flags.md unused. Discounts above the store limit stay refused (Q-127, Q-157 point 3) until the permissions slice.
+- **Rule edit 2026-12-15** (owner's instruction): RET-2 in docs/rules/ret.md now reads "need a reason and the approval of a user whose role has that permission, given online with their PIN, and never add saleable stock directly."
+Follow-up (Claude): may the approver be the same user who started the return or void (PRM-2 says someone else)?
+Answer (owner, 2026-12-15): yes, the user's own PIN is fine when their role has the permission.
+- The document is flagged `SELF_APPROVAL` when the approver is the user who started it, so it appears on the owner's exception report.
+- **Rule edit 2026-12-15** (owner's instruction): PRM-2 in docs/rules/prm.md now reads "discounts above limit, overrides, no-invoice returns, voids, adjustments and quarantine release need the approval of a user whose role has that permission, given online with their PIN (Q-162). The approver may be the user who started the action; such approvals are flagged and appear on an exception report."
+Status: answered 2026-12-15 by the owner (approvals by permission and online only; own PIN allowed); details by Claude.
+
+## Q-163 RET-1: return window set by the store
+Question (owner testing slice 12, 2026-12-15): "bills of the last 90 days can be returned" should be set by the tenant in the back office, not fixed. RET-1 fixes 90 days ("every device keeps 90 days of the store's sale lines").
+Options (Claude). Recommended first.
+(a) A store setting "Returns allowed within N days", 1 to 90, default 90, next to the offline refund cap in store settings. It is sent to the counters with the bills, and the counter refuses a return on an older bill with the same message as an unknown bill. Counters still keep 90 days of bills, so lowering the window needs no change on them. A window over 90 days would need counters to keep more bills, so it is not offered.
+(b) The same, but up to 365 days. Counters then keep a year of the store's bill lines (more data on each PC and a larger first sync).
+(c) Keep 90 days fixed.
+Rule edit if (a) or (b): RET-1 "every device keeps 90 days" becomes "every device keeps the store's return window (at most 90 days)".
+Answer (owner, 2026-12-15): (a).
+- **Rule edit 2026-12-15** (owner's instruction): RET-1 now says the counter accepts a return only on a bill within the store's return window, 1 to 90 days, default 90, set by the owner; devices still keep 90 days of the store's sale lines.
+- **Contract amendment**: `tenants.return_window_days` (smallint, 1 to 90, default 90; column `UPDATE` for the application role); `/sync/state` sends `return_window_days` on every response. A bill older than the window is not found at the counter ("No bill"), the same message as an unknown bill, naming the window. The server does not refuse or flag a return posted against an older bill (the window is the counter's check, as the offline refund cap).
+Status: answered 2026-12-15 by the owner.
+
+## Q-164 SYN-3: receipt number prefix set by the store
+Question (owner testing slice 12, 2026-12-15): receipt numbers print as `B1-W1-E1-000012` (branch, counter, install epoch, sequence; SYN-3). The owner would like the store to set part of it per branch in the back office, with a default.
+Options (Claude). Recommended first.
+(a) The owner may rename the branch code (today `B1`), 1 to 6 letters or digits, unique in the store, in the back office. Default stays `B1`. The counter part (`W1`), the install epoch (`E1`) and the 6-digit sequence stay as they are, because they are what keeps every number unique (SYN-3). The new code reaches the counters on their next sync and applies to new receipts only; old receipts keep their numbers and can still be found and returned.
+(b) As (a), and the counter code (`W1`) can be renamed too, unique per branch.
+(c) A free receipt format (template). Not recommended: a format that drops the counter or epoch can repeat numbers after a restore.
+Multi-branch stays deferred (docs/deferred.md); with one branch, (a) is one code per store.
+Answer (owner, 2026-12-15): (a).
+- **Rule edit 2026-12-15** (owner's instruction): SYN-3 now says the owner may rename the branch code (1 to 6 capital letters or digits, unique in the store); a counter uses the new code for receipts it makes after its next sync, and earlier receipts keep their numbers.
+- **Contract amendment**: the application role gets `UPDATE (code)` on `branches`; the owner renames the store's branch on the store screen (a store with more than one branch is refused, multi-branch being deferred); `/sync/state` sends `branch_code` on every response and the counter keeps it in its identity. Codes are stored in capitals; "dha" is saved as "DHA".
+Status: answered 2026-12-15 by the owner.
+
+## Q-165 RET-1, RET-3, SYN-5: returns and exchanges on the Bills screen and in today's totals
+Question (owner testing slice 12, 2026-12-15): an exchange (one `return` document, Q-162) does not appear on the Bills screen, and the top bar's "today" bill count and takings ignore it and every refund. A bill that was returned against or exchanged shows nothing about it.
+Options (Claude). Recommended first.
+(a) The Bills screen lists returns, exchanges, cancellations and voids as rows of their own, each marked (Return, Exchange, Cancelled, Voided) with its signed total ("− Rs 145"). The right side of a bill shows a short history under its lines: "Return B1-W1-E1-000013 · 2 items · − Rs 145 · 15 Dec 14:20", "Exchanged on B1-W1-E1-000014", "Voided". It also shows the original bill on a return or exchange ("Against B1-W1-E1-000011"), each a link that opens that bill. This counter's own documents come from what it holds. Another counter's returns against this bill come from the store bills feed: returned units only, no receipt numbers.
+The top bar's "today" figure becomes net: sales plus exchanges, less refunds. The bill count counts sales and exchanges. Underneath, a second line reads "Refunds − Rs X". The shift close already shows refunds (SYN-6).
+(b) As (a), but the history shows only this counter's own documents. The bills feed stays as it is.
+(c) Leave the Bills screen to sales only and add the history later.
+Answer (owner, 2026-12-15): (a).
+- The shell's `bills` list carries every sale, return, exchange, cancellation and void the counter holds, each with `kind` (`sale`, `return`, `exchange`, `cancel`, `void`), its signed total and `against_receipt_number` (the original bill) where it has one. `bill_detail` gives a bill's `history`: this counter's returns, exchanges, cancellations and voids against it (kind, receipt number, doc_id, time, units, signed amount), and one entry "returned at another counter" with the units the server reports beyond this counter's own. A return or exchange's detail shows its returned and new lines.
+- `today_sales` becomes net: `total_paisa` is sales and exchanges less refunds, `bill_count` counts sales and exchanges, `refund_paisa` is what returns, cancellations and voids paid back, and tenders are net per method. The Today's sales dialog adds a Refunds row.
+Status: answered 2026-12-15 by the owner.
+
+## Q-166 RET-1: return figures on the Returns screen
+Question (owner, 2026-12-15): should the Returns screen show figures, as the Customers screen does?
+(a) Three tiles above the search: returns today (count), refunded today (cash and khata), exchanges today. All come from this counter's documents of the open shift's business date. Under them sit the day's returns, newest first, each opening its bill. Nothing is added to the server or the sync.
+(b) Tiles only.
+(c) No figures on the counter. Returns are reported on the web only.
+Answer (owner, 2026-12-15): (a). Built from the same `bills` list, for the counter's business date.
+Status: answered 2026-12-15 by the owner.
+
+## Q-167 RET-1, ACC-2: returns report in the back office
+Question (owner, 2026-12-15): the back office has the Quarantine screen (Q-162) but no returns report.
+(a) In the next web slice (reports and reconciliation, ACC-2), a Returns report: a date range, then every return, exchange, void and cancellation with counter, cashier, approver, reason, refund (cash and khata) and flags (DOUBLE_REFUND, APPROVAL_MISSING, SELF_APPROVAL), plus totals by day and by cashier. Not built in slice 12.
+(b) A simple list now in slice 12 (date range, document, counter, refund, flags), and the full report in the reports slice.
+Answer (owner, 2026-12-15): (a). The returns report goes into the reports slice (ACC-2); nothing is built in slice 12.
+Status: answered 2026-12-15 by the owner.
+
+## Q-168 SYN-3, Q-164: receipt numbers shorter and without dashes
+Question (owner, 2026-12-15): `B1-W1-E1-000013` is long, so it wraps on the counter. Could a receipt number be a date and a serial with no dashes, with a default and a per-branch setting?
+Background: SYN-3 builds the number from branch, counter, install epoch and sequence so that two counters, or a restored PC, never print the same number while offline. A date and serial alone would repeat across counters ("15120001" on both W1 and W2), and a restore would reuse numbers, unless every counter took numbers from the server, which offline selling cannot do.
+Options (Claude). Recommended first.
+(a) Keep the number as it is in the data. On screens, show the short form where space is tight: "#000013" on the sale screen's exchange row (done) and on lists, with the full number on hover and on the receipt. Search accepts the short form for this counter's own bills ("13" or "000013" finds B1-W1-E1-000013).
+(b) A printed format without dashes, `B1W1E1000013`, the same parts run together. It stays unique. Search accepts both forms.
+(c) A date-based format, `{prefix}{YYMMDD}{counter}{serial}`, e.g. `DHA2612151013`: prefix (Q-164), date, counter number, then a serial that restarts each day per counter and install. It stays unique only while the counter number and the install epoch are kept inside it, so it is not much shorter. This is a SYN-3 rule change and a new receipt format version.
+Rule edit needed for (b) or (c): SYN-3. (a) needs none.
+Answer (owner, 2026-12-15): (a). Stored and printed numbers stay as SYN-3 has them. Screens show the short "#000013" where space is tight, with the full number on hover. `find_bill` also accepts a short number (digits only, leading zeros optional) for this counter's own bills, the latest install first.
+Status: answered 2026-12-15 by the owner.
+
+## Q-169 RET-1: a bill's link to its exchange
+Question (owner, 2026-12-15): bill 14 (an exchange) can be returned, but nothing shows that it came from bill 11.
+Covered by Q-165 (a): the exchange shows "Against B1-W1-E1-000011", and bill 11 shows "Exchanged on B1-W1-E1-000014". Answer here only if the owner wants it handled differently from Q-165.
+Answer (owner, 2026-12-15): as Q-165 (a).
+Status: answered 2026-12-15 by the owner.

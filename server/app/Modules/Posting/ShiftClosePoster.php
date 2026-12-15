@@ -36,8 +36,9 @@ final class ShiftClosePoster
             'insert into shift_closings (tenant_id, legal_entity_id, branch_id, document_id, device_id, shift_id, cashier_user_id,
                                          opened_at, opening_float_paisa, expected_cash_paisa, counted_cash_paisa, variance_paisa,
                                          tender_totals, sale_count, payout_total_paisa, refund_total_paisa,
-                                         khata_payment_count, khata_payment_totals)
-             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?::jsonb)',
+                                         khata_payment_count, khata_payment_totals,
+                                         return_count, void_count, cancel_count, khata_refund_total_paisa)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?)',
             [
                 $row->tenant_id, $row->legal_entity_id, $row->branch_id, $documentRow->id, $row->device_id, $document->shift_id,
                 $body->cashier_user_id, PostingRecorder::utc($body->opened_at), $body->opening_float_paisa, $body->expected_cash_paisa,
@@ -46,6 +47,8 @@ final class ShiftClosePoster
                 // Version 3 adds the shift's khata payments; null for versions 1 and 2 (Q-158).
                 $body->khata_payment_count ?? null,
                 isset($body->khata_payment_totals) ? json_encode($body->khata_payment_totals, JSON_THROW_ON_ERROR) : null,
+                // Version 4 adds the shift's returns, voids, cancellations and khata refunds; null before (Q-162).
+                $body->return_count ?? null, $body->void_count ?? null, $body->cancel_count ?? null, $body->khata_refund_total_paisa ?? null,
             ],
         );
 

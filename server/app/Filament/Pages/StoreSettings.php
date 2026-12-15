@@ -2,8 +2,11 @@
 
 namespace App\Filament\Pages;
 
+use App\Modules\Tenancy\BranchCode;
 use App\Modules\Tenancy\DiscountLimit;
 use App\Modules\Tenancy\Models\User;
+use App\Modules\Tenancy\RefundCap;
+use App\Modules\Tenancy\ReturnWindow;
 use App\Modules\Tenancy\StoreName;
 use App\Modules\Tenancy\TaxProfiles;
 use Filament\Actions\Action;
@@ -20,7 +23,8 @@ use UnitEnum;
 
 /**
  * The owner's store screen: the store's name (Q-146), the tax profile (D10, STK-3, TEN-2; Q-094,
- * Q-110) and the bill discount limit (PRM-2, Q-127). Saved through App\Modules\Tenancy\StoreName,
+ * Q-110), the bill discount limit (PRM-2, Q-127), the offline refund cap (RET-1, Q-162), the
+ * return window (RET-1, Q-163) and the branch code that starts receipt numbers (SYN-3, Q-164). Saved through App\Modules\Tenancy\StoreName,
  * TaxProfiles and DiscountLimit; the tax profile applies to invoices posted afterwards.
  *
  * @property-read Schema $form
@@ -51,6 +55,9 @@ class StoreSettings extends Page
             'name' => app(StoreName::class)->current($this->user()),
             'tax_profile' => app(TaxProfiles::class)->current($this->user()),
             'max_discount_percent' => app(DiscountLimit::class)->current($this->user()),
+            'offline_refund_cap_rupees' => app(RefundCap::class)->current($this->user()),
+            'return_window_days' => app(ReturnWindow::class)->current($this->user()),
+            'branch_code' => app(BranchCode::class)->current($this->user()),
         ]);
     }
 
@@ -79,6 +86,30 @@ class StoreSettings extends Page
                     ->integer()
                     ->minValue(0)
                     ->maxValue(100),
+                TextInput::make('offline_refund_cap_rupees')
+                    ->label('Cash refunds per shift while a counter is offline (Rs)')
+                    ->helperText('Whole rupees. Online refunds have no cap. 0 means no cash refunds while offline.')
+                    ->required()
+                    ->integer()
+                    ->minValue(0)
+                    ->maxValue(RefundCap::MAX_RUPEES)
+                    ->prefix('Rs'),
+                TextInput::make('return_window_days')
+                    ->label('Returns accepted within (days)')
+                    ->helperText('Whole days from 1 to 90 after the sale. Older bills cannot be returned at the counter.')
+                    ->required()
+                    ->integer()
+                    ->minValue(1)
+                    ->maxValue(ReturnWindow::MAX_DAYS)
+                    ->suffix('days'),
+                TextInput::make('branch_code')
+                    ->label('Receipt number prefix')
+                    ->helperText('1 to 6 letters or digits, e.g. B1 or DHA. Receipts made after a counter\'s next sync start with it; earlier receipts keep their numbers.')
+                    ->required()
+                    ->maxLength(6)
+                    ->regex('/^[A-Za-z0-9]{1,6}$/')
+                    ->dehydrateStateUsing(fn (?string $state) => strtoupper(trim((string) $state)))
+                    ->visible(fn () => app(BranchCode::class)->current($this->user()) !== null),
             ])
             ->statePath('data');
     }
@@ -104,6 +135,11 @@ class StoreSettings extends Page
         app(StoreName::class)->set((string) $data['name'], $this->user());
         app(TaxProfiles::class)->set((string) $data['tax_profile'], $this->user());
         app(DiscountLimit::class)->set((int) $data['max_discount_percent'], $this->user());
+        app(RefundCap::class)->set((int) $data['offline_refund_cap_rupees'], $this->user());
+        app(ReturnWindow::class)->set((int) $data['return_window_days'], $this->user());
+        if (array_key_exists('branch_code', $data) && $data['branch_code'] !== null) {
+            app(BranchCode::class)->set((string) $data['branch_code'], $this->user());
+        }
 
         Notification::make()->success()->title('Saved')->send();
     }

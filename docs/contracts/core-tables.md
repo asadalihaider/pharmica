@@ -39,6 +39,8 @@ Not tenant-owned; the application role reads only the row matching `app.tenant_i
 | `paid_through_date` | date | yes | SYN-4, PRM-6 (Q-078; null until billing records a payment, Q-083) |
 | `max_discount_percent` | integer, `CHECK BETWEEN 0 AND 100`, default 0 | no | PRM-2 (Q-127, Q-132; the owner sets it on the store screen, column `UPDATE` for the application role; sent at the top level of `/sync/state`) |
 | `name` | text, not null | no | TEN-2, SYN-5 (Q-146; set by `tenants:create --name`, default the slug; the owner changes it on the store screen, column `UPDATE` for the application role; sent as `store_name` in `/sync/state`) |
+| `offline_refund_cap_paisa` | bigint, `CHECK >= 0`, default 500000 | no | RET-1 (Q-162; the owner sets it on the store screen, column `UPDATE` for the application role; sent at the top level of `/sync/state`) |
+| `return_window_days` | smallint, `CHECK BETWEEN 1 AND 90`, default 90 | no | RET-1 (Q-163; the owner sets it on the store screen, column `UPDATE` for the application role; sent at the top level of `/sync/state`) |
 
 `expires_at` of a lease is the earlier of `issued_at` + 14 days and the end of `paid_through_date` + `LICENCE_GRACE_DAYS` (config, default 7), in Asia/Karachi. While `paid_through_date` is null, only the 14-day cap applies (Q-083).
 
@@ -83,7 +85,7 @@ Primary key `(tenant_id, id)`.
 | `tenant_id` | bigint | no | TEN-3, D8 |
 | `legal_entity_id` | bigint | no | TEN-3, D8 |
 | `id` | bigint | no | D8, STK-8 |
-| `code` | text | no | SYN-3 (branch part of the receipt number, e.g. `B2`) |
+| `code` | text, `CHECK (code ~ '^[A-Z0-9]{1,6}$')` | no | SYN-3 (branch part of the receipt number, e.g. `B2`; the owner may rename it on the store screen, column `UPDATE` for the application role, Q-164) |
 
 Primary key `(tenant_id, id)`; unique `(tenant_id, code)`.
 
@@ -134,7 +136,7 @@ Primary key `(tenant_id, device_id, install_epoch)`. Insert-only.
 - If creating a code hits a unique violation, the server generates a new code and retries, up to 5 times (Q-026).
 
 ### Function `lock_branch_for_device_code(p_branch_id bigint)`
-Takes the branch row lock for assigning a new device code, with no `UPDATE` grant on `branches` (SYN-3, Q-051, Q-056).
+Takes the branch row lock for assigning a new device code, with no `UPDATE` grant on `branches` other than `UPDATE (code)` for the owner's rename (SYN-3, Q-051, Q-056, Q-164).
 
 - `SECURITY DEFINER`, owned by `pharmica_owner`, with a fixed `search_path`; `EXECUTE` granted only to the application role.
 - Runs `SELECT 1 FROM branches WHERE tenant_id = <app.tenant_id, read as in the policies> AND id = p_branch_id FOR UPDATE`, and raises an error if no row matches, so it can never lock another tenant's branch. Returns void.
@@ -373,14 +375,14 @@ Insert-only. One row per posted document of any type, from a device or the back 
 |---|---|---|---|
 | tenancy columns | | no | TEN-3, ACC-1 |
 | `id` | bigint | no | TXN-5 |
-| `doc_type` | text, `CHECK IN ('sale','payout','shift_close','khata_payment','purchase','quick_receive','opening_stock','stock_count')` | no | TXN-1 (later slices add their types; Q-063, Q-064, Q-158; `purchase`, `quick_receive`, `opening_stock` and `stock_count` are back-office documents, Q-093) |
+| `doc_type` | text, `CHECK IN ('sale','payout','shift_close','khata_payment','return','sale_void','sale_cancel','purchase','quick_receive','opening_stock','stock_count','quarantine_release','quarantine_write_off')` | no | TXN-1 (later slices add their types; Q-063, Q-064, Q-158, Q-162; `purchase`, `quick_receive`, `opening_stock` and `stock_count` are back-office documents, Q-093) |
 | `source` | text, `CHECK IN ('device','back_office')` | no | TXN-1 |
 | `inbox_id` | bigint | yes | TXN-1 (set for device documents) |
 | `created_by_user_id` | bigint | yes | AUD-1 (set for back-office documents) |
 | `occurred_at` | timestamptz | no | ACC-5 |
 | `business_date` | date | no | ACC-5, SYN-8 |
 | `posted_at` | timestamptz | no | ACC-5 |
-| `customer_id` | bigint | yes | ACC-1 (slice 11, Q-158: set at posting for a sale with a customer, the suspense customer included, and for a khata payment; null for every other document and for rows posted before slice 11) |
+| `customer_id` | bigint | yes | ACC-1 (slice 11, Q-158: set at posting for a sale with a customer, the suspense customer included, and for a khata payment; from slice 12 also for a return, void or cancellation with a customer (Q-162); null for every other document and for rows posted before slice 11) |
 
 - Primary key `(tenant_id, id)`.
 - FK `(tenant_id, customer_id)` → `customers`; index `(tenant_id, customer_id, occurred_at)` where `customer_id` is not null (the web Customers list's last bill, Q-158).
@@ -472,7 +474,7 @@ Insert-only. The khata (customer credit) sub-ledger (ACC-1, Q-065).
 
 - Primary key `(tenant_id, id)`.
 - FKs `(tenant_id, customer_id)` → `customers`, `(tenant_id, document_id)` → `documents`.
-- A sale's `udhaar` tender writes one positive entry for the sale's customer (the existing customer, the customer created offline, or the suspense customer for an unknown customer), in the posting transaction (ACC-1, TXN-5). A khata payment (khata_payment.schema.json, slice 11) writes one negative entry of its `amount_paisa` for its customer (the suspense customer for an unknown one, flagged `UNKNOWN_CUSTOMER`), in the posting transaction (Q-158). Nothing else writes negative entries in R1.
+- A sale's `udhaar` tender writes one positive entry for the sale's customer (the existing customer, the customer created offline, or the suspense customer for an unknown customer), in the posting transaction (ACC-1, TXN-5). A khata payment (khata_payment.schema.json, slice 11) writes one negative entry of its `amount_paisa` for its customer (the suspense customer for an unknown one, flagged `UNKNOWN_CUSTOMER`), in the posting transaction (Q-158). A `return`, `sale_void` or `sale_cancel` writes one entry per `udhaar` tender, negative for a refund taken off the khata (positive for an exchange put on khata) (Q-162).
 
 ## 13. `khata_balances`
 
@@ -509,7 +511,7 @@ Insert-only. The cash and tender sub-ledger together; cash is method `cash` (ACC
 
 - Primary key `(tenant_id, id)`; FK `(tenant_id, document_id)` → `documents`.
 - Index `(tenant_id, device_id, shift_id)`.
-- A sale writes one positive entry per tender except `udhaar`, which goes to `khata_entries`. A pay-out writes one negative `cash` entry for its `amount_paisa` (Q-063). A khata payment writes one positive entry for its tender's method, `amount_paisa` and reference (Q-158).
+- A sale writes one positive entry per tender except `udhaar`, which goes to `khata_entries`. A pay-out writes one negative `cash` entry for its `amount_paisa` (Q-063). A khata payment writes one positive entry for its tender's method, `amount_paisa` and reference (Q-158). A `return`, `sale_void` or `sale_cancel` writes one entry per non-`udhaar` tender with its signed amount: negative for cash paid back, positive for what an exchange collected (Q-162).
 - `TENDER_MISMATCH` is raised when a sale's tenders (all methods, `udhaar` included) do not add up to `total_paisa`; the sale still posts. A non-zero `cash_rounding_paisa` writes a `CASH_ROUNDING` posting fact (Q-068).
 
 ## 15. `shift_closings`
@@ -532,9 +534,13 @@ Insert-only. The device's shift closing as sent; the server does not recompute i
 | `tender_totals` | jsonb | no | SYN-6, ACC-4 (as sent) |
 | `sale_count` | integer | no | SYN-6 |
 | `payout_total_paisa` | bigint | no | SYN-6 |
-| `refund_total_paisa` | bigint | no | SYN-6 (0 until returns, Q-067) |
+| `refund_total_paisa` | bigint | no | SYN-6 (0 until returns, Q-067; from schema version 4 the cash refunds, Q-162) |
 | `khata_payment_count` | integer | yes | SYN-6 (schema version 3, Q-158; null for versions 1 and 2) |
 | `khata_payment_totals` | jsonb | yes | SYN-6, ACC-4 (schema version 3, as sent, Q-158; null for versions 1 and 2) |
+| `return_count` | integer | yes | SYN-6, RET-1 (schema version 4, Q-162; null for versions 1 to 3) |
+| `void_count` | integer | yes | SYN-6, RET-3 (schema version 4; null before) |
+| `cancel_count` | integer | yes | SYN-6, RET-3 (schema version 4; null before) |
+| `khata_refund_total_paisa` | bigint | yes | SYN-6, ACC-1 (schema version 4; null before) |
 
 - Primary key `(tenant_id, id)`; unique `(tenant_id, document_id)`; FK `(tenant_id, document_id)` → `documents`.
 - Index `(tenant_id, device_id, shift_id)`.
@@ -674,6 +680,94 @@ Promo codes for the counter (Q-129). The owner or a manager creates and changes 
 ## 19a. Customers on the web (slice 11)
 
 The owner or a manager edits a customer's `name`, `phone` and `credit_limit_paisa` on the back-office Customers screen (Q-158). The application role gets column `UPDATE (name, phone, credit_limit_paisa)` on `customers`; no `DELETE`. The phone is stored as digits only and stays unique per tenant (Q-128): a phone held by another customer is refused with the other customer's name. The suspense customer is not listed and cannot be edited. The change re-sends the customer in `credit_limits` (its `change_xid`). `client_uuid` and `is_suspense` never change.
+
+## 19b. Returns, voids, cancellations and approvals (slice 12)
+
+### `sale_bills`
+
+Insert-only, except `change_xid`. One row per posted sale and per exchange (a `return` with `new_lines`), written in its posting transaction, so every counter can find any receipt of the store for 90 days (RET-1, Q-162). Sales posted before slice 12 have no row.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | RET-1 |
+| `document_id` | bigint | no | RET-1 |
+| `doc_id` | uuid | no | RET-1 (the envelope's `doc_id`, which returns name as `original.sale_doc_id`) |
+| `device_id` | bigint | no | RET-1, RET-3 |
+| `receipt_number` | text | no | RET-1 |
+| `occurred_at` | timestamptz | no | RET-1 |
+| `customer_id` | bigint | yes | ACC-1 |
+| `total_paisa` | bigint | no | RET-1 |
+| `udhaar_paisa` | bigint, `CHECK >= 0` | no | RET-1 (the bill's udhaar tenders, the most a refund takes off khata, Q-162) |
+| `voided` | boolean, default false | no | RET-3 (set by a posted void or cancellation; the only column updated besides `change_xid`) |
+| `change_xid` | xid8 | no | SYN-5 |
+
+- Primary key `(tenant_id, id)`; unique `(tenant_id, device_id, doc_id)` (a `doc_id` is unique per device, TXN-2); index `(tenant_id, doc_id)`; index `(tenant_id, branch_id, occurred_at)`; FK `(tenant_id, document_id)` → `documents`.
+- A return, void or cancellation finds its bill by `original.sale_doc_id`; if two counters' bills share that `doc_id`, the one whose `receipt_number` matches `original.receipt_number`, else the first posted.
+
+### `sale_lines`
+
+One row per sale line (and per exchange new line), written with its `sale_bills` row.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `line_id` | uuid | no | RET-1 (the line's `line_id`) |
+| `sale_bill_id` | bigint | no | RET-1 |
+| `product_id` | bigint | no | RET-1 (the product it posted against, the suspense product included) |
+| `batch_id` | bigint | yes | STK-2 |
+| `pack_units` | integer | no | RET-1 |
+| `quantity_base_units` | bigint | no | RET-1 |
+| `paid_paisa` | bigint | no | RET-1 (`line_amount_paisa` - `discount_paisa`) |
+| `cost_paisa` | bigint | no | RET-1 (the line's COGS fact; 0 when it posted with `NO_COST`) |
+| `returned_base_units` | bigint, default 0 | no | RET-1 (units returned, voided or cancelled so far; may exceed `quantity_base_units`, flagged `DOUBLE_REFUND`) |
+| `returned_cost_paisa` | bigint, default 0 | no | RET-1 (cost already reversed, so the last return takes the remainder) |
+| `change_xid` | xid8 | no | SYN-5 (set on insert and when `returned_*` changes; the line's bill is re-sent) |
+
+- Primary key `(tenant_id, sale_bill_id, line_id)` (a `line_id` is only unique within its document); FK `(tenant_id, sale_bill_id)` → `sale_bills`.
+- A returned line's cost: `floor(cost_paisa x units / quantity_base_units)`, and the remainder `cost_paisa - returned_cost_paisa` when the units bring `returned_base_units` to the quantity or beyond (RET-1).
+
+### `return_lines`
+
+Quarantine lots: one row per returned line of a posted `return` (RET-1, RET-2). Voided and cancelled units go straight back to saleable and have no row.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | RET-1 |
+| `document_id` | bigint | no | RET-1 |
+| `line_id` | uuid | no | RET-1 (the returned line's `line_id`) |
+| `original_line_id` | uuid | yes | RET-1 (null without a bill) |
+| `product_id` | bigint | no | RET-1 |
+| `batch_id` | bigint | yes | STK-2 |
+| `quantity_base_units` | bigint | no | RET-1 |
+| `cost_paisa` | bigint | no | RET-1 (original line's cost share; without a bill, the average cost when it posted, RET-2) |
+| `state` | text, `CHECK IN ('quarantine','released','written_off')`, default `quarantine` | no | RET-1, STK-4 |
+| `resolved_document_id` | bigint | yes | RET-1 (the `quarantine_release` or `quarantine_write_off` back-office document) |
+
+- Primary key `(tenant_id, id)`; index `(tenant_id, document_id)`. The application role may `UPDATE (state, resolved_document_id)` only, from `quarantine` (a trigger refuses any other change).
+- Release (permission `release_quarantine`): a back-office `quarantine_release` document moves the units from `quarantine` to `saleable` and adds them to the product's cost state at `cost_paisa`, as a receipt (STK-3). Write-off: a `quarantine_write_off` document moves them from `quarantine` to `written_off` and posts a `WRITE_OFF` fact of `cost_paisa`. A whole lot at a time.
+
+### `approvals`
+
+Insert-only, except `used_by_document_id`. One row per approval given through `POST /approvals` (PRM-2, Q-162).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | uuid | no | PRM-2 (server-created, returned as `approval_id`) |
+| `action` | text, `CHECK IN ('return_without_bill','void_bill')` | no | PRM-2 |
+| `device_id` | bigint | no | PRM-2 |
+| `approver_user_id` | bigint | no | PRM-2 |
+| `started_by_user_id` | bigint | no | PRM-2 |
+| `created_at` | timestamptz | no | AUD-1 |
+| `used_by_document_id` | bigint | yes | PRM-2 (set when a document posts with it; a second document with the same approval is flagged `APPROVAL_MISSING`) |
+
+- Primary key `(tenant_id, id)`.
+
+### Permissions
+
+Named in code (`App\Modules\Users\Permissions`), not in a table, until the permissions slice lets the owner edit roles (PRM-1, Q-162): owner and manager have `approve_return_without_bill`, `void_bill` and `release_quarantine`; qp and cashier have none.
 
 ## 20. Not in this contract
 

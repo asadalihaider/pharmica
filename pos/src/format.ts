@@ -106,3 +106,8 @@ export const ROLE_LABELS: Record<string, string> = {
   qp: "Qualified person",
   cashier: "Cashier",
 };
+
+/** A receipt number's short form for tight places, "B1-W1-E1-000013" as "#000013" (Q-168). */
+export function shortNumber(receipt: string): string {
+  return `#${receipt.split("-").pop() ?? receipt}`;
+}

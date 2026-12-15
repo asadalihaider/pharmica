@@ -42,7 +42,7 @@ final class StateFeed
     /**
      * Must run inside the device's tenant transaction.
      *
-     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>, recovery_public_key: string, lease_public_key: string, max_discount_percent: int, store_name: string, lease: array{bytes: string, signature: string}}
+     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>, recovery_public_key: string, lease_public_key: string, max_discount_percent: int, store_name: string, offline_refund_cap_paisa: int, return_window_days: int, branch_code: string, lease: array{bytes: string, signature: string}}
      */
     public function pull(TenantContext $device, ?string $cursor): array
     {
@@ -60,6 +60,7 @@ final class StateFeed
                 'credit_limits' => $this->creditLimits($cursor),
                 'cashiers' => $this->cashiers($device->branchId, $cursor),
                 'promo_codes' => $this->promoCodes($cursor),
+                'bills' => $this->bills($device->branchId, $cursor),
                 'deletions' => $this->cashierDeletions($device->branchId, $cursor),
             ],
             'posted_through' => $this->postedThrough->marks($device->branchId),
@@ -68,6 +69,12 @@ final class StateFeed
             'max_discount_percent' => (int) DB::selectOne('select max_discount_percent from tenants where id = ?', [$device->tenantId])->max_discount_percent,
             // The store's name for the counter's top bar and lock screen (Q-146).
             'store_name' => (string) DB::selectOne('select name from tenants where id = ?', [$device->tenantId])->name,
+            // The most a counter refunds in cash per shift while offline (RET-1, Q-162).
+            'offline_refund_cap_paisa' => (int) DB::selectOne('select offline_refund_cap_paisa from tenants where id = ?', [$device->tenantId])->offline_refund_cap_paisa,
+            // How many days after a sale a return is accepted (RET-1, Q-163).
+            'return_window_days' => (int) DB::selectOne('select return_window_days from tenants where id = ?', [$device->tenantId])->return_window_days,
+            // The branch part of receipt numbers, renamed by the owner (SYN-3, Q-164).
+            'branch_code' => (string) DB::selectOne('select code from branches where id = ?', [$device->branchId])->code,
             'lease' => $this->leases->issue($device),
         ];
     }
@@ -279,6 +286,58 @@ final class StateFeed
     }
 
     /** @return array{0: string, 1: list<string>} the change_xid condition and its binding */
+    /**
+     * The branch's bills that happened in the last 90 days, each whole with its lines: on a full
+     * pull all of them, then those whose bill or any line changed since the cursor (RET-1, Q-162;
+     * sync-api.yaml BillItem).
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function bills(int $branchId, ?string $cursor): array
+    {
+        $changed = $cursor === null ? '' : 'and (b.change_xid >= ?::xid8 or exists (
+            select 1 from sale_lines c where c.tenant_id = b.tenant_id and c.sale_bill_id = b.id and c.change_xid >= ?::xid8))';
+        $bills = DB::select(
+            "select b.id, b.doc_id, b.device_id, b.receipt_number, b.occurred_at, b.customer_id, b.total_paisa, b.udhaar_paisa, b.voided
+             from sale_bills b
+             where b.branch_id = ? and b.occurred_at >= now() - interval '90 days' {$changed}
+             order by b.occurred_at, b.id",
+            $cursor === null ? [$branchId] : [$branchId, $cursor, $cursor],
+        );
+
+        if ($bills === []) {
+            return [];
+        }
+
+        $lines = [];
+        foreach (DB::select(
+            'select sale_bill_id, line_id, product_id, pack_units, quantity_base_units, paid_paisa, returned_base_units
+             from sale_lines where sale_bill_id = any (?::bigint[]) order by line_id',
+            ['{'.implode(',', array_map(fn (object $b) => (int) $b->id, $bills)).'}'],
+        ) as $l) {
+            $lines[(int) $l->sale_bill_id][] = [
+                'line_id' => (string) $l->line_id,
+                'product_id' => (int) $l->product_id,
+                'pack_units' => (int) $l->pack_units,
+                'quantity_base_units' => (int) $l->quantity_base_units,
+                'paid_paisa' => (int) $l->paid_paisa,
+                'returned_base_units' => (int) $l->returned_base_units,
+            ];
+        }
+
+        return array_map(fn (object $b) => [
+            'doc_id' => (string) $b->doc_id,
+            'device_id' => (int) $b->device_id,
+            'receipt_number' => (string) $b->receipt_number,
+            'occurred_at' => (new \DateTimeImmutable($b->occurred_at))->format('Y-m-d\TH:i:sP'),
+            'customer_id' => $b->customer_id === null ? null : (int) $b->customer_id,
+            'total_paisa' => (int) $b->total_paisa,
+            'udhaar_paisa' => (int) $b->udhaar_paisa,
+            'voided' => (bool) $b->voided,
+            'lines' => $lines[(int) $b->id] ?? [],
+        ], $bills);
+    }
+
     private function since(?string $cursor, string $keyword): array
     {
         return $cursor === null ? ['', []] : ["{$keyword} change_xid >= ?::xid8", [$cursor]];

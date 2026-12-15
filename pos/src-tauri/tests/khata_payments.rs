@@ -321,7 +321,7 @@ fn test_SYN_6_shift_close_v3_counts_khata_payments() {
     );
 
     let doc = held_document(rig.pos(), &closing.doc_id);
-    assert_eq!(doc["schema_version"], json!(3));
+    assert_eq!(doc["schema_version"], json!(4));
     assert_eq!(doc["body"]["khata_payment_count"], json!(3));
     assert_eq!(doc["body"]["expected_cash_paisa"], json!(16_700));
     let mut sent: Vec<(String, i64)> = doc["body"]["khata_payment_totals"]
