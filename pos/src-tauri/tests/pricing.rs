@@ -2,6 +2,12 @@
 //! (sale.schema.json `pack_mrp_paisa`, `pack_price_paisa`, `line_amount_paisa`, `total_paisa`;
 //! sync-api.yaml BatchItem and PackItem).
 //!
+//! Slice 13a (SAF-2, STK-2; Q-175, Q-176): an unconfirmed batch is priced from `shelf_mrps`, the
+//! server's estimate, never from `batches` alone: the lowest of `lowest_mrp_paisa` (for the
+//! largest pack, prorated, Q-061) and, while `reference_counts`, the pack's reference MRP. With no
+//! item for the product, or neither figure, the pack's reference MRP. The shell reports
+//! `X-Shell-Version` and `X-Shell-Capabilities: shelf-mrp` on every request.
+//!
 //! Slice 9 (PRM-2, SAF-2; Q-127): the bill discount, typed once for the whole bill in rupees or
 //! percent and spread over the lines' `discount_paisa`, so the per-line sale contract stays.
 //! `SaleInput` gains `bill_discount: Option<BillDiscount>` (None: no discount), where
@@ -47,9 +53,20 @@ fn changes(reference_mrp_paisa: i64, batches: Vec<Value>) -> Value {
             { "product_id": PRODUCT_ID, "stock_state": "saleable", "quantity_base_units": 100 },
             { "product_id": OTHER_PRODUCT_ID, "stock_state": "saleable", "quantity_base_units": 100 }
         ],
+        "shelf_mrps": [],
         "credit_limits": [],
         "deletions": []
     })
+}
+
+/// Adds product 11's `shelf_mrps` item to a state from `changes` (Q-176).
+fn with_shelf(mut state: Value, lowest_mrp_paisa: Option<i64>, reference_counts: bool) -> Value {
+    state["shelf_mrps"] = json!([{
+        "product_id": PRODUCT_ID,
+        "lowest_mrp_paisa": lowest_mrp_paisa,
+        "reference_counts": reference_counts
+    }]);
+    state
 }
 
 fn batch(batch_id: i64, product_id: i64, printed_mrp_paisa: i64, presumed_gone: bool) -> Value {
@@ -150,14 +167,19 @@ fn test_SAF_2_line_amount_rounds_down() {
 fn test_STK_2_unconfirmed_batch_priced_at_lowest_mrp_on_hand() {
     // Batches of product 11 with different printed MRPs; the cheapest (Rs 9) is presumed gone,
     // so the lowest MRP that may be on hand is Rs 11, below the pack's reference MRP of Rs 13.
-    let mut rig = rig_with(changes(
-        1300,
-        vec![
-            batch(81, PRODUCT_ID, 1200, false),
-            batch(82, PRODUCT_ID, 900, true),
-            batch(83, PRODUCT_ID, 1100, false),
-            batch(84, PRODUCT_ID, 1250, false),
-        ],
+    // From slice 13a the server's shelf_mrps carries that figure (Q-176).
+    let mut rig = rig_with(with_shelf(
+        changes(
+            1300,
+            vec![
+                batch(81, PRODUCT_ID, 1200, false),
+                batch(82, PRODUCT_ID, 900, true),
+                batch(83, PRODUCT_ID, 1100, false),
+                batch(84, PRODUCT_ID, 1250, false),
+            ],
+        ),
+        Some(1100),
+        false,
     ));
 
     let sale = rig.sell(3);
@@ -211,13 +233,17 @@ fn test_STK_2_batch_mrp_prorated_from_largest_pack() {
     // strip of 10 (pack 21) and a box of 100 (pack 23). The lowest printed MRP among its batches
     // not presumed gone is Rs 123.45 (a cheaper batch is presumed gone).
     const BOX_PACK_ID: i64 = 23;
-    let mut state = changes(
-        1300,
-        vec![
-            batch(81, PRODUCT_ID, 12500, false),
-            batch(82, PRODUCT_ID, 11000, true),
-            batch(83, PRODUCT_ID, 12345, false),
-        ],
+    let mut state = with_shelf(
+        changes(
+            1300,
+            vec![
+                batch(81, PRODUCT_ID, 12500, false),
+                batch(82, PRODUCT_ID, 11000, true),
+                batch(83, PRODUCT_ID, 12345, false),
+            ],
+        ),
+        Some(12345),
+        false,
     );
     state["packs"].as_array_mut().unwrap().push(json!({
         "id": BOX_PACK_ID, "product_id": PRODUCT_ID, "gtin": "08901234567892",
@@ -757,4 +783,79 @@ fn test_SAF_2_whole_packs_sold_as_base_units_priced_from_chosen_pack() {
         stock_before - 137,
         "stock moves in base units whichever pack was sold"
     );
+}
+
+/// The line's pack MRP when 3 units of product 11's strip are sold with `state`.
+fn strip_mrp(state: Value) -> Value {
+    let mut rig = rig_with(state);
+    rig.sell(3);
+    saved_body(&mut rig)["lines"][0]["pack_mrp_paisa"].clone()
+}
+
+#[test]
+fn test_SAF_2_unconfirmed_batch_priced_at_shelf_mrp() {
+    // A cheaper batch the server has not presumed gone does not price the line by itself: the
+    // server's estimate says what may be on the shelf (Q-176).
+    let state = with_shelf(
+        changes(1300, vec![batch(81, PRODUCT_ID, 900, false)]),
+        Some(1100),
+        false,
+    );
+    assert_eq!(strip_mrp(state), json!(1100));
+}
+
+#[test]
+fn test_SAF_2_reference_mrp_in_price_when_it_counts() {
+    // Old stock without a batch may still be on the shelf: the reference MRP takes part (Q-175).
+    let cheaper_reference = with_shelf(changes(1000, vec![]), Some(1100), true);
+    assert_eq!(strip_mrp(cheaper_reference), json!(1000));
+
+    let dearer_reference = with_shelf(changes(1300, vec![]), Some(1100), true);
+    assert_eq!(strip_mrp(dearer_reference), json!(1100));
+
+    let only_reference = with_shelf(changes(1300, vec![]), None, true);
+    assert_eq!(strip_mrp(only_reference), json!(1300));
+
+    let nothing_reached = with_shelf(changes(1300, vec![]), None, false);
+    assert_eq!(
+        strip_mrp(nothing_reached),
+        json!(1300),
+        "neither figure: the reference MRP"
+    );
+}
+
+#[test]
+fn test_SAF_2_no_shelf_row_prices_at_reference_mrp() {
+    // Batches arrived without a shelf_mrps item: the safe default keeps the reference MRP (Q-176).
+    let state = changes(
+        1300,
+        vec![
+            batch(81, PRODUCT_ID, 900, false),
+            batch(82, PRODUCT_ID, 1500, false),
+        ],
+    );
+    assert_eq!(strip_mrp(state), json!(1300));
+}
+
+#[test]
+fn test_SAF_2_state_request_reports_shelf_mrp_capability() {
+    let mut rig = rig_with(changes(1300, vec![]));
+    rig.pos().sync().expect("sync");
+
+    let requests = state_requests(&rig.server.requests());
+    assert!(!requests.is_empty());
+    for request in requests {
+        let header = |name: &str| {
+            request
+                .headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v.clone())
+        };
+        assert_eq!(header("X-Shell-Capabilities").as_deref(), Some("shelf-mrp"));
+        assert_eq!(
+            header("X-Shell-Version").as_deref(),
+            Some(env!("CARGO_PKG_VERSION"))
+        );
+    }
 }
