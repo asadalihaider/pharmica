@@ -124,6 +124,22 @@ class DeviceScreensTest extends TestCase
         $this->assertSame(1, $this->fixture()->table('enrolment_codes')->where('branch_id', $this->b2['branch_id'])->count());
     }
 
+    public function test_SYN_9_devices_screen_shows_shell_version_and_outdated(): void
+    {
+        $w1 = $this->makeDevice($this->acme, 'W1');
+        $w2 = $this->makeDevice($this->acme, 'W2');
+        $this->fixture()->update("update devices set shell_version = '0.13.0', shelf_mrp_since_xid = pg_current_xact_id() where id = ?", [$w1['device_id']]);
+        $this->fixture()->update("update devices set shell_version = '0.12.0' where id = ?", [$w2['device_id']]);
+
+        $text = $this->pageText($this->acme, $this->owner, '/admin/devices');
+
+        $this->assertStringContainsString('0.13.0', $text);
+        $this->assertStringContainsString('0.12.0', $text);
+        // W2 lacks the price fix (Q-176): it gets no batches and prices at the reference MRP.
+        $this->assertSame(1, substr_count($text, 'Needs update'), 'only W2 is outdated');
+        $this->assertMatchesRegularExpression('/W2.*Needs update/s', $text);
+    }
+
     public function test_SYN_7_device_list_shows_last_sync_and_journal_status(): void
     {
         $w1 = $this->makeDevice($this->acme, 'W1');
