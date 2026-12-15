@@ -19,25 +19,4 @@ final class ReceivingCatalog
 
         return (int) $pack->pack_units;
     }
-
-    /**
-     * A named batch must be this branch's batch of the same product (STK-2).
-     *
-     * @param  object  $tenancy  tenant_id, legal_entity_id, branch_id
-     */
-    public function checkBatch(Connection $db, object $tenancy, int $productId, ?int $batchId): void
-    {
-        if ($batchId === null) {
-            return;
-        }
-
-        $batch = $db->selectOne(
-            'select id from batches where tenant_id = ? and branch_id = ? and id = ? and product_id = ?',
-            [$tenancy->tenant_id, $tenancy->branch_id, $batchId, $productId],
-        );
-
-        if ($batch === null) {
-            throw new InvalidArgumentException("Batch {$batchId} is not this branch's batch of product {$productId}.");
-        }
-    }
 }
