@@ -1113,4 +1113,12 @@ Open points, to settle with the owner before building:
 1. Hourly: is that only how often the email goes, or should the chain close every hour too? Today a window is one day.
 2. Where Netrex works: operator commands (like `staff:create`), or a Netrex-only screen.
 3. Whether the owner still sees support staff activity on the Support access page (PRM-4 says support access is shown to the owner).
-Status: direction from the owner 2026-12-15; open points pending. To be built as a follow-up after the slice 15 PR.
+Answer (owner, 2026-12-15, agreeing to Claude's counter-proposal):
+1. No hourly. The chain stays one window per day.
+2. The audit trail is for Netrex, not tenants: the owner's Audit log page goes. Until a super admin panel exists, Netrex uses operator commands: `audit:verify`, plus a command that lists one tenant's audit trail. The super admin Filament panel, with the audit trail screen, is its own later slice.
+3. Super admin reads a tenant's audit trail only while that tenant's owner has a support grant open, and each viewing is itself audited (PRM-4: no business data outside audited support access).
+4. The fingerprints still reach every tenant, so tampering by anyone, Netrex included, stays visible (AUD-1): a short weekly email with one line per day's fingerprint, sent to all tenants' owners.
+5. Premium: Netrex turns on, per tenant, a daily or weekly activity summary (sales, refunds, voids and cancellations, discounts above the limit, wrong PINs and refused actions, back-office price and stock changes, new or disabled users, support sessions), with the fingerprint lines. Off by default; set by an operator command, not on Store settings.
+6. Support activity shown to the owner: the grants (when, who, how long, changes allowed) and every change support made, with before and after. Page views are not shown to the owner.
+Rule changes this needs: AUD-1 (the weekly fingerprint email for all; the premium summary) and PRM-4 (what "shown to the owner" covers; super admin reads the audit trail only under a grant).
+Status: answered 2026-12-15 by the owner. To be built on its own branch after PR #21 is merged, rules first.
