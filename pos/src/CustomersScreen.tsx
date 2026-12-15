@@ -11,7 +11,11 @@ import { useT } from "./i18n";
 import { phoneLabel } from "./SaleScreen";
 
 export type CustomerRow = {
-  customer_id: number;
+  /** Null for a customer created on this counter that the server has not sent yet (Q-160). */
+  customer_id: number | null;
+  client_uuid?: string | null;
+  /** Created on this counter and not sent back by the server yet: no khata to pay (Q-160). */
+  waiting_to_sync?: boolean;
   name: string;
   phone: string | null;
   limit_paisa: number;
@@ -57,6 +61,8 @@ const WALLETS: { value: Wallet; label: string }[] = [
 
 /** The largest amount the counter takes (the shell's MAX_MONEY), in rupees. */
 const MAX_RUPEES = 999_999_999;
+
+const WAITING_PILL: CSSProperties = { flex: "none", fontSize: 11, fontWeight: 500, padding: "2px 8px", borderRadius: 7, color: "#B4580C", background: "#FFF3E6" };
 
 const COLUMNS = "1fr 140px 120px 120px 100px";
 
@@ -111,6 +117,11 @@ function nearLimit(c: CustomerRow): boolean {
   return c.limit_paisa > 0 && c.balance_paisa * 10 >= c.limit_paisa * 9;
 }
 
+/** A row's key: the server's ID, or the client_uuid of one waiting to sync. */
+function keyOf(c: CustomerRow): string {
+  return c.customer_id !== null ? `c${c.customer_id}` : `u${c.client_uuid ?? c.name}`;
+}
+
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -129,7 +140,7 @@ export function CustomersScreen({
 }) {
   const t = useT();
   const [rows, setRows] = useState<CustomerRow[] | null>(null);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [amount, setAmount] = useState("");
   const [paidBy, setPaidBy] = useState<PaidBy>("cash");
@@ -168,7 +179,8 @@ export function CustomersScreen({
   );
 
   // The first customer is selected until one is picked.
-  const customer = all.find((c) => c.customer_id === selected) ?? shown[0] ?? null;
+  const customer = all.find((c) => keyOf(c) === selected) ?? shown[0] ?? null;
+  const waiting = customer?.waiting_to_sync === true || customer?.customer_id === null;
   const owed = all.reduce((sum, c) => sum + BigInt(c.balance_paisa), 0n);
   const near = all.filter(nearLimit).length;
 
@@ -181,13 +193,13 @@ export function CustomersScreen({
   }
 
   function pick(c: CustomerRow) {
-    setSelected(c.customer_id);
+    setSelected(keyOf(c));
     setPaidBy("cash");
     resetPayment();
   }
 
   async function record() {
-    if (customer === null || saving) return;
+    if (customer === null || customer.customer_id === null || saving) return;
     setReceived(null);
     setError(null);
     const rupeesTyped = amount === "" ? 0 : Number(amount);
@@ -293,17 +305,18 @@ export function CustomersScreen({
           <div style={{ flex: 1, overflow: "auto" }}>
             {shown.map((c) => (
               <button
-                key={c.customer_id}
+                key={keyOf(c)}
                 type="button"
-                aria-pressed={c.customer_id === customer?.customer_id}
+                aria-pressed={customer !== null && keyOf(c) === keyOf(customer)}
                 onClick={() => pick(c)}
-                style={{ width: "100%", display: "grid", gridTemplateColumns: COLUMNS, gap: 10, alignItems: "center", padding: "11px 18px", border: 0, borderBottom: "1px solid #F3F4F8", background: c.customer_id === customer?.customer_id ? "#F6F3FF" : "#FFFFFF", textAlign: "start", fontSize: 14 }}
+                style={{ width: "100%", display: "grid", gridTemplateColumns: COLUMNS, gap: 10, alignItems: "center", padding: "11px 18px", border: 0, borderBottom: "1px solid #F3F4F8", background: customer !== null && keyOf(c) === keyOf(customer) ? "#F6F3FF" : "#FFFFFF", textAlign: "start", fontSize: 14 }}
               >
                 <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
                   <span aria-hidden="true" style={{ width: 30, height: 30, flex: "none", borderRadius: "50%", background: "#F1EDFF", color: "#6D4AFF", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>
                     {initialsOf(c.name).slice(0, 1)}
                   </span>
                   <span style={{ fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span>
+                  {(c.waiting_to_sync || c.customer_id === null) && <span style={WAITING_PILL}>{t("Waiting to sync")}</span>}
                 </span>
                 <span style={{ color: "#6B7187" }}>{c.phone ? phoneLabel(c.phone) : "—"}</span>
                 <span style={{ textAlign: "end", fontWeight: 600, color: nearLimit(c) ? "#D6334F" : "#1E2235" }}>{groupedRupees(c.balance_paisa)}</span>
@@ -347,6 +360,12 @@ export function CustomersScreen({
                 {t("Limit {limit} · {left} left", { limit: groupedRupees(limit), left: groupedRupees(Math.max(0, limit - balance)) })}
               </span>
             </div>
+            {waiting && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: "10px 12px", borderRadius: 10, background: "#FFF3E6", color: "#9A4A0A", fontSize: 13 }}>
+                <span style={{ fontWeight: 600 }}>{t("Waiting to sync")}</span>
+                <span>{t("This customer was added on this counter. Khata payments can be taken after the next sync.")}</span>
+              </div>
+            )}
             {customer.alias && (
               <span style={{ fontSize: 12, color: "#6B7187" }}>
                 {t("Also billed as:")} <b style={{ fontWeight: 600, color: "#1E2235" }}>{customer.alias}</b>
@@ -422,8 +441,8 @@ export function CustomersScreen({
             <button
               type="button"
               onClick={() => void record()}
-              disabled={balance <= 0 || saving}
-              style={{ height: 48, border: 0, borderRadius: 13, background: balance <= 0 ? "#C9CDDB" : "#6D4AFF", color: "#FFFFFF", fontSize: 15, fontWeight: 600 }}
+              disabled={balance <= 0 || waiting || saving}
+              style={{ height: 48, border: 0, borderRadius: 13, background: balance <= 0 || waiting ? "#C9CDDB" : "#6D4AFF", color: "#FFFFFF", fontSize: 15, fontWeight: 600 }}
             >
               {t("Record payment")}
             </button>
@@ -434,16 +453,18 @@ export function CustomersScreen({
               </p>
             )}
             <div style={{ flex: 1 }} />
+            {!waiting && (
             <a
               href="#bills"
               onClick={(e) => {
                 e.preventDefault();
-                onSeeBills?.({ customer_id: customer.customer_id, name: customer.name });
+                if (customer.customer_id !== null) onSeeBills?.({ customer_id: customer.customer_id, name: customer.name });
               }}
               style={{ fontSize: 13, color: "#6D4AFF", textDecoration: "none" }}
             >
               {t("See this customer's bills →")}
             </a>
+            )}
           </>
         )}
       </aside>
