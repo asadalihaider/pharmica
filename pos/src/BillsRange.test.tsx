@@ -1,5 +1,5 @@
-// Bills screen, custom date range (SYN-5; owner testing slice 12, 2026-12-15): next to Today,
-// Yesterday and This week, "Custom range" opens a calendar. The first day picked is From, the
+// Bills screen, custom date range (SYN-5; owner testing slice 12, 2026-12-15): next to Today and
+// Yesterday, "Custom range" opens a calendar; there is no This week (owner, 2026-12-15). The first day picked is From, the
 // second To (either order), and the list shows the bills of those business dates. The chosen range
 // shows as "From – To" with a clear button that goes back to Today. Days after today cannot be
 // picked.
@@ -45,9 +45,10 @@ describe("Bills custom range", () => {
     await act(async () => {});
     expect(listed()).toEqual(["B1-W1-E1-000004"]);
 
-    // This week starts on Monday 14 Dec: Sunday's bill is not in it.
-    fireEvent.click(screen.getByRole("button", { name: /^this week$/i }));
-    expect(listed()).toEqual(["B1-W1-E1-000004"]);
+    // Only Today, Yesterday and Custom range.
+    expect(screen.queryByRole("button", { name: /this week/i })).toBeNull();
+    const group = screen.getByRole("group", { name: /when/i });
+    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Today", "Yesterday", "Custom range"]);
 
     fireEvent.click(screen.getByRole("button", { name: /custom range/i }));
     const calendar = screen.getByRole("dialog", { name: /pick dates/i });
