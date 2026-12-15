@@ -173,7 +173,7 @@ describe("Returns (slice 12)", () => {
     // The sale screen shows the credit and sends it with the bill.
     const saleApi = {
       catalog: vi.fn(async () => catalog),
-      completeSale: vi.fn(async () => ({ receipt_number: "B2-W3-E2-000040", printed: true })),
+      completeSale: vi.fn(async (_draft: unknown) => ({ receipt_number: "B2-W3-E2-000040", printed: true })),
     };
     const onClear = vi.fn();
     render(
