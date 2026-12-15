@@ -852,4 +852,8 @@ Details taken by Claude from the answer:
 - New endpoint `POST /approvals`: the counter sends the action, the approver's user ID and PIN; the server checks the PIN (with the Q-131 rate limits), the permission and that the approver is not the cashier who started it (PRM-2), records the approval in a new `approvals` table and returns its ID. The document carries the approval ID and posting checks it again. Offline, these actions are refused with "This needs the server. Try again when online."
 - RET-2's offline PIN approval is removed (rule edit below); flag `WEAK_APPROVAL` stays in flags.md unused. Discounts above the store limit stay refused (Q-127, Q-157 point 3) until the permissions slice.
 - **Rule edit 2026-12-15** (owner's instruction): RET-2 in docs/rules/ret.md now reads "need a reason and the approval of a user whose role has that permission, given online with their PIN, and never add saleable stock directly."
-Status: answered 2026-12-15 by the owner (approvals by permission and online only); details by Claude.
+Follow-up (Claude): may the approver be the same user who started the return or void (PRM-2 says someone else)?
+Answer (owner, 2026-12-15): yes, the user's own PIN is fine when their role has the permission.
+- The document is flagged `SELF_APPROVAL` when the approver is the user who started it, so it appears on the owner's exception report.
+- **Rule edit 2026-12-15** (owner's instruction): PRM-2 in docs/rules/prm.md now reads "discounts above limit, overrides, no-invoice returns, voids, adjustments and quarantine release need the approval of a user whose role has that permission, given online with their PIN (Q-162). The approver may be the user who started the action; such approvals are flagged and appear on an exception report."
+Status: answered 2026-12-15 by the owner (approvals by permission and online only; own PIN allowed); details by Claude.

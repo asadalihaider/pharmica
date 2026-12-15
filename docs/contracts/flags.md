@@ -35,7 +35,7 @@ A flag never blocks posting. A flagged document posts and its `document_postings
 | `LICENCE_RESTRICTION` | A product's licence restriction does not fit the store's licence; shown to the owner only, never blocks | purchase, sale | line | STK-6 |
 | `DOUBLE_REFUND` | The same receipt has been refunded at two counters | return | document | RET-1 |
 | `WEAK_APPROVAL` | A no-invoice return was approved offline with a manager's PIN; listed for the owner | return | document | RET-2 |
-| `SELF_APPROVAL` | In sole-operator mode the owner approved their own action; appears on the exception report | any approved action | document | PRM-2 |
+| `SELF_APPROVAL` | The approver is the user who started the action (allowed when their role has the permission, Q-162); appears on the exception report | any approved action | document | PRM-2 (Q-162) |
 | `LATE_SHIFT_CLOSE` | A `shift_close` whose `closed_at` local date (Asia/Karachi) is later than the shift's business date; it still posts (Q-071, Q-081) | shift_close | document | SYN-8 (Q-071, Q-081) |
 | `LATE_DOCUMENT` | The document's business date is a day that has already closed | any document | document | ACC-5 |
 | `LATE_REGISTER_ENTRY` | A controlled register entry arrived after later entries were numbered | sale (controlled line) | line | SAF-4 |
