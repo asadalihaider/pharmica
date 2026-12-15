@@ -119,7 +119,10 @@ class ReportsTest extends TestCase
             'expected_cash_paisa' => 10810, 'counted_cash_paisa' => 10800, 'variance_paisa' => -10,
             'tender_totals' => [['method' => 'cash', 'amount_paisa' => 1150], ['method' => 'udhaar', 'amount_paisa' => 300]],
             'sale_count' => 2, 'payout_total_paisa' => 250, 'refund_total_paisa' => 190,
-        ], $this->inShift($this->shiftA, '2026-12-10', '22:00:00')));
+            'closed_at' => '2026-12-10T22:00:00+05:00', 'clock_confirmation' => null,
+            'khata_payment_count' => 1, 'khata_payment_totals' => [['method' => 'cash', 'amount_paisa' => 100]],
+            'return_count' => 1, 'void_count' => 0, 'cancel_count' => 0, 'khata_refund_total_paisa' => 0,
+        ], ['schema_version' => 4] + $this->inShift($this->shiftA, '2026-12-10', '22:00:00')));
         $card = $this->saleIn($this->w2, 1, $this->shiftB, [$this->line(3)], $this->owner, ['tenders' => [['method' => 'card', 'amount_paisa' => 300, 'reference' => 'C-77']]]);
 
         return [$first, $return, $card];
