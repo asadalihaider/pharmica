@@ -7,29 +7,38 @@ use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 
 /**
- * The owner's audit digest (AUD-1, Q-185): each closed day's chain hash and counts, so the owner
- * holds a copy outside Netrex's servers and any later change to the log would show.
+ * The owners' email after the nightly chain (AUD-1; Q-185, Q-188): each closed day's fingerprint,
+ * so the owner holds a copy outside Netrex's servers, and, for stores with the premium activity
+ * summary, what happened over those days.
  */
 final class AuditDigest extends Mailable
 {
     /**
-     * @param  list<array{date: string, hash: string, audit_count: int, inbox_count: int, support_sessions: int}>  $days
+     * @param  list<array{date: string, hash: string}>  $days
+     * @param  array<string, int>|null  $activity  null: fingerprints only
      */
     public function __construct(
         public readonly string $storeName,
         public readonly array $days,
+        public readonly ?array $activity = null,
     ) {}
 
     public function envelope(): Envelope
     {
         $first = $this->days[0]['date'] ?? '';
         $last = $this->days[count($this->days) - 1]['date'] ?? '';
+        $what = $this->activity === null ? 'data fingerprints' : 'activity summary';
 
-        return new Envelope(subject: "{$this->storeName}: audit digest ".($first === $last ? $first : "{$first} to {$last}"));
+        return new Envelope(subject: "{$this->storeName}: {$what} ".($first === $last ? $first : "{$first} to {$last}"));
     }
 
     public function content(): Content
     {
         return new Content(text: 'mail.audit-digest');
+    }
+
+    public static function rupees(int $paisa): string
+    {
+        return 'Rs '.number_format(intdiv($paisa, 100)).'.'.str_pad((string) abs($paisa % 100), 2, '0', STR_PAD_LEFT);
     }
 }
