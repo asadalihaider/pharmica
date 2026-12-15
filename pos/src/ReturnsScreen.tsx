@@ -1,5 +1,5 @@
 // The Returns screen (docs/design/pos/Returns.dc.html; RET-1, RET-2, PRM-2; Q-162). A bill of the
-// store within 90 days, or one of this counter's, is found by its number; the cashier picks how
+// store within the store's return window (1 to 90 days, Q-163), or one of this counter's, is found by its number; the cashier picks how
 // many of each line come back with − and +, never more than is left of the line. The refund is
 // worked out as the shell does: units x paid / sold, rounded down, and the line's last units take
 // the rest of what was paid; the bill's udhaar comes off the khata first, the rest is cash.
@@ -64,6 +64,8 @@ export type ReturnsApi = {
   findBill(receiptNumber: string): Promise<FoundBill | null>;
   /** Cash this shift may still refund offline; null online, where there is no cap. */
   offlineRefundLeft(): Promise<number | null>;
+  /** How many days after a sale a return is accepted (RET-1, Q-163); 90 when not given. */
+  returnWindowDays?(): Promise<number>;
   recordReturn(refund: { receipt_number: string; lines: ReturnLine[] }): Promise<CompletedRefund>;
   recordReturnWithoutBill(refund: NoBillReturn): Promise<CompletedRefund>;
   catalog(): Promise<CatalogPack[]>;
@@ -165,6 +167,11 @@ export function ReturnsScreen({
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
   const [approving, setApproving] = useState(false);
+  const [windowDays, setWindowDays] = useState(90);
+
+  useEffect(() => {
+    api.returnWindowDays?.().then(setWindowDays, () => undefined);
+  }, [api]);
 
   const find = useCallback(
     async (receiptNumber: string, keepToast = false) => {
@@ -179,13 +186,13 @@ export function ReturnsScreen({
         const found = await api.findBill(receiptNumber);
         setPicked({});
         setBill(found);
-        if (found === null) setError(t("No bill {number} on this counter. Bills of the last 90 days can be returned.", { number: receiptNumber.trim().toUpperCase() }));
+        if (found === null) setError(t("No bill {number} on this counter. Bills of the last {days} days can be returned.", { number: receiptNumber.trim().toUpperCase(), days: windowDays }));
         else if (found.voided) setError(t("This bill was voided or cancelled. Nothing can come back."));
       } catch (e) {
         setError(message(e));
       }
     },
-    [api, t],
+    [api, t, windowDays],
   );
 
   // A bill sent from the Bills screen opens at once.
@@ -304,6 +311,7 @@ export function ReturnsScreen({
             {t("Find bill")}
           </button>
         </form>
+        <span style={{ marginTop: -6, fontSize: 12, color: "#8A90A6" }}>{t("Returns are accepted within {days} days of the sale.", { days: windowDays })}</span>
 
         {bill && (
           <>
@@ -315,7 +323,7 @@ export function ReturnsScreen({
                   {bill.udhaar_paisa > 0 ? ` · ${t("{amount} on khata", { amount: rupees(BigInt(bill.udhaar_paisa)) })}` : ""}
                 </span>
               </div>
-              <span style={{ fontSize: 12, fontWeight: 500, padding: "4px 10px", borderRadius: 8, color: "#0E8A5F", background: "#E6F8F0" }}>{t("Within 90 days")}</span>
+              <span style={{ fontSize: 12, fontWeight: 500, padding: "4px 10px", borderRadius: 8, color: "#0E8A5F", background: "#E6F8F0" }}>{t("Within {days} days", { days: windowDays })}</span>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: COLUMNS, gap: 10, padding: "8px 4px", borderBottom: "1px solid #ECEEF4", fontSize: 11, fontWeight: 600, letterSpacing: ".5px", color: "#8A90A6" }}>
               <span>{t("MEDICINE")}</span>
