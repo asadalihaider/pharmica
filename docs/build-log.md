@@ -1111,3 +1111,42 @@ More tests:
 - `test_SAF_2_state_request_reports_shelf_mrp_capability` (shell)
 
 Manual acceptance pending: none beyond earlier slices.
+
+#### Result (2026-12-15)
+
+All tests in the list pass. Tests first: "Slice 13a tests", "Slice 13a tests (shell)". Then two fixes:
+- **Fix 1** corrected three test mistakes:
+  - batch order compared by key;
+  - the MRP-correction test sells down so the old stock's margin no longer reaches;
+  - the warnings test re-posts the same invoice number once ticked.
+- **Fix 2:** `Sync/StateTest` sends `X-Shell-Capabilities: shelf-mrp`, because under Q-176 only such a counter gets batches. Two existing shell pricing tests now give a `shelf_mrps` row (forced by Q-176, in "Slice 13a tests (shell)").
+
+- **Migration `000027`** adds:
+  - the `receipt_lots` and `lot_corrections` tables, with RLS, `change_xid`, and a trigger so a lot is replaced only once;
+  - `tenants.batches_at_receiving`;
+  - `devices.shell_version` and `devices.shelf_mrp_since_xid`;
+  - for the app role, INSERT and UPDATE (`printed_mrp_paisa`) on `batches`.
+- **Server:**
+  - `ReceiptLots` handles batch rows, warnings, finding or creating batches, lots, and corrections (lot, batch MRP, quick-receive settled).
+  - `PurchasePoster` and `QuickReceivePoster` write lots while the switch is on. An invoice line that settles a quick-receive replaces that receive's lot.
+  - `ShelfEstimate` computes allocation, presumed gone and the shelf MRP.
+  - `ShellReports` records the version and the price-fix mark.
+  - `StateFeed` sends `batches` and `shelf_mrps` only to marked devices, in full on a device's first marked pull.
+- **Back office:**
+  - The purchase invoice has a Batches repeater per line (not printed, batch, expiry MM/YYYY, MRP in rupees, packs, update batch MRP), MRP prefill, and an "I have checked these" tick.
+  - The quick-receive has MRP (required), and batch and expiry (optional).
+  - New Received batches screen (`/admin/receipt-lots`, owner and manager) with the actions Correct batches and Correct MRP.
+  - The store screen has the Batches at receiving switch.
+  - The Devices screen shows Version and "Needs update".
+- **Shell:**
+  - Schema v9 adds the `shelf_mrps` table, and a full pull refills it.
+  - Every request sends `X-Shell-Version` and `X-Shell-Capabilities: shelf-mrp`.
+  - An unconfirmed batch is priced at min(prorated shelf MRP, reference MRP while it counts). With no row, the reference MRP is used. Prices never come from `batches` alone.
+
+Checks:
+- **Server:** 345 tests, pint, `rules:check` (35 required rules have tests) and migration checksums pass.
+- **Shell:** 135 cargo tests, `cargo fmt --check` and clippy pass.
+- **POS:** 85 Vitest tests and `tsc --noEmit` pass.
+- The dev database has migration 000027.
+
+Owner testing on the dev server: pending. The PR opens after it.
