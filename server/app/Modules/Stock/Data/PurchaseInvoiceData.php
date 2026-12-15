@@ -9,6 +9,7 @@ final readonly class PurchaseInvoiceData
      * @param  string  $invoiceDate  Y-m-d
      * @param  list<PurchaseLineData>  $lines
      * @param  bool  $reissueConfirmed  the acting owner or manager confirms a re-issue of an invoice already posted (Q-096)
+     * @param  bool  $warningsChecked  the user has checked the receiving warnings (Q-175)
      */
     public function __construct(
         public int $supplierId,
@@ -16,5 +17,6 @@ final readonly class PurchaseInvoiceData
         public string $invoiceDate,
         public array $lines,
         public bool $reissueConfirmed = false,
+        public bool $warningsChecked = false,
     ) {}
 }
