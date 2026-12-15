@@ -68,9 +68,9 @@ A posting fact is an immutable amount derived at posting: (document_id, line, pr
 | `COGS_REVERSAL` | Cost reversed for a returned line, at the original line's cost | RET-1 (Q-014) |
 | `COST_VARIANCE` | Cost difference on negative units when a receipt arrives into counted zero or negative stock, and the remainder of a quick-receive true-up | STK-3, STK-6 |
 | `QUICK_RECEIVE_TRUE_UP` | The part of a quick-receive cost difference that adjusts the average (lesser of quick-received quantity and on-hand stock) | STK-6 |
-| `PURCHASE_RETURN_VARIANCE` | Difference between the billed rate credited by the distributor and average cost on a purchase return | RET-4 |
+| `PURCHASE_RETURN_VARIANCE` | On a credited line of a return to a distributor: the cost held less the credit (net of its sales tax for a registered store); positive is a loss. The line keeps its reason (Q-171, Q-175, Q-178) | RET-4 |
 | `COUNT_VARIANCE` | Value of a count difference, including adjustment by bills that happened before the count but posted after it, except for a product's first count (Q-104) | STK-10 (Q-014) |
 | `OPENING_BALANCE` | Value of opening stock set at first count or through the opening stock document, including adjustment by bills that happened before a first count but posted after it (Q-104) | STK-7 (Q-014) |
-| `INPUT_TAX` | Purchase tax on an invoice line under the `registered` tax profile; recoverable, so left out of cost (D10, Q-094) | D10, STK-3 (Q-094) |
+| `INPUT_TAX` | Purchase tax on an invoice line under the `registered` tax profile; recoverable, so left out of cost (D10, Q-094). Negative for the sales tax in a distributor's credit (Q-178) | D10, STK-3 (Q-094), RET-4 |
 | `WRITE_OFF` | Value of returned stock written off from quarantine, at the quarantine lot's cost (Q-162) | RET-1, STK-4 |
 | `CASH_ROUNDING` | Cash rounding recorded on a bill; written at posting when `cash_rounding_paisa` is not zero (from slice 6, Q-068) | ACC-4 (Q-014) |

@@ -378,7 +378,7 @@ Insert-only. One row per posted document of any type, from a device or the back 
 |---|---|---|---|
 | tenancy columns | | no | TEN-3, ACC-1 |
 | `id` | bigint | no | TXN-5 |
-| `doc_type` | text, `CHECK IN ('sale','payout','shift_close','khata_payment','return','sale_void','sale_cancel','purchase','quick_receive','opening_stock','stock_count','quarantine_release','quarantine_write_off')` | no | TXN-1 (later slices add their types; Q-063, Q-064, Q-158, Q-162; `purchase`, `quick_receive`, `opening_stock` and `stock_count` are back-office documents, Q-093) |
+| `doc_type` | text, `CHECK IN ('sale','payout','shift_close','khata_payment','return','sale_void','sale_cancel','purchase','quick_receive','opening_stock','stock_count','quarantine_release','quarantine_write_off','supplier_return','supplier_return_credit','supplier_return_cancel')` | no | TXN-1 (later slices add their types; Q-063, Q-064, Q-158, Q-162; the `supplier_return` types are back-office documents, RET-4, slice 13b; `purchase`, `quick_receive`, `opening_stock` and `stock_count` are back-office documents, Q-093) |
 | `source` | text, `CHECK IN ('device','back_office')` | no | TXN-1 |
 | `inbox_id` | bigint | yes | TXN-1 (set for device documents) |
 | `created_by_user_id` | bigint | yes | AUD-1 (set for back-office documents) |
@@ -745,10 +745,10 @@ Quarantine lots: one row per returned line of a posted `return` (RET-1, RET-2). 
 | `batch_id` | bigint | yes | STK-2 |
 | `quantity_base_units` | bigint | no | RET-1 |
 | `cost_paisa` | bigint | no | RET-1 (original line's cost share; without a bill, the average cost when it posted, RET-2) |
-| `state` | text, `CHECK IN ('quarantine','released','written_off')`, default `quarantine` | no | RET-1, STK-4 |
-| `resolved_document_id` | bigint | yes | RET-1 (the `quarantine_release` or `quarantine_write_off` back-office document) |
+| `state` | text, `CHECK IN ('quarantine','released','written_off','with_supplier')`, default `quarantine` | no | RET-1, STK-4, RET-4 (Q-179) |
+| `resolved_document_id` | bigint | yes | RET-1 (the `quarantine_release`, `quarantine_write_off` or `supplier_return` back-office document) |
 
-- Primary key `(tenant_id, id)`; index `(tenant_id, document_id)`. The application role may `UPDATE (state, resolved_document_id)` only, from `quarantine` (a trigger refuses any other change).
+- Primary key `(tenant_id, id)`; index `(tenant_id, document_id)`. The application role may `UPDATE (state, resolved_document_id)` only, from `quarantine`, or from `with_supplier` back to `quarantine` with `resolved_document_id` null when a return to a distributor is cancelled (Q-179; a trigger refuses any other change).
 - Release (permission `release_quarantine`): a back-office `quarantine_release` document moves the units from `quarantine` to `saleable` and adds them to the product's cost state at `cost_paisa`, as a receipt (STK-3). Write-off: a `quarantine_write_off` document moves them from `quarantine` to `written_off` and posts a `WRITE_OFF` fact of `cost_paisa`. A whole lot at a time.
 
 ### `approvals`
@@ -822,11 +822,88 @@ Primary key `(tenant_id, id)`.
 
 ### The shelf estimate (Q-174, Q-175)
 
-Per product and branch, worked out when `/sync/state` is pulled. Saleable stock on hand H is allocated to the live lots, newest `received_at` first (then highest `id`). Before each lot, the units left are H minus the units of all newer lots. A lot is reached when those units plus its margin are above 0. Its margin is the larger of 10 % of its units, rounded up, and `margin_pack_units`. Stock received before lots began is a last, oldest lot, with the product's largest pack as its margin. H at or below 0 reaches nothing. An uncounted product (STK-7) reaches every lot and the old stock. A batch is presumed gone when none of its live lots is reached; a batch with no lots is not presumed gone. A lot's MRP is its batch's current `printed_mrp_paisa` when it has a batch (so an MRP correction applies to every lot of the batch), else its own `printed_mrp_paisa` (a quick-receive lot without a batch). `shelf_mrps.lowest_mrp_paisa` is the lowest MRP among reached lots; `reference_counts` is true when the old stock is reached or a reached lot is `not_printed`. Marking a batch or the old stock gone, and adding a batch at a shelf check (anchored to the sighting, Q-176), come in slice 13b.
+Per product and branch, worked out when `/sync/state` is pulled. Saleable stock on hand H is allocated to the live lots, newest `received_at` first (then highest `id`). Before each lot, the units left are H minus the units of all newer lots. A lot is reached when those units plus its margin are above 0. Its margin is the larger of 10 % of its units, rounded up, and `margin_pack_units`. Stock received before lots began is a last, oldest lot, with the product's largest pack as its margin. H at or below 0 reaches nothing. An uncounted product (STK-7) reaches every lot and the old stock. A batch is presumed gone when none of its live lots is reached; a batch with no lots is not presumed gone. A lot's MRP is its batch's current `printed_mrp_paisa` when it has a batch (so an MRP correction applies to every lot of the batch), else its own `printed_mrp_paisa` (a quick-receive lot without a batch). `shelf_mrps.lowest_mrp_paisa` is the lowest MRP among reached lots; `reference_counts` is true when the old stock is reached or a reached lot is `not_printed`. Known facts (section 19d) change the estimate.
 
 `batches` and `shelf_mrps` are sent only to a device whose `shelf_mrp_since_xid` is set; when it is at or above the pull's cursor, both are sent in full (Q-176). Any other device gets both empty and prices at the reference MRP.
 
 A lot correction may name an existing batch of the product (same number and expiry): the replacement lot uses that batch row. A batch MRP correction updates `batches.printed_mrp_paisa`, which re-sends the batch and the product's `shelf_mrps`.
+
+## 19d. Returns to a distributor and shelf checks (slice 13b)
+
+Back-office documents by an owner or manager (RET-4, Q-171, Q-172, Q-177 to Q-180), posted at once with their movements and posting facts (TXN-5).
+
+### `supplier_returns`
+
+Insert-only. Tenancy columns, `id`, `document_id` (`doc_type` `supplier_return`), `supplier_id`, `returned_at` (timestamptz), `created_by_user_id`. Primary key `(tenant_id, id)`; unique `(tenant_id, document_id)`.
+
+### `supplier_return_lines`
+
+Insert-only.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | RET-4 |
+| `supplier_return_id` | bigint | no | RET-4 |
+| `line_id` | uuid | no | TXN-3 (the movements' and facts' `source_line_id` / `line_id`) |
+| `product_id` | bigint | no | RET-4 |
+| `pack_id` | bigint | no | STK-1 (the pack entered; units = packs × `pack_units`) |
+| `units_base_units` | bigint, `CHECK (> 0)` | no | RET-4 |
+| `reason` | text, `CHECK IN ('saleable','expired','damaged','recalled')` | no | RET-4 |
+| `batch_id` | bigint | yes | RET-4, STK-2 |
+| `from_state` | text, `CHECK IN ('saleable','quarantine')` | no | RET-4, STK-4 |
+| `quarantine_lot_id` | bigint | yes | Q-179 (the `return_lines` lot sent whole; set exactly when `from_state` is `quarantine`) |
+| `cost_paisa` | bigint, `CHECK (>= 0)` | no | RET-4 (the cost held: average cost, the rate for an uncounted product, or the lot's cost) |
+
+Primary key `(tenant_id, id)`; unique `(tenant_id, line_id)`. Sending moves the units from `from_state` to `with_supplier` with the line's batch; a quarantine lot's state becomes `with_supplier`. No posting fact at sending. A saleable line of a counted product returns no more than saleable on hand. A line that names a batch returns no more of it than the supplier's live receipt lots of that batch hold, less that supplier's earlier lines of the batch not cancelled.
+
+### `supplier_return_settlements`
+
+Insert-only. One row per credit or cancel of a line.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | RET-4 |
+| `supplier_return_line_id` | bigint | no | RET-4 |
+| `document_id` | bigint | no | TXN-5 (`supplier_return_credit` or `supplier_return_cancel`) |
+| `kind` | text, `CHECK IN ('credit','cancel')` | no | RET-4 |
+| `units_base_units` | bigint, `CHECK (> 0)` | no | RET-4 |
+| `cost_paisa` | bigint, `CHECK (>= 0)` | no | RET-4 (the share of the cost held; the share that leaves the line last takes the remainder) |
+| `credit_paisa` | bigint, `CHECK (>= 0)` | yes | RET-4 (credit only: the credit note total for the line) |
+| `tax_paisa` | bigint, `CHECK (>= 0)` | yes | Q-178 (credit only: the sales tax in it, registered stores; else 0) |
+| `credit_note_number` | text | yes | RET-4 (credit only) |
+| `credit_note_date` | date | yes | RET-4 (credit only) |
+| `created_by_user_id` | bigint | no | AUD-1 |
+
+Primary key `(tenant_id, id)`. A line's open units are its units less its settlements' units. A credit settles all open units. A cancel of a saleable line settles some or all of them and moves them back to saleable, into the cost state at their cost share (as a reversed sale). A cancel of a quarantine line settles all of it and puts the lot back in quarantine. A credit moves the units out of `with_supplier` (no movement in, the stock has left) and posts on the line `PURCHASE_RETURN_VARIANCE` = cost share − (credit − tax), positive a loss, and for a registered store `INPUT_TAX` = −tax. The credit is kept on the settlement. Distributor balances are worked out from documents in slice 14 (Q-177).
+
+### `stock_marks`
+
+Insert-only. A shelf check's known facts (Q-174, Q-176, Q-180); no stock movement.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | STK-2 |
+| `product_id` | bigint | no | STK-2 |
+| `kind` | text, `CHECK IN ('batch_gone','old_stock_gone','batch_seen')` | no | Q-174, Q-176 |
+| `batch_id` | bigint | yes | STK-2 (set for `batch_gone` and `batch_seen`) |
+| `units_seen` | bigint, `CHECK (> 0)` | yes | Q-176 (set for `batch_seen`) |
+| `margin_pack_units` | integer | yes | Q-176 (`batch_seen`: the product's largest pack) |
+| `marked_at` | timestamptz | no | STK-2 |
+| `created_by_user_id` | bigint | no | AUD-1 |
+| `change_xid` | xid8 | no | SYN-5 |
+
+Primary key `(tenant_id, id)`. A `batch_seen` finds or creates the batch as receiving does (a different MRP is refused unless the user updates the batch's MRP).
+
+### Known facts in the shelf estimate
+
+- A `supplier_return_lines` row from saleable that names a batch takes its units, less its cancelled units, off that batch's live lots, oldest first, before H is allocated.
+- `batch_gone`: the batch's lots received at or before the mark are not reached.
+- `old_stock_gone`: the old stock is not reached from the mark on, also for an uncounted product.
+- `batch_seen`: the batch is live from the sighting until the product's units sold since it (sale lines less their returns, voids and cancellations) exceed the units seen plus the margin (the larger of 10 % of the units seen, rounded up, and `margin_pack_units`), or H is at or below 0. While live, its batch is not presumed gone and its MRP takes part in `lowest_mrp_paisa`. It takes no share of H (Q-180).
+- A mark changes the product's `shelf_mrps` and batches, which are re-sent.
 
 ## 20. Not in this contract
 
