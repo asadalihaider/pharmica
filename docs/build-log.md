@@ -1487,3 +1487,35 @@ Server (PHPUnit):
 - RLS: tenant isolation for `audit_events`, `audit_windows`, `role_permissions` and `support_grants`
 
 Manual acceptance pending: none beyond earlier slices. A real SMTP server for the digest is Netrex's production setup.
+
+#### Result (2026-12-15)
+
+All tests in the list pass. Tests first: "Slice 15 tests", then three fixes:
+- fix 1 lists `staff_users` as a global table in the RLS test;
+- fix 2 expects `UserRefused` (`unknown_user`) when the support user's role is changed;
+- fix 3 makes these updates:
+  - the test login helpers find the store's own login page, which now handles staff sign-in;
+  - the chain test turns the digest off, so the real clock's `audit.digest_sent` event does not fill an "empty" day;
+  - the counter state test reads `changes.cashiers`;
+  - TEN-3: tenant-level tables (`audit_windows`, `role_permissions`, `support_grants`) are listed with the supporting tables. An event with no user or device carries the store's first branch, as core-tables.md §19f now says.
+
+- **Migrations:**
+  - **`000030`:** audit events, audit windows, `tenants.audit_digest`, role permissions, staff users, support grants and the `support` role.
+  - **`000031`** is a forward repair of 000030: an audit event's legal entity and branch are NOT NULL (TEN-3).
+- **Server:**
+  - **`Audit`** records an event in the command's transaction. Refusals and events outside a command are written on a second connection, so they are kept when the command rolls back.
+  - **`RolePermissions`** (no package; Q-186) checks every screen and service by the role's permission. The owner's overrides are kept in `role_permissions` and the defaults match the earlier roles.
+  - **Audit events** cover users, PINs, roles, profiles, store settings, back-office documents, customers, promo codes, enrolment codes, approvals, wrong PINs, sign-ins and failed sign-ins, and the reconciliation run.
+  - **`AuditChain`:** `audit:chain` runs nightly at 02:15 Asia/Karachi. It hashes each day's audit rows and inbox document hashes, chained to the day before, and catches up missed days.
+  - **`audit:verify`** recomputes the chain.
+  - **`AuditDigests`** emails the owners the day's hashes, daily, weekly or off, as set per store (Q-185).
+  - **Support access (Q-187):** `staff:create` and `staff:disable` are operator commands. The owner grants access for 1 hour to 7 days, read-only or with changes. Staff sign in on the store's login page as the store's hidden `support` user. A read-only grant runs every request in a read-only transaction. Every page view and change is logged with the staff member's name.
+- **Back office:** under "Setup":
+  - **Permissions:** the owner ticks permissions for each role.
+  - **Support access:** give or end access, and see what staff did.
+  - **Audit log:** events, daily fingerprints and Check chain.
+  - **Store settings** gain the digest frequency.
+- **Shell and POS:** no change. The counters feed leaves out the support user.
+- **Tests:** `phpunit.xml` sets `memory_limit` to 512M. The suite peaks at about 110 MB, so the default 128 MB ran out when a request rendered an error page late in the run. Main's own run was at the same edge.
+
+Checks: server 431 tests, pint, `rules:check` (39 required rules have tests) and migration checksums pass. The dev database has migrations 000030 and 000031. On the dev data, `audit:chain` closed one window and `audit:verify` found the chain intact.
