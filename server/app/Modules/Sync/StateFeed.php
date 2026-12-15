@@ -3,6 +3,7 @@
 namespace App\Modules\Sync;
 
 use App\Modules\Devices\RecoveryKeys;
+use App\Modules\Stock\ShelfEstimate;
 use App\Modules\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 
@@ -22,6 +23,10 @@ use Illuminate\Support\Facades\DB;
  * Every response also carries the tenant recovery public key (SYN-2, Q-047) and a fresh licence
  * lease and the key that verifies it (SYN-4, Q-078, Q-086), and the store's bill discount limit
  * (PRM-2, Q-127, Q-132).
+ * batches and shelf_mrps go only to a device whose latest call reported the `shelf-mrp`
+ * capability, whole when it first reported it at or after the cursor; otherwise a batch and the
+ * product's shelf_mrps item are re-sent when the product's lots, batches, saleable balance or
+ * counted state changed, since presumed_gone and the shelf MRPs follow from them (Q-174 to Q-176).
  */
 final class StateFeed
 {
@@ -29,6 +34,7 @@ final class StateFeed
         private readonly RecoveryKeys $recoveryKeys,
         private readonly LeaseIssuer $leases,
         private readonly PostedThrough $postedThrough,
+        private readonly ShelfEstimate $shelf,
     ) {}
 
     private const CURSOR = '/^[0-9]{1,19}$/';
@@ -47,6 +53,7 @@ final class StateFeed
     public function pull(TenantContext $device, ?string $cursor): array
     {
         $next = DB::selectOne('select pg_snapshot_xmin(pg_current_snapshot())::text as c')->c;
+        [$batches, $shelfMrps] = $this->shelfState($device, $cursor);
 
         return [
             'cursor' => $next,
@@ -55,8 +62,9 @@ final class StateFeed
                 'products' => $this->products($device->branchId, $cursor),
                 'packs' => $this->packs($cursor),
                 'pack_prices' => [],
-                'batches' => $this->batches($device->branchId, $cursor),
+                'batches' => $batches,
                 'stock_snapshot' => $this->stock($device->branchId, $cursor),
+                'shelf_mrps' => $shelfMrps,
                 'credit_limits' => $this->creditLimits($cursor),
                 'cashiers' => $this->cashiers($device->branchId, $cursor),
                 'promo_codes' => $this->promoCodes($cursor),
@@ -142,24 +150,56 @@ final class StateFeed
         ));
     }
 
-    /** presumed_gone (STK-2) and recalled (RX-5) are false until their sources exist. */
-    private function batches(int $branchId, ?string $cursor): array
+    /**
+     * batches and shelf_mrps for the device (Q-176): empty without the price fix; whole when the
+     * fix was first reported at or after the cursor; otherwise those of products whose lots,
+     * batches, saleable balance or counted state changed. recalled stays false until recall
+     * records exist (RX-5).
+     *
+     * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>}
+     */
+    private function shelfState(TenantContext $device, ?string $cursor): array
     {
-        [$where, $bindings] = $this->since($cursor, 'and');
+        $since = DB::selectOne('select shelf_mrp_since_xid::text as x from devices where id = ?', [$device->deviceId])?->x;
+        if ($since === null) {
+            return [[], []];
+        }
 
-        return array_map(fn (object $b) => [
+        $whole = $cursor === null || DB::selectOne('select ?::xid8 >= ?::xid8 as w', [$since, $cursor])->w;
+        $branchId = $device->branchId;
+        $products = $whole ? null : array_map(fn ($r) => (int) $r->product_id, DB::select(
+            "select product_id from receipt_lots where branch_id = ? and change_xid >= ?::xid8
+             union select product_id from batches where branch_id = ? and change_xid >= ?::xid8
+             union select product_id from stock_balances where branch_id = ? and stock_state = 'saleable' and change_xid >= ?::xid8
+             union select product_id from product_costs where branch_id = ? and change_xid >= ?::xid8",
+            [$branchId, $cursor, $branchId, $cursor, $branchId, $cursor, $branchId, $cursor],
+        ));
+
+        $estimate = $this->shelf->forProducts($branchId, $products);
+
+        $batchFilter = $products === null ? '' : ' and (product_id = any(?::bigint[]))';
+        $batchBindings = $products === null ? [$branchId] : [$branchId, '{'.implode(',', $products).'}'];
+        $batches = array_map(fn (object $b) => [
             'batch_id' => (int) $b->id,
             'product_id' => (int) $b->product_id,
             'number' => (string) $b->number,
             'expiry' => (string) $b->expiry,
             'printed_mrp_paisa' => (int) $b->printed_mrp_paisa,
-            'presumed_gone' => false,
+            'presumed_gone' => $estimate[(int) $b->product_id]['batches'][(int) $b->id] ?? false,
             'recalled' => false,
         ], DB::select(
             "select id, product_id, number, to_char(expiry, 'YYYY-MM-DD') as expiry, printed_mrp_paisa
-             from batches where branch_id = ? {$where} order by id",
-            [$branchId, ...$bindings],
+             from batches where branch_id = ?{$batchFilter} order by id",
+            $batchBindings,
         ));
+
+        ksort($estimate);
+        $shelfMrps = [];
+        foreach ($estimate as $productId => $e) {
+            $shelfMrps[] = ['product_id' => $productId, 'lowest_mrp_paisa' => $e['lowest_mrp_paisa'], 'reference_counts' => $e['reference_counts']];
+        }
+
+        return [$batches, $shelfMrps];
     }
 
     private function stock(int $branchId, ?string $cursor): array
