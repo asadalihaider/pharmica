@@ -20,7 +20,7 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 8 | Store setup | merged | |
 | 9 | POS screens | merged (asadalihaider/pharmica#14); manual acceptance pending | b6504e9 |
 | 10 | Customers by phone, promo codes, Urdu, own profile, pack names | merged (asadalihaider/pharmica#15); manual acceptance pending on Windows | 0c0680c |
-| 11 | Counter error handling, customers and khata payments | built and checked, waiting for owner test on the dev server; branch `slice-11-errors-customers-khata` | |
+| 11 | Counter error handling, customers and khata payments | PR open, waiting for owner review and merge; branch `slice-11-errors-customers-khata`; manual acceptance pending on Windows | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
@@ -936,4 +936,11 @@ Built in the main session (Q-157). Tests fixed during the build: "Slice 11 tests
 
 Checks: server 297 tests pass, pint, `rules:check` (32 required rules have tests) and migration checksums pass; shell `cargo fmt --check`, clippy and all cargo tests pass; POS 68 Vitest tests and `tsc --noEmit` pass.
 
-Next: owner tests on the dev server, then push and open the PR.
+Owner testing on the dev server (2026-12-15):
+- The dev server's queue worker and scheduler were not running, so uploaded documents stayed unposted and counter-created customers never came back; started them as the runbook says (no code change).
+- Q-159: a shift left open over several days; the counter now warns, with a button to the Shift screen (`test_SYN_8_counter_warns_when_open_shift_is_from_an_earlier_day`).
+- Q-160: the Customers screen also lists customers created on this counter, marked "Waiting to sync", with no payment or bills link (`test_ACC_1_customer_rows_include_waiting_to_sync_customers`, `test_ACC_1_customers_screen_shows_waiting_to_sync_customers`).
+- Q-161: the 6th PIN digit unlocks; the Unlock button shows a spinner while checking (`test_SYN_7_sixth_pin_digit_unlocks_and_button_shows_working`).
+- Tests fixes 4 to 7 carry these tests; fix 6 updates the unlinked-customer test that Q-160 supersedes.
+
+Final checks: server 297 tests, pint, `rules:check` and migration checksums pass; shell 112 cargo tests, `cargo fmt --check` and clippy pass; POS 71 Vitest tests and `tsc --noEmit` pass. PR opened; manual acceptance pending on Windows (khata payment receipt on the thermal printer).
