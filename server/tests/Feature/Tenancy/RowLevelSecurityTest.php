@@ -257,6 +257,22 @@ class RowLevelSecurityTest extends TestCase
              values (?, ?, ?, ?, ?, ?, 1, 9000)',
             [...$tenancy, $receiveId, $product['product_id'], $product['pack_id']],
         );
+
+        // Slice 13a (Q-175): a receipt lot replaced by a lot correction, and its replacement.
+        $correctionId = $db->selectOne(
+            "insert into lot_corrections (tenant_id, legal_entity_id, branch_id, kind, user_id, created_at)
+             values (?, ?, ?, 'lot', ?, now()) returning id",
+            [...$tenancy, $userId],
+        )->id;
+        $purchase = $db->selectOne('select document_id from supplier_invoices where id = ?', [$invoiceId])->document_id;
+        foreach ([$correctionId, null] as $replacedBy) {
+            $db->insert(
+                'insert into receipt_lots (tenant_id, legal_entity_id, branch_id, document_id, product_id, batch_id, not_printed, printed_mrp_paisa,
+                                           units_base_units, margin_pack_units, received_at, supplier_id, replaced_by_correction_id)
+                 values (?, ?, ?, ?, ?, null, true, null, 10, 10, now(), ?, ?)',
+                [...$tenancy, $purchase, $product['product_id'], $supplierId, $replacedBy],
+            );
+        }
     }
 
     /**

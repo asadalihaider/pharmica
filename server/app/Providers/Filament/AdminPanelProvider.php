@@ -10,6 +10,7 @@ use App\Filament\Resources\Products\ProductResource;
 use App\Filament\Resources\PromoCodes\PromoCodeResource;
 use App\Filament\Resources\Quarantine\QuarantineResource;
 use App\Filament\Resources\QuickReceives\QuickReceiveResource;
+use App\Filament\Resources\ReceiptLots\ReceiptLotResource;
 use App\Filament\Resources\StockCounts\StockCountResource;
 use App\Filament\Resources\SupplierInvoices\SupplierInvoiceResource;
 use App\Filament\Resources\Suppliers\SupplierResource;
@@ -51,6 +52,7 @@ class AdminPanelProvider extends PanelProvider
                 SupplierResource::class,
                 SupplierInvoiceResource::class,
                 QuickReceiveResource::class,
+                ReceiptLotResource::class,
                 OpeningStockResource::class,
                 StockCountResource::class,
                 // Store setup (TEN-2, SYN-7, STK-7; Q-111 to Q-114).

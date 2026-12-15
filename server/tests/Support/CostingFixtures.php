@@ -6,6 +6,7 @@ use App\Modules\Stock\Data\PurchaseInvoiceData;
 use App\Modules\Stock\Data\PurchaseLineData;
 use App\Modules\Stock\Data\QuickReceiveData;
 use App\Modules\Stock\Data\QuickReceiveLineData;
+use App\Modules\Stock\Data\ReceivedBatchData;
 use App\Modules\Stock\PurchasePoster;
 use App\Modules\Stock\QuickReceivePoster;
 use App\Modules\Tenancy\Models\User;
@@ -31,12 +32,18 @@ use Closure;
  *   with no trade price in the branch (STK-6).
  * - DTOs in `App\Modules\Stock\Data`, readonly, built with named arguments:
  *   - `PurchaseInvoiceData(int $supplierId, string $invoiceNumber, string $invoiceDate (Y-m-d),
- *     array $lines (list<PurchaseLineData>), bool $reissueConfirmed = false)`;
+ *     array $lines (list<PurchaseLineData>), bool $reissueConfirmed = false, bool $warningsChecked = false)`;
  *   - `PurchaseLineData(int $productId, int $packId, int $billedPacks, int $bonusPacks, int $ratePaisa,
- *     int $discountPaisa, int $taxPaisa, ?int $quickReceiveLineId = null, ?int $batchId = null)`,
- *     the columns of `supplier_invoice_lines`; `ratePaisa` is the billed rate per pack;
- *   - `QuickReceiveData(int $supplierId, array $lines (list<QuickReceiveLineData>))`;
- *   - `QuickReceiveLineData(int $productId, int $packId, int $packs, ?int $batchId = null)`.
+ *     int $discountPaisa, int $taxPaisa, ?int $quickReceiveLineId = null, array $batches = [])`,
+ *     the columns of `supplier_invoice_lines`; `ratePaisa` is the billed rate per pack; `batches`
+ *     (list<ReceivedBatchData>) splits billed plus bonus packs over batches (slice 13a, Q-175);
+ *   - `ReceivedBatchData(int $packs, bool $notPrinted = false, ?string $number = null,
+ *     ?string $expiryMonth = null (YYYY-MM), ?int $mrpPaisa = null (for the largest pack), bool $updateBatchMrp = false)`;
+ *   - `QuickReceiveData(int $supplierId, array $lines (list<QuickReceiveLineData>), bool $warningsChecked = false)`;
+ *   - `QuickReceiveLineData(int $productId, int $packId, int $packs, ?int $mrpPaisa = null,
+ *     ?string $batchNumber = null, ?string $expiryMonth = null)`: MRP required, batch optional (Q-175).
+ *   The helpers below default an invoice line to one "not printed" batch row and a quick-receive
+ *   line to the largest pack's reference MRP, so earlier slices' tests keep their meaning.
  * - Refusals throw `App\Modules\Stock\Exceptions\ReceivingRefused` (a RuntimeException) with a public
  *   readonly string `$reason`: `duplicate_invoice` (Q-096), `short_of_quick_receive` (an invoice line
  *   with fewer units than the quick-receive line it settles, Q-095) or `quick_receive_line_settled`
@@ -144,7 +151,7 @@ trait CostingFixtures
     }
 
     /** @param list<PurchaseLineData> $lines */
-    protected function invoice(int $supplierId, array $lines, string $number = 'INV-1001', string $date = '2026-12-10', bool $reissue = false): PurchaseInvoiceData
+    protected function invoice(int $supplierId, array $lines, string $number = 'INV-1001', string $date = '2026-12-10', bool $reissue = false, bool $warningsChecked = false): PurchaseInvoiceData
     {
         return new PurchaseInvoiceData(
             supplierId: $supplierId,
@@ -152,11 +159,18 @@ trait CostingFixtures
             invoiceDate: $date,
             lines: $lines,
             reissueConfirmed: $reissue,
+            warningsChecked: $warningsChecked,
         );
     }
 
     /** An invoice line for a product made by makeProduct (its pack). */
-    protected function invoiceLine(array $product, int $billedPacks, int $ratePaisa, int $bonusPacks = 0, int $discountPaisa = 0, int $taxPaisa = 0, ?int $quickReceiveLineId = null): PurchaseLineData
+    /**
+     * An invoice line for a product made by makeProduct (its pack). Without $batches, one "not
+     * printed" batch row covers billed plus bonus packs (Q-175).
+     *
+     * @param  list<ReceivedBatchData>|null  $batches
+     */
+    protected function invoiceLine(array $product, int $billedPacks, int $ratePaisa, int $bonusPacks = 0, int $discountPaisa = 0, int $taxPaisa = 0, ?int $quickReceiveLineId = null, ?array $batches = null): PurchaseLineData
     {
         return new PurchaseLineData(
             productId: $product['product_id'],
@@ -167,18 +181,42 @@ trait CostingFixtures
             discountPaisa: $discountPaisa,
             taxPaisa: $taxPaisa,
             quickReceiveLineId: $quickReceiveLineId,
+            batches: $batches ?? [new ReceivedBatchData(packs: $billedPacks + $bonusPacks, notPrinted: true)],
         );
     }
 
-    /** @param list<QuickReceiveLineData> $lines */
-    protected function quickReceive(int $supplierId, array $lines): QuickReceiveData
+    /** A batch row of an invoice line (Q-175): a printed batch, MRP for the largest pack. */
+    protected function batchRow(int $packs, string $number, string $expiryMonth, int $mrpPaisa, bool $updateBatchMrp = false): ReceivedBatchData
     {
-        return new QuickReceiveData(supplierId: $supplierId, lines: $lines);
+        return new ReceivedBatchData(packs: $packs, number: $number, expiryMonth: $expiryMonth, mrpPaisa: $mrpPaisa, updateBatchMrp: $updateBatchMrp);
     }
 
-    protected function quickReceiveLine(array $product, int $packs): QuickReceiveLineData
+    /** The reference MRP of the product's largest pack (Q-061). */
+    protected function largestPackMrp(array $product): int
     {
-        return new QuickReceiveLineData(productId: $product['product_id'], packId: $product['pack_id'], packs: $packs);
+        return (int) $this->fixture()->selectOne(
+            'select reference_mrp_paisa from packs where product_id = ? order by pack_units desc, id limit 1',
+            [$product['product_id']],
+        )->reference_mrp_paisa;
+    }
+
+    /** @param list<QuickReceiveLineData> $lines */
+    protected function quickReceive(int $supplierId, array $lines, bool $warningsChecked = false): QuickReceiveData
+    {
+        return new QuickReceiveData(supplierId: $supplierId, lines: $lines, warningsChecked: $warningsChecked);
+    }
+
+    /** A quick-receive line; MRP defaults to the largest pack's reference MRP (Q-175). */
+    protected function quickReceiveLine(array $product, int $packs, ?int $mrpPaisa = null, ?string $batchNumber = null, ?string $expiryMonth = null): QuickReceiveLineData
+    {
+        return new QuickReceiveLineData(
+            productId: $product['product_id'],
+            packId: $product['pack_id'],
+            packs: $packs,
+            mrpPaisa: $mrpPaisa ?? $this->largestPackMrp($product),
+            batchNumber: $batchNumber,
+            expiryMonth: $expiryMonth,
+        );
     }
 
     /** The quick_receives row of a quick-receive document. */

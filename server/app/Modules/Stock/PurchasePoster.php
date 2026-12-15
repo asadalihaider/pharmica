@@ -25,6 +25,11 @@ use InvalidArgumentException;
  * - A duplicate (same supplier, number and date) is refused unless the acting owner or manager
  *   confirms a re-issue (Q-096).
  * - Each line's billed rate becomes the product's trade price for its pack's units (Q-093).
+ * - While the store records batches at receiving (Q-175, Q-176), each line's batch rows are
+ *   checked, warnings need the user's tick, and each row becomes a receipt lot with its own
+ *   movement. A line that settles a quick-receive line replaces that line's live lots from its
+ *   first rows, in the order entered, keeping their receipt time (a quick_receive_settled
+ *   correction); the rest are new lots.
  */
 final class PurchasePoster
 {
@@ -35,6 +40,7 @@ final class PurchasePoster
         private readonly BackOfficeDocument $documents,
         private readonly StockLedger $stock,
         private readonly CostLedger $costs,
+        private readonly ReceiptLots $lots,
     ) {}
 
     /** @return int the documents.id */
@@ -70,11 +76,26 @@ final class PurchasePoster
         $profile = $db->selectOne('select tax_profile from tenants where id = ?', [$tenancy->tenant_id])->tax_profile;
         $registered = $profile === 'registered';
 
+        $batches = $this->lots->enabled($db, $tenancy);
+
         // Check every line before anything is written.
         $lines = [];
         $settling = [];
+        $warnings = [];
         foreach ($invoice->lines as $line) {
-            $lines[] = $this->resolve($db, $tenancy, $line, $registered, $settling);
+            $r = $this->resolve($db, $tenancy, $line, $registered, $settling);
+            if ($batches) {
+                $this->lots->checkRows($line->batches, $line->billedPacks + $line->bonusPacks);
+                foreach ($line->batches as $row) {
+                    if (! $row->notPrinted) {
+                        array_push($warnings, ...$this->lots->warnings($db, $tenancy, $line->productId, $r['pack_units'], $line->ratePaisa, $row->mrpPaisa, $row->expiryMonth));
+                    }
+                }
+            }
+            $lines[] = $r;
+        }
+        if ($warnings !== [] && ! $invoice->warningsChecked) {
+            throw new ReceivingRefused('warnings_unchecked', array_values(array_unique($warnings)));
         }
 
         $document = $this->documents->create($db, $tenancy, 'purchase', $by->id);
@@ -98,7 +119,7 @@ final class PurchasePoster
                 [
                     $tenancy->tenant_id, $tenancy->legal_entity_id, $tenancy->branch_id, $invoiceId, $number + 1, $line->productId, $line->packId,
                     $line->billedPacks, $line->bonusPacks, $line->ratePaisa, $line->discountPaisa, $line->taxPaisa,
-                    $line->quickReceiveLineId, $line->batchId,
+                    $line->quickReceiveLineId, null,
                 ],
             );
         }
@@ -127,10 +148,20 @@ final class PurchasePoster
                 $facts[] = [$line->productId, 'COST_VARIANCE', $this->costs->receive($state, $units, $r['cost'])];
             }
 
-            if ($units > 0) {
+            if ($batches) {
+                foreach ($this->writeLots($db, $tenancy, $document, $invoice->supplierId, $line, $r, $by) as [$batchId, $lotUnits]) {
+                    $movements[] = [
+                        'product_id' => $line->productId,
+                        'batch_id' => $batchId,
+                        'stock_state' => 'saleable',
+                        'quantity_base_units' => $lotUnits,
+                        'source_line_id' => null,
+                    ];
+                }
+            } elseif ($units > 0) {
                 $movements[] = [
                     'product_id' => $line->productId,
-                    'batch_id' => $line->batchId,
+                    'batch_id' => null,
                     'stock_state' => 'saleable',
                     'quantity_base_units' => $units,
                     'source_line_id' => null,
@@ -162,7 +193,6 @@ final class PurchasePoster
     private function resolve(Connection $db, object $tenancy, PurchaseLineData $line, bool $registered, array &$settling): array
     {
         $packUnits = $this->catalog->packUnits($db, $line->productId, $line->packId);
-        $this->catalog->checkBatch($db, $tenancy, $line->productId, $line->batchId);
 
         $units = CostLedger::multiply($line->billedPacks + $line->bonusPacks, $packUnits);
         $cost = CostLedger::receiptCost($line->billedPacks, $line->ratePaisa, $line->discountPaisa, $line->taxPaisa, $registered);
@@ -183,6 +213,61 @@ final class PurchasePoster
         }
 
         return ['line' => $line, 'pack_units' => $packUnits, 'units' => $units, 'cost' => $cost, 'quick' => $quick];
+    }
+
+    /**
+     * Writes the line's lots (Q-175). The settled quick-receive line's live lots are replaced from
+     * the first rows; the units beyond it are new lots, each returned as [batch id, units] for its
+     * receipt movement.
+     *
+     * @return list<array{0: ?int, 1: int}>
+     */
+    private function writeLots(Connection $db, object $tenancy, object $document, int $supplierId, PurchaseLineData $line, array $r, User $by): array
+    {
+        $packUnits = $r['pack_units'];
+        $quickLots = [];
+        $settled = 0;
+        if ($line->quickReceiveLineId !== null) {
+            $settled = $r['quick']['units'];
+            $quickLots = $db->select(
+                'select * from receipt_lots where tenant_id = ? and quick_receive_line_id = ? and replaced_by_correction_id is null order by id for update',
+                [$tenancy->tenant_id, $line->quickReceiveLineId],
+            );
+        }
+
+        $template = $quickLots[0] ?? null;
+        if ($template !== null) {
+            $correction = $this->lots->correction($db, $tenancy, 'quick_receive_settled', $by->id, documentId: $document->id);
+            $this->lots->replace($db, $tenancy, array_map(fn ($l) => (int) $l->id, $quickLots), $correction);
+        }
+
+        $received = [];
+        foreach ($line->batches as $row) {
+            [$batchId, $mrp] = $this->lots->resolveRow($db, $tenancy, $line->productId, $row, $by->id);
+            $units = CostLedger::multiply($row->packs, $packUnits);
+
+            $fromQuick = min($settled, $units);
+            $settled -= $fromQuick;
+            $units -= $fromQuick;
+
+            if ($fromQuick > 0 && $template !== null) {
+                $this->lots->insert($db, $tenancy, [
+                    'document_id' => (int) $template->document_id, 'product_id' => $line->productId, 'batch_id' => $batchId,
+                    'not_printed' => $row->notPrinted, 'mrp' => $mrp, 'units' => $fromQuick, 'margin_pack_units' => (int) $template->margin_pack_units,
+                    'received_at' => $template->received_at, 'supplier_id' => (int) $template->supplier_id, 'quick_receive_line_id' => $line->quickReceiveLineId,
+                ]);
+            }
+            if ($units > 0) {
+                $this->lots->insert($db, $tenancy, [
+                    'document_id' => $document->id, 'product_id' => $line->productId, 'batch_id' => $batchId,
+                    'not_printed' => $row->notPrinted, 'mrp' => $mrp, 'units' => $units, 'margin_pack_units' => $packUnits,
+                    'received_at' => $document->posted_at, 'supplier_id' => $supplierId, 'quick_receive_line_id' => null,
+                ]);
+                $received[] = [$batchId, $units];
+            }
+        }
+
+        return $received;
     }
 
     /** @return array{units: int, cost: int, settled: bool} the quick-receive line's units and the cost it was received at */

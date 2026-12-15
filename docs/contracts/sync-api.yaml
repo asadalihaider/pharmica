@@ -255,6 +255,26 @@ paths:
           x-rule: [SYN-5]
           schema:
             type: string
+        - name: X-Shell-Version
+          in: header
+          required: false
+          description: The shell's version, recorded per device for the Devices screen (Q-176).
+          x-rule: [SYN-9]
+          schema:
+            type: string
+            maxLength: 50
+        - name: X-Shell-Capabilities
+          in: header
+          required: false
+          description: |
+            Comma-separated capabilities of the shell. `shelf-mrp`: the shell prices from `shelf_mrps`
+            and keeps the reference MRP unless told otherwise (Q-176). Without it, `batches` and
+            `shelf_mrps` are sent empty and the device prices at the reference MRP. When a device first
+            reports it, both are sent in full whatever the cursor.
+          x-rule: [STK-2, SAF-2]
+          schema:
+            type: string
+            maxLength: 200
       responses:
         "200":
           description: State changes
@@ -600,7 +620,7 @@ components:
 
     StateChanges:
       type: object
-      required: [products, packs, pack_prices, batches, stock_snapshot, credit_limits, cashiers, promo_codes, bills, deletions]
+      required: [products, packs, pack_prices, batches, stock_snapshot, shelf_mrps, credit_limits, cashiers, promo_codes, bills, deletions]
       x-rule: [SYN-5]
       properties:
         products:
@@ -623,6 +643,14 @@ components:
           type: array
           items: { $ref: "#/components/schemas/StockItem" }
           x-rule: [STK-1, STK-4]
+        shelf_mrps:
+          type: array
+          description: |
+            Per product of the device's branch that has receipt lots: the MRPs the
+            estimate says may still be on the shelf (STK-2, SAF-2, Q-174, Q-175; core-tables.md section 19c).
+            Re-sent when the product's stock balance, receipt lots or batches change.
+          items: { $ref: "#/components/schemas/ShelfMrpItem" }
+          x-rule: [STK-2, SAF-2]
         credit_limits:
           type: array
           description: |
@@ -906,10 +934,32 @@ components:
           x-rule: [CAT-1, SAF-2, STK-2]
         presumed_gone:
           type: boolean
+          description: None of the batch's receipt lots is reached by the estimate (core-tables.md section 19c, Q-174).
           x-rule: [STK-2]
         recalled:
           type: boolean
           x-rule: [SAF-1, RX-5]
+
+    ShelfMrpItem:
+      type: object
+      required: [product_id, lowest_mrp_paisa, reference_counts]
+      description: |
+        The counter prices a line whose batch is not confirmed at the lowest of `lowest_mrp_paisa`,
+        prorated to the pack (Q-061), and, when `reference_counts`, the pack's `reference_mrp_paisa`.
+        With neither, or with no item for the product, it uses the pack's reference MRP (Q-060).
+      properties:
+        product_id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          x-rule: [STK-2]
+        lowest_mrp_paisa:
+          type: [integer, "null"]
+          minimum: 0
+          description: Lowest printed MRP, for the product's largest pack, among the receipt lots the estimate reaches; null when it reaches none with an MRP.
+          x-rule: [STK-2, SAF-2]
+        reference_counts:
+          type: boolean
+          description: The estimate reaches stock received before receipt lots began, or a reached lot whose MRP was not printed; always true for an uncounted product (STK-7).
+          x-rule: [STK-2, SAF-2, Q-175]
 
     StockItem:
       type: object

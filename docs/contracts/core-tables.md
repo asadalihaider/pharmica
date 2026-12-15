@@ -41,6 +41,7 @@ Not tenant-owned; the application role reads only the row matching `app.tenant_i
 | `name` | text, not null | no | TEN-2, SYN-5 (Q-146; set by `tenants:create --name`, default the slug; the owner changes it on the store screen, column `UPDATE` for the application role; sent as `store_name` in `/sync/state`) |
 | `offline_refund_cap_paisa` | bigint, `CHECK >= 0`, default 500000 | no | RET-1 (Q-162; the owner sets it on the store screen, column `UPDATE` for the application role; sent at the top level of `/sync/state`) |
 | `return_window_days` | smallint, `CHECK BETWEEN 1 AND 90`, default 90 | no | RET-1 (Q-163; the owner sets it on the store screen, column `UPDATE` for the application role; sent at the top level of `/sync/state`) |
+| `batches_at_receiving` | boolean, default false | no | STK-2 (Q-175, Q-176; the owner switches it on the store screen, column `UPDATE` for the application role; while false, receiving asks for no batches and records no receipt lots) |
 
 `expires_at` of a lease is the earlier of `issued_at` + 14 days and the end of `paid_through_date` + `LICENCE_GRACE_DAYS` (config, default 7), in Asia/Karachi. While `paid_through_date` is null, only the 14-day cap applies (Q-083).
 
@@ -101,6 +102,8 @@ Primary key `(tenant_id, id)`; unique `(tenant_id, code)`.
 | `journal_status_since` | timestamptz | yes | SYN-2 (device clock, as reported) |
 | `journal_status_reported_at` | timestamptz | yes | SYN-2 (server time of the report) |
 | `last_synced_at` | timestamptz | yes | STK-10 (server time of the device's latest push or `/sync/state` call; null until it first syncs; Q-106) |
+| `shell_version` | text | yes | Q-176 (as reported in the latest `/sync/state` call; null until reported) |
+| `shelf_mrp_since_xid` | xid8 | yes | Q-176 (set when a `/sync/state` call first reports the `shelf-mrp` capability; null while the latest call did not report it) |
 
 Primary key `(tenant_id, id)`; unique `(tenant_id, branch_id, code)`; unique `(tenant_id, branch_id, id)`, the target of the `enrolment_codes` device FK (SYN-3, Q-023).
 
@@ -768,6 +771,62 @@ Insert-only, except `used_by_document_id`. One row per approval given through `P
 ### Permissions
 
 Named in code (`App\Modules\Users\Permissions`), not in a table, until the permissions slice lets the owner edit roles (PRM-1, Q-162): owner and manager have `approve_return_without_bill`, `void_bill` and `release_quarantine`; qp and cashier have none.
+
+## 19c. Batches at receiving (slice 13a)
+
+Receiving records batch, expiry and printed MRP (STK-2, Q-174, Q-175) while the store's `tenants.batches_at_receiving` is on; while it is off, receiving is as before this slice and records no lots (Q-176). A purchase invoice line splits its units (billed plus bonus) over one or more batch rows, each a batch or a deliberate "not printed". A quick-receive line has one batch row: MRP required, batch and expiry optional. Expiry is entered as month and year and stored in `batches.expiry` as the last day of that month. The same product, number and expiry reuse the batch row; `supplier_invoice_lines.batch_id` and `quick_receive_lines.batch_id` stay null from this slice (the lots carry the batches).
+
+`batches`: the application role gets `INSERT` (receiving creates batches) and column `UPDATE (printed_mrp_paisa)`, used only by an MRP correction (a `lot_corrections` row), which re-sends the batch.
+
+### `receipt_lots`
+
+One row per batch row of a receipt into saleable stock. Insert-only, except `replaced_by_correction_id`.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3, STK-8 |
+| `id` | bigint | no | STK-2 |
+| `document_id` | bigint | no | TXN-5 (the `purchase` or `quick_receive` document that received the units; a replacement lot keeps the replaced lot's) |
+| `product_id` | bigint | no | STK-2 |
+| `batch_id` | bigint | yes | STK-2 (null when not printed, or not given on a quick-receive) |
+| `not_printed` | boolean | no | Q-175 (the user chose "not printed"; then `batch_id` and `printed_mrp_paisa` are null) |
+| `printed_mrp_paisa` | bigint, `CHECK (>= 0)` | yes | SAF-2, Q-061 (for the product's largest pack; null only when `not_printed`) |
+| `units_base_units` | bigint, `CHECK (> 0)` | no | STK-1 |
+| `margin_pack_units` | integer, `CHECK (> 0)` | no | Q-174 (units of the pack it was received in) |
+| `received_at` | timestamptz | no | STK-2 (kept by a replacement lot) |
+| `supplier_id` | bigint | no | STK-6 (for the batch search, slice 13b) |
+| `quick_receive_line_id` | bigint | yes | STK-6, Q-175 (the quick-receive line the lot came from; kept by its replacements, so the settling invoice finds them) |
+| `replaced_by_correction_id` | bigint | yes | Q-175 (set once, from null) |
+| `change_xid` | xid8 | no | SYN-5 |
+
+- Primary key `(tenant_id, id)`; index `(tenant_id, branch_id, product_id, received_at)`. `CHECK (not_printed = (printed_mrp_paisa is null and batch_id is null) or (not not_printed and printed_mrp_paisa is not null))`.
+- The application role has `SELECT, INSERT` and column `UPDATE (replaced_by_correction_id)`; a trigger refuses any other change and a second setting.
+- A lot is live while `replaced_by_correction_id` is null. A replacement has the same `received_at`, and the live lots that replace one lot sum to its units.
+
+### `lot_corrections`
+
+Insert-only. One row per correction of receipt lots or of a batch's printed MRP.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | Q-175 |
+| `kind` | text, `CHECK IN ('lot','batch_mrp','quick_receive_settled')` | no | Q-175 |
+| `batch_id` | bigint | yes | Q-175 (for `batch_mrp`) |
+| `old_mrp_paisa`, `new_mrp_paisa` | bigint | yes | Q-175 (for `batch_mrp`) |
+| `document_id` | bigint | yes | Q-175 (the settling invoice, for `quick_receive_settled`) |
+| `user_id` | bigint | no | AUD-1 |
+| `created_at` | timestamptz | no | AUD-1 |
+
+Primary key `(tenant_id, id)`.
+
+### The shelf estimate (Q-174, Q-175)
+
+Per product and branch, worked out when `/sync/state` is pulled. Saleable stock on hand H is allocated to the live lots, newest `received_at` first (then highest `id`). Before each lot, the units left are H minus the units of all newer lots. A lot is reached when those units plus its margin are above 0. Its margin is the larger of 10 % of its units, rounded up, and `margin_pack_units`. Stock received before lots began is a last, oldest lot, with the product's largest pack as its margin. H at or below 0 reaches nothing. An uncounted product (STK-7) reaches every lot and the old stock. A batch is presumed gone when none of its live lots is reached; a batch with no lots is not presumed gone. A lot's MRP is its batch's current `printed_mrp_paisa` when it has a batch (so an MRP correction applies to every lot of the batch), else its own `printed_mrp_paisa` (a quick-receive lot without a batch). `shelf_mrps.lowest_mrp_paisa` is the lowest MRP among reached lots; `reference_counts` is true when the old stock is reached or a reached lot is `not_printed`. Marking a batch or the old stock gone, and adding a batch at a shelf check (anchored to the sighting, Q-176), come in slice 13b.
+
+`batches` and `shelf_mrps` are sent only to a device whose `shelf_mrp_since_xid` is set; when it is at or above the pull's cursor, both are sent in full (Q-176). Any other device gets both empty and prices at the reference MRP.
+
+A lot correction may name an existing batch of the product (same number and expiry): the replacement lot uses that batch row. A batch MRP correction updates `batches.printed_mrp_paisa`, which re-sends the batch and the product's `shelf_mrps`.
 
 ## 20. Not in this contract
 

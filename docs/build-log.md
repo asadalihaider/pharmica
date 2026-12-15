@@ -1052,3 +1052,101 @@ Owner answers 2026-12-15: (a) for Q-165 to Q-169.
 Checks: server 320 tests, pint, `rules:check` (35 required rules have tests) and migration checksums pass. Shell: 131 cargo tests, `cargo fmt --check` and clippy pass. POS: 85 Vitest tests and `tsc --noEmit` pass.
 
 Owner testing on the dev server: third round pending. The PR opens after it.
+
+### Slice 13a: Batches at receiving and the counter's shelf MRP (STK-2, SAF-2; Q-170, Q-174, Q-175)
+
+Branch: `slice-13a-receiving-batches`, base commit c4a3154 (main after PR #17). Built in the main session (Q-157). Slice 13 is split (Q-175): 13a ships receiving with batches together with the counter price fix; 13b (Stock screen, batch search, mark gone and shelf-added batches, returns to a distributor under the amended RET-4) follows.
+
+#### Plan
+
+Contracts first (one commit): core tables `receipt_lots` and `lot_corrections`; app role `UPDATE (printed_mrp_paisa)` on `batches`; `/sync/state` gains `shelf_mrps` and real `presumed_gone`.
+
+Design taken by Claude within Q-174 and Q-175:
+- **Receipt lots.** Each receipt into saleable stock records one or more lots: product, batch (or "not printed"), printed MRP for the product's largest pack (Q-061; null only for "not printed"), units, received time, and the receiving line. Lots are the estimate's input. Stock received before lots began (opening stock, earlier receipts) has none.
+- **Corrections.** A correction replaces a lot with one or more lots of the same total units and the same received time. The old lot keeps a pointer to the correction (the only update allowed); the posted invoice is never changed (TXN-3). A batch's printed MRP is corrected on the batch itself, with a correction record. An invoice line that settles a quick-receive line gives batches for all its units: the quick-receive lot is replaced from its first batch rows, in the order entered, and the rest are new lots.
+- **Batches.** Expiry is entered as month and year and stored as the last day of that month. The same product, number and expiry reuse the batch row. A different MRP for an existing batch is refused unless the user ticks "update this batch's MRP".
+- **Warnings.** These need a "checked" tick to post: expiry already past, within 6 months, or more than 5 years away; MRP different from the product's last batch; MRP below the purchase rate per unit. Prefill: the last batch's MRP, else the reference MRP. MRP is entered in rupees and stored in paisa.
+- **Estimate (per product, per branch).** Saleable stock on hand H is allocated to lots newest first. A lot is reached when what is left before it, plus its margin, is above 0. The margin is the larger of 10 % of the lot's units (rounded up) and one pack of the pack it was received in. Stock before lots began counts as a last, oldest lot whose margin is the product's largest pack. H at or below 0 reaches nothing. An uncounted product (STK-7) reaches every lot, including the old stock. A batch is presumed gone when none of its lots is reached.
+- **Shelf MRP.** `shelf_mrps` per product: `lowest_mrp_paisa` (the lowest MRP among reached lots, on the largest-pack basis; null when none) and `reference_counts` (old stock reached, or a reached lot marked "not printed"). Re-sent when the product's stock balance, lots or batches change. The counter prices an unconfirmed batch at the lowest of the prorated `lowest_mrp_paisa` and, when `reference_counts`, the pack's reference MRP. With no row, or neither, it uses the reference MRP, as before.
+
+- **Server:** migration (tables, grants, RLS, change tracking); `ReceiptLots` (record, replace, correct MRP); `ShelfEstimate` (allocation, presumed gone, shelf MRP); `ReceivingWarnings`; `PurchasePoster` and `QuickReceivePoster` take batch rows; the purchase invoice form gains a batches repeater per line, the quick-receive form gains MRP, batch and expiry; a Receipt lots screen for corrections; `StateFeed` sends `shelf_mrps` and `presumed_gone`.
+- **Shell:** schema v9 table `shelf_mrps`; state sync stores it; `MRP_SQL` uses it.
+- **POS:** no change.
+
+#### Test list
+
+Server (PHPUnit):
+- `test_STK_2_invoice_line_needs_batch_or_not_printed`
+- `test_STK_2_invoice_line_splits_units_over_batches`
+- `test_STK_2_expiry_month_and_year_stored_as_end_of_month`
+- `test_STK_2_same_batch_reused_and_different_mrp_refused_unless_updated`
+- `test_STK_2_receiving_warnings_need_checked_tick`
+- `test_STK_2_mrp_prefill_from_last_batch_else_reference`
+- `test_STK_2_quick_receive_needs_mrp_and_batch_is_optional`
+- `test_STK_2_settling_invoice_replaces_quick_receive_lot`
+- `test_STK_2_lot_correction_replaces_lot_and_keeps_invoice`
+- `test_STK_2_receiving_never_changes_reference_mrp`
+- `test_STK_2_on_hand_allocated_to_newest_lots_with_margin`
+- `test_STK_2_zero_stock_presumes_every_batch_gone`
+- `test_STK_2_uncounted_product_reaches_every_lot`
+- `test_SAF_2_reference_mrp_counts_while_old_stock_remains`
+- `test_SYN_5_state_sends_shelf_mrps_and_resends_on_stock_change`
+- RLS: tenant isolation for `receipt_lots` and `lot_corrections`
+
+Shell (cargo test):
+- `test_SAF_2_unconfirmed_batch_priced_at_shelf_mrp`
+- `test_SAF_2_reference_mrp_in_price_when_it_counts`
+- `test_SAF_2_no_shelf_row_prices_at_reference_mrp`
+
+Added after Q-176 (owner, 2026-12-15): the store switch `batches_at_receiving` (off: receiving as before, no lots); counters report `X-Shell-Version` and `X-Shell-Capabilities: shelf-mrp` on `/sync/state`; `batches` and `shelf_mrps` go only to a device that reported `shelf-mrp`, in full on its first such pull; the Devices screen shows each counter's version and marks those without the fix; a lot correction that names an existing batch merges into it; a batch MRP correction re-sends the batch and `shelf_mrps`.
+
+More tests:
+- `test_STK_2_batches_at_receiving_off_records_no_lots` (server)
+- `test_STK_2_lot_correction_merges_into_existing_batch` (server)
+- `test_STK_2_batch_mrp_correction_resends_batch_and_shelf_mrp` (server)
+- `test_SAF_2_batches_sent_only_to_devices_reporting_shelf_mrp` (server)
+- `test_SAF_2_device_gaining_shelf_mrp_gets_batches_in_full` (server)
+- `test_SAF_2_quick_receive_mrp_keeps_reference_out` (server)
+- `test_SYN_9_devices_screen_shows_shell_version_and_outdated` (server)
+- `test_SAF_2_state_request_reports_shelf_mrp_capability` (shell)
+
+Manual acceptance pending: none beyond earlier slices.
+
+#### Result (2026-12-15)
+
+All tests in the list pass. Tests first: "Slice 13a tests", "Slice 13a tests (shell)". Then two fixes:
+- **Fix 1** corrected three test mistakes:
+  - batch order compared by key;
+  - the MRP-correction test sells down so the old stock's margin no longer reaches;
+  - the warnings test re-posts the same invoice number once ticked.
+- **Fix 2:** `Sync/StateTest` sends `X-Shell-Capabilities: shelf-mrp`, because under Q-176 only such a counter gets batches. Two existing shell pricing tests now give a `shelf_mrps` row (forced by Q-176, in "Slice 13a tests (shell)").
+
+- **Migration `000027`** adds:
+  - the `receipt_lots` and `lot_corrections` tables, with RLS, `change_xid`, and a trigger so a lot is replaced only once;
+  - `tenants.batches_at_receiving`;
+  - `devices.shell_version` and `devices.shelf_mrp_since_xid`;
+  - for the app role, INSERT and UPDATE (`printed_mrp_paisa`) on `batches`.
+- **Server:**
+  - `ReceiptLots` handles batch rows, warnings, finding or creating batches, lots, and corrections (lot, batch MRP, quick-receive settled).
+  - `PurchasePoster` and `QuickReceivePoster` write lots while the switch is on. An invoice line that settles a quick-receive replaces that receive's lot.
+  - `ShelfEstimate` computes allocation, presumed gone and the shelf MRP.
+  - `ShellReports` records the version and the price-fix mark.
+  - `StateFeed` sends `batches` and `shelf_mrps` only to marked devices, in full on a device's first marked pull.
+- **Back office:**
+  - The purchase invoice has a Batches repeater per line (not printed, batch, expiry MM/YYYY, MRP in rupees, packs, update batch MRP), MRP prefill, and an "I have checked these" tick.
+  - The quick-receive has MRP (required), and batch and expiry (optional).
+  - New Received batches screen (`/admin/receipt-lots`, owner and manager) with the actions Correct batches and Correct MRP.
+  - The store screen has the Batches at receiving switch.
+  - The Devices screen shows Version and "Needs update".
+- **Shell:**
+  - Schema v9 adds the `shelf_mrps` table, and a full pull refills it.
+  - Every request sends `X-Shell-Version` and `X-Shell-Capabilities: shelf-mrp`.
+  - An unconfirmed batch is priced at min(prorated shelf MRP, reference MRP while it counts). With no row, the reference MRP is used. Prices never come from `batches` alone.
+
+Checks:
+- **Server:** 345 tests, pint, `rules:check` (35 required rules have tests) and migration checksums pass.
+- **Shell:** 135 cargo tests, `cargo fmt --check` and clippy pass.
+- **POS:** 85 Vitest tests and `tsc --noEmit` pass.
+- The dev database has migration 000027.
+
+Owner tested on the dev server (2026-12-15). PR #18 opened for review.

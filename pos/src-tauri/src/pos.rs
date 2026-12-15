@@ -83,32 +83,40 @@ const JOURNAL_FAILING: &str = "failing";
 /// Pay-out reasons (payout.schema.json, Q-063).
 const PAYOUT_REASONS: [&str; 4] = ["supplier", "expense", "owner_drawing", "other"];
 
-/// The inputs for the pack MRP of an unconfirmed batch (STK-2 pricing, Q-060, Q-061): the
-/// lowest printed MRP among the product's synced batches that are not presumed gone (NULL with
-/// no such batch), the product's largest pack_units, and the pack's reference MRP. Expects the
-/// pack as `k`; yields three columns.
-const MRP_SQL: &str = "(SELECT min(b.printed_mrp_paisa) FROM batches b
-         WHERE b.product_id = k.product_id AND b.presumed_gone = 0),
+/// The inputs for the pack MRP of an unconfirmed batch (STK-2 pricing, SAF-2; Q-060, Q-061,
+/// Q-175, Q-176), from the server's estimate in `shelf_mrps`, never from `batches` alone: the
+/// lowest MRP that may be on the shelf, for the largest pack (NULL when none), the product's
+/// largest pack_units, and the pack's reference MRP when it takes part (NULL when the server has
+/// said it does not and gave a lowest MRP). With no `shelf_mrps` row the reference MRP takes part.
+/// Expects the pack as `k`; yields three columns.
+const MRP_SQL: &str =
+    "(SELECT s.lowest_mrp_paisa FROM shelf_mrps s WHERE s.product_id = k.product_id),
         (SELECT max(k2.pack_units) FROM packs k2 WHERE k2.product_id = k.product_id),
-        k.reference_mrp_paisa";
+        CASE WHEN EXISTS (SELECT 1 FROM shelf_mrps s WHERE s.product_id = k.product_id
+                          AND s.reference_counts = 0 AND s.lowest_mrp_paisa IS NOT NULL)
+             THEN NULL ELSE k.reference_mrp_paisa END";
 
-/// The pack MRP: a batch's printed MRP is for the product's largest pack, prorated to a smaller
-/// pack as `intdiv(printed MRP x pack_units, largest pack_units)`, rounded down (Q-061); with
-/// no batch, the pack's reference MRP (Q-060).
+/// The pack MRP: the lowest of the shelf MRP, which is for the product's largest pack and is
+/// prorated to a smaller pack as `intdiv(MRP x pack_units, largest pack_units)`, rounded down
+/// (Q-061), and the pack's reference MRP when it takes part (Q-060, Q-175, Q-176). With neither,
+/// the reference MRP.
 fn pack_mrp(
-    batch_mrp_paisa: Option<i64>,
+    shelf_mrp_paisa: Option<i64>,
     pack_units: i64,
     largest_pack_units: i64,
-    reference_mrp_paisa: i64,
+    reference_mrp_paisa: Option<i64>,
+    pack_reference_mrp_paisa: i64,
 ) -> Result<i64, Error> {
-    let Some(batch_mrp) = batch_mrp_paisa else {
-        return Ok(reference_mrp_paisa);
+    let Some(shelf_mrp) = shelf_mrp_paisa else {
+        return Ok(pack_reference_mrp_paisa);
     };
     if pack_units < 1 || largest_pack_units < pack_units {
         return Err(Error::Invalid("pack_units out of range".into()));
     }
-    let mrp = i128::from(batch_mrp) * i128::from(pack_units) / i128::from(largest_pack_units);
-    i64::try_from(mrp).map_err(|_| Error::Invalid("pack MRP too large".into()))
+    let prorated = i128::from(shelf_mrp) * i128::from(pack_units) / i128::from(largest_pack_units);
+    let prorated =
+        i64::try_from(prorated).map_err(|_| Error::Invalid("pack MRP too large".into()))?;
+    Ok(reference_mrp_paisa.map_or(prorated, |reference| reference.min(prorated)))
 }
 
 /// The pack price: the branch price when there is one, never above the pack MRP (SAF-2).
@@ -706,7 +714,7 @@ impl Pos {
     /// Packs that can be sold, from synced state.
     pub fn catalog(&self) -> Result<Vec<CatalogPack>, Error> {
         let sql = format!(
-            "SELECT k.id, k.product_id, p.name, k.gtin, k.pack_units, {MRP_SQL}, pp.selling_price_paisa, p.form, k.pack_name
+            "SELECT k.id, k.product_id, p.name, k.gtin, k.pack_units, {MRP_SQL}, pp.selling_price_paisa, p.form, k.pack_name, k.reference_mrp_paisa
              FROM packs k JOIN products p ON p.id = k.product_id
              LEFT JOIN pack_prices pp ON pp.pack_id = k.id
              ORDER BY p.pinned_at_ms IS NULL, p.pinned_at_ms, p.name, k.product_id, k.id"
@@ -721,10 +729,11 @@ impl Pos {
                 r.get::<_, i64>(4)?,
                 r.get::<_, Option<i64>>(5)?,
                 r.get::<_, i64>(6)?,
-                r.get::<_, i64>(7)?,
+                r.get::<_, Option<i64>>(7)?,
                 r.get::<_, Option<i64>>(8)?,
                 r.get::<_, Option<String>>(9)?,
                 r.get::<_, Option<String>>(10)?,
+                r.get::<_, i64>(11)?,
             ))
         })?;
         let mut packs = Vec::new();
@@ -735,14 +744,15 @@ impl Pos {
                 name,
                 gtin,
                 pack_units,
-                batch_mrp,
+                shelf_mrp,
                 largest,
                 reference,
                 branch,
                 form,
                 pack_name,
+                pack_reference,
             ) = row?;
-            let mrp = pack_mrp(batch_mrp, pack_units, largest, reference)?;
+            let mrp = pack_mrp(shelf_mrp, pack_units, largest, reference, pack_reference)?;
             packs.push(CatalogPack {
                 pack_id,
                 product_id,
@@ -2259,7 +2269,7 @@ impl Pos {
             )));
         }
         let sql = format!(
-            "SELECT k.product_id, p.name, k.conversion_version, k.pack_units, {MRP_SQL}, pp.selling_price_paisa
+            "SELECT k.product_id, p.name, k.conversion_version, k.pack_units, {MRP_SQL}, pp.selling_price_paisa, k.reference_mrp_paisa
              FROM packs k JOIN products p ON p.id = k.product_id
              LEFT JOIN pack_prices pp ON pp.pack_id = k.id
              WHERE k.id = ?1"
@@ -2275,8 +2285,9 @@ impl Pos {
                     r.get::<_, i64>(3)?,
                     r.get::<_, Option<i64>>(4)?,
                     r.get::<_, i64>(5)?,
-                    r.get::<_, i64>(6)?,
+                    r.get::<_, Option<i64>>(6)?,
                     r.get::<_, Option<i64>>(7)?,
+                    r.get::<_, i64>(8)?,
                 ))
             })
             .optional()?
@@ -2286,12 +2297,13 @@ impl Pos {
             name,
             conversion_version,
             pack_units,
-            batch_mrp,
+            shelf_mrp,
             largest,
             reference,
             branch_price,
+            pack_reference,
         ) = row;
-        let mrp = pack_mrp(batch_mrp, pack_units, largest, reference)?;
+        let mrp = pack_mrp(shelf_mrp, pack_units, largest, reference, pack_reference)?;
         let price = pack_price(branch_price, mrp);
         let amount = line_amount_paisa(line.quantity_base_units, price, pack_units)?;
         Ok(PricedLine {
@@ -2527,7 +2539,7 @@ impl Pos {
         if full {
             tx.execute_batch(
                 "DELETE FROM products; DELETE FROM packs; DELETE FROM pack_prices;
-                 DELETE FROM batches; DELETE FROM stock; DELETE FROM credit_limits;
+                 DELETE FROM batches; DELETE FROM stock; DELETE FROM credit_limits; DELETE FROM shelf_mrps;
                  DELETE FROM cashiers; DELETE FROM promo_codes;",
             )?;
             // The store's bills come again in full; this counter's own stay until they post.
@@ -2589,6 +2601,17 @@ impl Pos {
                     int(b, "printed_mrp_paisa")?,
                     boolean(b, "presumed_gone"),
                     boolean(b, "recalled")
+                ],
+            )?;
+        }
+        // The server's shelf estimate, which prices unconfirmed batches (Q-176).
+        for m in list(changes, "shelf_mrps") {
+            tx.execute(
+                "INSERT OR REPLACE INTO shelf_mrps (product_id, lowest_mrp_paisa, reference_counts) VALUES (?1, ?2, ?3)",
+                params![
+                    int(m, "product_id")?,
+                    m.get("lowest_mrp_paisa").and_then(Value::as_i64),
+                    boolean(m, "reference_counts")
                 ],
             )?;
         }
@@ -2769,6 +2792,11 @@ impl Pos {
                 query,
                 bearer,
                 body,
+                // What the server needs to know before it sends batch prices (Q-176).
+                headers: vec![
+                    ("X-Shell-Version".into(), env!("CARGO_PKG_VERSION").into()),
+                    ("X-Shell-Capabilities".into(), "shelf-mrp".into()),
+                ],
             })
             .map_err(Error::Offline)?;
         // Every response, errors included, carries the server time (sync-api.yaml ServerMeta).

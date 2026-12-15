@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\QuickReceives\Pages;
 
 use App\Filament\Resources\QuickReceives\QuickReceiveResource;
+use App\Filament\Resources\SupplierInvoices\BatchFields;
 use App\Modules\Stock\Data\QuickReceiveData;
 use App\Modules\Stock\Data\QuickReceiveLineData;
 use App\Modules\Stock\Exceptions\ReceivingRefused;
@@ -31,7 +32,11 @@ class CreateQuickReceive extends CreateRecord
                 productId: (int) $line['product_id'],
                 packId: (int) $line['pack_id'],
                 packs: (int) $line['packs'],
+                mrpPaisa: BatchFields::paisa($line['mrp'] ?? null),
+                batchNumber: filled($line['batch_number'] ?? null) ? trim((string) $line['batch_number']) : null,
+                expiryMonth: BatchFields::month($line['expiry'] ?? null),
             ), $data['lines'])),
+            warningsChecked: (bool) ($data['warnings_checked'] ?? false),
         );
 
         /** @var User $user */
@@ -40,15 +45,15 @@ class CreateQuickReceive extends CreateRecord
         try {
             $documentId = app(QuickReceivePoster::class)->post($receive, $user);
         } catch (ReceivingRefused $e) {
-            throw ValidationException::withMessages([
+            throw ValidationException::withMessages(BatchFields::message($e) ?? [
                 'data.lines' => $e->reason === 'no_trade_price'
                     ? 'A product has no trade price in this branch and no catalog trade price: enter its invoice instead.'
                     : $e->getMessage(),
             ]);
         } catch (InvalidArgumentException) {
-            // A pack or batch that does not belong to the line's product in this branch.
+            // A pack that does not belong to the line's product, or a malformed expiry.
             throw ValidationException::withMessages([
-                'data.lines' => 'A line names a pack or batch that does not belong to its product in this branch.',
+                'data.lines' => 'A line names a pack that does not belong to its product, or an expiry that is not a month.',
             ]);
         }
 
