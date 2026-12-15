@@ -21,11 +21,14 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 9 | POS screens | merged (asadalihaider/pharmica#14); manual acceptance pending | b6504e9 |
 | 10 | Customers by phone, promo codes, Urdu, own profile, pack names | merged (asadalihaider/pharmica#15); manual acceptance pending on Windows | 0c0680c |
 | 11 | Counter error handling, customers and khata payments | merged (asadalihaider/pharmica#16); manual acceptance pending on Windows | 1de9436 |
-| 12 | Returns, exchanges, voids and cancellations | built; owner testing on the dev server before the PR; branch `slice-12-returns` | |
+| 12 | Returns, exchanges, voids and cancellations | merged (asadalihaider/pharmica#17) | |
+| 13a | Batches at receiving and the counter's shelf MRP | merged (asadalihaider/pharmica#18) | |
+| 13b | Stock screen, batch search, shelf checks and returns to a distributor | merged (asadalihaider/pharmica#19) | 2a254bc |
+| 14 | Reports and reconciliation | planned; branch `slice-14-reports-reconciliation` | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 12 (returns). Order after it (Q-157): the web back-office slices, then the prescription module. From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 14 (reports and reconciliation). Order after it (Q-170): 15 users, permissions and audit, then the prescription module. From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -1266,3 +1269,84 @@ All tests in the list pass. Tests first: "Slice 13b tests", then one fix. Fix 1 
 Checks: server 371 tests, pint, `rules:check` (35 required rules have tests) and migration checksums pass. The shell and POS are unchanged since slice 13a (135 cargo tests, 85 Vitest tests). The dev database has migration 000028.
 
 Owner tested on the dev server (2026-12-15). PR opened for review.
+
+### Slice 14: Reports and reconciliation (ACC-2, ACC-5, ACC-1 distributors; Q-167, Q-170, Q-177, Q-181 to Q-183)
+
+Branch: `slice-14-reports-reconciliation`, base commit 2a254bc (main after PR #19). Built in the main session (Q-157). Scope from Q-170 (a): daily sales, returns (Q-167) and khata reports by business date (ACC-5), and nightly reconciliation (ACC-2). Questions Q-181 to Q-183 were answered by the owner on 2026-12-15, each with option (a).
+
+#### Plan
+
+Contracts first (one commit):
+- core-tables.md:
+  - doc_type `supplier_payment` (back-office document);
+  - new tables `business_days`, `supplier_entries`, `supplier_balances`, `supplier_payments`, `reconciliation_runs` and `reconciliation_differences`;
+  - §20 no longer lists distributor ledgers.
+- flags.md: `LATE_DOCUMENT` names who closes a day (Q-181).
+- registry.yml: ACC-2 and ACC-5 become `required`.
+
+Design taken by Claude within ACC-2, ACC-5 and Q-181 to Q-183:
+- **Closing a day (Q-181).** The nightly job closes a business date for a branch when every shift that carries it has a posted closing, and at the latest on the second night after it. `business_days` keeps the date, the time it closed and how (`all_shifts_closed` or `timeout`), with the shifts still open at a timeout.
+  - Posting flags `LATE_DOCUMENT` on any document (device or back office) whose business date is already closed for its branch.
+  - A closed day's figures are its documents posted up to its closing. Later documents with that date are listed below as late, with their own totals.
+  - Today and any open day show live figures marked "open".
+- **Distributor sub-ledger (Q-182).** `supplier_entries` is insert-only, with signed amounts (positive owed). `supplier_balances` is its projection, locked when posting. Entries are written in the posting transaction:
+  - a purchase invoice adds what it bills: Σ(billed packs × rate − discount + tax);
+  - a distributor's credit (`supplier_return_credit`) takes off its credit note amount;
+  - a `supplier_payment` takes off what was paid. Fields: supplier, amount, date paid, method (cash, bank or cheque) and reference. Owner and manager only.
+
+  Quick-receives owe nothing until their invoice. The migration back-fills entries for existing invoices and credits.
+- **Reconciliation (Q-183, ACC-2).** A nightly job at 02:30 (Asia/Karachi) replaces `stock:recompute`. It closes days first, then runs each check per branch. Each run is stored in `reconciliation_runs`, its differences in `reconciliation_differences` (check, subject, expected, found, details). It reports only and never corrects (Q-037). Differences are still logged at error level and the command exits non-zero. The checks are:
+  - *stock quantities*: `stock_balances` per product and state against the sum of movements (today's check);
+  - *stock value*: per product, the costing method re-run over its documents in posting order, against `product_costs` value and rate;
+  - *lots*: each open quarantine and with-supplier lot against the stock it holds;
+  - *khata*: `khata_balances` against the sum of `khata_entries`, and each entry against its document;
+  - *distributors*: `supplier_balances` against the sum of `supplier_entries`, and the entries against invoices, credits and payments;
+  - *cash and tenders*: each posted shift closing against its shift's `tender_entries` (expected cash = float + cash entries; each method's total against `tender_totals`; khata payment totals against `khata_payment_totals`).
+- **Reports (web, owner and manager), by business date (ACC-5):**
+  - **Daily report** for a date: open or closed (and when). Sales: count, gross, discounts, net, rounding, by tender and by counter and cashier. Then returns, voids and cancellations, khata given and received, pay-outs, cost of sales and margin, shift closings with their variances, and flagged documents. Late documents below.
+  - **Returns report (Q-167)**: a date range, then every return, exchange, void and cancellation with counter, cashier, approver, reason, refund (cash and khata) and flags (`DOUBLE_REFUND`, `APPROVAL_MISSING`, `SELF_APPROVAL`). Totals by day and by cashier.
+  - **Khata report**: a date range, with each customer's opening balance, given, received and closing balance, and the totals.
+  - **Distributor dues**: each supplier's balance and last payment, a statement per supplier (invoices, credits, payments with running balance), and a "Record payment" action.
+  - **Reconciliation**: the latest run per branch with its differences per check, earlier runs, and "Run now" (owner).
+
+Parts:
+- **Server:** a migration; `BusinessDays` (close, is-closed); `LATE_DOCUMENT` in the posters through one place; `SupplierLedger` and `SupplierPayments`; `Reconciliation` with one class per check, and a `reconcile:nightly` command; `Reports` (daily, returns, khata, dues).
+- **Back office:** Daily report, Returns report, Khata report, Distributor dues (with statement and Record payment) and Reconciliation pages.
+- **Shell and POS:** no change.
+
+#### Test list
+
+Server (PHPUnit):
+- `test_ACC_5_day_closes_when_all_its_shifts_closed`
+- `test_ACC_5_day_closes_on_second_night_with_open_shifts_listed`
+- `test_ACC_5_document_for_closed_day_flagged_late`
+- `test_ACC_5_back_office_document_for_closed_day_flagged_late`
+- `test_ACC_5_closed_day_report_excludes_late_documents_and_lists_them`
+- `test_ACC_5_open_day_report_is_live`
+- `test_ACC_5_daily_report_sales_tenders_returns_khata_payouts_margin`
+- `test_ACC_5_daily_report_by_counter_and_cashier`
+- `test_ACC_5_returns_report_lists_documents_with_flags_and_totals`
+- `test_ACC_5_khata_report_opening_given_received_closing`
+- `test_ACC_1_invoice_adds_to_distributor_balance`
+- `test_ACC_1_credit_takes_off_distributor_balance`
+- `test_ACC_1_supplier_payment_takes_off_balance`
+- `test_ACC_1_quick_receive_owes_nothing_until_invoice`
+- `test_ACC_1_supplier_payment_needs_owner_or_manager`
+- `test_ACC_1_existing_invoices_and_credits_back_filled`
+- `test_ACC_2_stock_quantity_difference_reported`
+- `test_ACC_2_stock_value_replay_matches_cost_state`
+- `test_ACC_2_stock_value_difference_reported`
+- `test_ACC_2_lot_difference_reported`
+- `test_ACC_2_khata_difference_reported`
+- `test_ACC_2_distributor_difference_reported`
+- `test_ACC_2_shift_closing_difference_reported`
+- `test_ACC_2_clean_store_has_no_differences`
+- `test_ACC_2_never_corrects_and_exits_non_zero`
+- `test_ACC_2_nightly_closes_days_then_reconciles`
+- `test_ACC_2_reconciliation_screen_shows_differences_and_run_now`
+- `test_ACC_5_report_pages_need_owner_or_manager`
+- `test_ACC_5_report_pages_render`
+- `test_ACC_1_distributor_dues_page_statement_and_record_payment`
+- RLS: tenant isolation for `business_days`, `supplier_entries`, `supplier_balances`, `supplier_payments`, `reconciliation_runs` and `reconciliation_differences`
+
+Manual acceptance pending: none beyond earlier slices.
