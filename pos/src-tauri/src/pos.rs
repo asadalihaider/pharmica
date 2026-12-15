@@ -441,6 +441,23 @@ pub struct Bill {
     /// The bill's customer by server ID (a customer created here once linked); None for a
     /// walk-in or an unlinked customer. For "See this customer's bills" (Q-158).
     pub customer_id: Option<i64>,
+    /// "sale", "return", "exchange", "cancel" or "void" (Q-165).
+    pub kind: String,
+    /// The original bill of a return, exchange, cancellation or void (Q-165, Q-169).
+    pub against_receipt_number: Option<String>,
+}
+
+/// One entry of a bill's history: this counter's return, exchange, cancellation or void against
+/// it, or ("elsewhere") the units other counters took back (Q-165).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct BillEvent {
+    pub kind: String,
+    pub doc_id: Option<String>,
+    pub receipt_number: Option<String>,
+    pub occurred_at: Option<String>,
+    pub units: i64,
+    /// Minus what was paid back for this bill; 0 for "elsewhere".
+    pub amount_paisa: i64,
 }
 
 /// One line of a held bill, for the Bills screen's detail (Q-137).
@@ -465,6 +482,14 @@ pub struct BillDetail {
     pub cash_rounding_paisa: i64,
     pub tenders: Vec<TenderTotal>,
     pub total_paisa: i64,
+    /// As `Bill::kind` (Q-165).
+    pub kind: String,
+    pub against_receipt_number: Option<String>,
+    /// Units given back on a return or exchange, each amount minus its refund (Q-165).
+    pub returned_lines: Vec<BillDetailLine>,
+    /// This counter's returns, exchanges, cancellations and voids against the bill, oldest
+    /// first, then the units other counters took back (Q-165).
+    pub history: Vec<BillEvent>,
 }
 
 /// The open shift's figures so far, from the device's own documents (Q-137).
@@ -490,8 +515,13 @@ pub struct TodaySales {
     /// The counter's business date: the open shift's, else the last shift's, else the local date
     /// (Q-145); the Bills screen's Today, Yesterday and This week go by it.
     pub business_date: String,
+    /// Sales and exchanges (Q-165).
     pub bill_count: i64,
+    /// Sales and exchanges less refunds (Q-165).
     pub total_paisa: i64,
+    /// What returns, cancellations and voids paid back, cash and khata (Q-165).
+    pub refund_paisa: i64,
+    /// Net per method.
     pub tenders: Vec<TenderTotal>,
 }
 
@@ -931,9 +961,9 @@ impl Pos {
     pub fn bills(&self) -> Result<Vec<Bill>, Error> {
         let mut bills = Vec::new();
         for doc in self.db.held_documents()?.into_iter().rev() {
-            if doc.doc_type != "sale" {
+            let Some(kind) = document_kind(&doc) else {
                 continue;
-            }
+            };
             let json: Value = serde_json::from_slice(&doc.bytes)?;
             let body = &json["body"];
             let mut methods: Vec<String> = Vec::new();
@@ -964,10 +994,14 @@ impl Pos {
                 total_paisa: int(body, "total_paisa")?,
                 synced: doc.acknowledged,
                 customer_name: self.bill_customer_name(&body["customer"])?,
-                item_count: list(body, "lines").count() as i64,
+                item_count: (list(body, "lines").count()
+                    + list(body, "returned_lines").count()
+                    + list(body, "new_lines").count()) as i64,
                 methods,
                 cashier_name,
                 customer_id: self.bill_customer_id(&body["customer"])?,
+                against_receipt_number: original_receipt(body),
+                kind,
             });
         }
         Ok(bills)
@@ -1033,13 +1067,15 @@ impl Pos {
             .db
             .held_documents()?
             .into_iter()
-            .find(|d| d.doc_id == doc_id && d.doc_type == "sale")
+            .find(|d| d.doc_id == doc_id && document_kind(d).is_some())
             .ok_or_else(|| Error::Invalid(format!("this counter holds no bill {doc_id}")))?;
+        let kind = document_kind(&doc).unwrap_or_default();
         let json: Value = serde_json::from_slice(&doc.bytes)?;
         let body = &json["body"];
         let mut lines = Vec::new();
         let mut discount_paisa = 0;
-        for l in list(body, "lines") {
+        // A sale's lines, or the new lines of an exchange.
+        for l in list(body, "lines").chain(list(body, "new_lines")) {
             let product_id = int(&l["item"], "product_id")?;
             let name: Option<String> = self
                 .db
@@ -1067,6 +1103,18 @@ impl Pos {
                 amount_paisa: int(t, "amount_paisa")?,
             });
         }
+        let mut returned_lines = Vec::new();
+        for l in list(body, "returned_lines") {
+            let product_id = int(l, "product_id")?;
+            returned_lines.push(BillDetailLine {
+                name: self.product_name(product_id)?,
+                quantity_base_units: int(l, "quantity_base_units")?,
+                pack_units: 1,
+                amount_paisa: -int(l, "refund_paisa")?,
+                discount_paisa: 0,
+            });
+        }
+        let history = self.bill_history(&doc.doc_id, &doc.receipt_number)?;
         Ok(BillDetail {
             doc_id: doc.doc_id,
             receipt_number: doc.receipt_number,
@@ -1074,10 +1122,102 @@ impl Pos {
             business_date: string(&json, "business_date")?,
             lines,
             discount_paisa,
-            cash_rounding_paisa: int(body, "cash_rounding_paisa")?,
+            cash_rounding_paisa: body
+                .get("cash_rounding_paisa")
+                .and_then(Value::as_i64)
+                .unwrap_or(0),
             tenders,
             total_paisa: int(body, "total_paisa")?,
+            against_receipt_number: original_receipt(body),
+            kind,
+            returned_lines,
+            history,
         })
+    }
+
+    fn product_name(&self, product_id: i64) -> Result<String, Error> {
+        let name: Option<String> = self
+            .db
+            .conn
+            .query_row(
+                "SELECT name FROM products WHERE id = ?1",
+                params![product_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(name.unwrap_or_else(|| format!("Product {product_id}")))
+    }
+
+    /// This counter's returns, exchanges, cancellations and voids against a bill it holds, oldest
+    /// first, then one "elsewhere" entry with the units the server says other counters took back
+    /// (Q-165, Q-169).
+    fn bill_history(&self, doc_id: &str, receipt_number: &str) -> Result<Vec<BillEvent>, Error> {
+        let mut history = Vec::new();
+        let mut own_units = 0;
+        for doc in self.db.held_documents()? {
+            let Some(kind) = document_kind(&doc) else {
+                continue;
+            };
+            if kind == "sale" {
+                continue;
+            }
+            let json: Value = serde_json::from_slice(&doc.bytes)?;
+            let body = &json["body"];
+            let original = &body["original"];
+            if original.get("sale_doc_id").and_then(Value::as_str) != Some(doc_id)
+                || original.get("receipt_number").and_then(Value::as_str) != Some(receipt_number)
+            {
+                continue;
+            }
+            let (units, amount) = if doc.doc_type == "return" {
+                let units = list(body, "returned_lines")
+                    .map(|l| int(l, "quantity_base_units"))
+                    .sum::<Result<i64, Error>>()?;
+                let refund = list(body, "returned_lines")
+                    .map(|l| int(l, "refund_paisa"))
+                    .sum::<Result<i64, Error>>()?;
+                own_units += units;
+                (units, -refund)
+            } else {
+                let units: i64 = self.db.conn.query_row(
+                    "SELECT coalesce(-sum(quantity_base_units), 0) FROM document_lines WHERE doc_id = ?1",
+                    params![doc.doc_id],
+                    |r| r.get(0),
+                )?;
+                (units, int(body, "total_paisa")?)
+            };
+            history.push(BillEvent {
+                kind,
+                doc_id: Some(doc.doc_id.clone()),
+                receipt_number: Some(doc.receipt_number.clone()),
+                occurred_at: Some(string(&json, "occurred_at")?),
+                units,
+                amount_paisa: amount,
+            });
+        }
+        // Units back on the server or here, less this counter's own returns.
+        let reversed = history
+            .iter()
+            .any(|h| h.kind == "cancel" || h.kind == "void");
+        if let (false, Some(found)) = (reversed, self.find_bill(receipt_number)?) {
+            let back: i64 = found
+                .lines
+                .iter()
+                .map(|l| l.quantity_base_units - l.remaining_base_units)
+                .sum();
+            let elsewhere = back - own_units;
+            if elsewhere > 0 {
+                history.push(BillEvent {
+                    kind: "elsewhere".into(),
+                    doc_id: None,
+                    receipt_number: None,
+                    occurred_at: None,
+                    units: elsewhere,
+                    amount_paisa: 0,
+                });
+            }
+        }
+        Ok(history)
     }
 
     /// The open shift's sales by method, pay-outs and the cash expected in the drawer so far
@@ -1202,18 +1342,25 @@ impl Pos {
         let business_date = business_date.unwrap_or(today);
         let mut bill_count = 0;
         let mut total_paisa = 0;
+        let mut refund_paisa = 0;
         let mut by_method: Vec<TenderTotal> = Vec::new();
         for doc in self.db.held_documents()? {
-            if doc.doc_type != "sale" {
+            let Some(kind) = document_kind(&doc) else {
                 continue;
-            }
+            };
             let json: Value = serde_json::from_slice(&doc.bytes)?;
             if string(&json, "business_date")? != business_date {
                 continue;
             }
             let body = &json["body"];
-            bill_count += 1;
-            total_paisa += int(body, "total_paisa")?;
+            let total = int(body, "total_paisa")?;
+            // Sales and exchanges are bills; returns, cancellations and voids pay back (Q-165).
+            if kind == "sale" || kind == "exchange" {
+                bill_count += 1;
+            } else {
+                refund_paisa -= total;
+            }
+            total_paisa += total;
             for t in list(body, "tenders") {
                 let method = string(t, "method")?;
                 let amount = int(t, "amount_paisa")?;
@@ -1230,6 +1377,7 @@ impl Pos {
             business_date,
             bill_count,
             total_paisa,
+            refund_paisa,
             tenders: by_method,
         })
     }
@@ -3658,4 +3806,30 @@ fn b64_key(text: &str, name: &str) -> Result<String, Error> {
         Ok(key) if key.len() == 32 => Ok(URL_SAFE_NO_PAD.encode(key)),
         _ => Err(Error::Protocol(format!("{name} is not a 32-byte key"))),
     }
+}
+
+/// What a held document is on the Bills screen: "sale", "return", "exchange" (a return with new
+/// lines), "cancel" or "void"; None for other documents (Q-165).
+fn document_kind(doc: &HeldDocument) -> Option<String> {
+    match doc.doc_type.as_str() {
+        "sale" => Some("sale".into()),
+        "sale_cancel" => Some("cancel".into()),
+        "sale_void" => Some("void".into()),
+        "return" => {
+            let json: Value = serde_json::from_slice(&doc.bytes).ok()?;
+            let exchange = json["body"]["new_lines"]
+                .as_array()
+                .is_some_and(|l| !l.is_empty());
+            Some(if exchange { "exchange" } else { "return" }.into())
+        }
+        _ => None,
+    }
+}
+
+/// The original bill's receipt number of a return, exchange, cancellation or void.
+fn original_receipt(body: &Value) -> Option<String> {
+    body.get("original")
+        .and_then(|o| o.get("receipt_number"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
 }
