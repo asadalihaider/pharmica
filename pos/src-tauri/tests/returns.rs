@@ -584,22 +584,51 @@ fn test_RET_1_bills_outside_return_window_not_found() {
 fn test_SYN_3_renamed_branch_code_used_for_new_receipts() {
     let mut rig = Rig::at_t0();
     let before = rig.sell(1);
-    assert!(before.receipt_number.starts_with("B2-W"), "{}", before.receipt_number);
+    assert!(
+        before.receipt_number.starts_with("B2-W"),
+        "{}",
+        before.receipt_number
+    );
 
     // The owner renames the branch (Q-164); the counter takes it on its next sync.
     rig.server.with(|s| s.branch_code = Some("DHA".to_string()));
     rig.pos().sync().unwrap();
     let after = rig.sell(1);
-    assert!(after.receipt_number.starts_with("DHA-W"), "{}", after.receipt_number);
+    assert!(
+        after.receipt_number.starts_with("DHA-W"),
+        "{}",
+        after.receipt_number
+    );
     assert_eq!(
-        before.receipt_number.rsplit('-').next().unwrap().parse::<i64>().unwrap() + 1,
-        after.receipt_number.rsplit('-').next().unwrap().parse::<i64>().unwrap(),
+        before
+            .receipt_number
+            .rsplit('-')
+            .next()
+            .unwrap()
+            .parse::<i64>()
+            .unwrap()
+            + 1,
+        after
+            .receipt_number
+            .rsplit('-')
+            .next()
+            .unwrap()
+            .parse::<i64>()
+            .unwrap(),
         "the sequence carries on"
     );
 
     // The earlier bill keeps its number and is still found by it.
-    assert!(rig.pos().find_bill(&before.receipt_number).unwrap().is_some());
-    assert!(rig.pos().find_bill(&after.receipt_number).unwrap().is_some());
+    assert!(rig
+        .pos()
+        .find_bill(&before.receipt_number)
+        .unwrap()
+        .is_some());
+    assert!(rig
+        .pos()
+        .find_bill(&after.receipt_number)
+        .unwrap()
+        .is_some());
 }
 
 #[test]
