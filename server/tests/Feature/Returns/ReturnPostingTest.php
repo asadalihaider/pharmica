@@ -3,6 +3,7 @@
 namespace Tests\Feature\Returns;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
 use Tests\Support\CostingFixtures;
 use Tests\Support\DeviceFixtures;
@@ -107,6 +108,64 @@ class ReturnPostingTest extends TestCase
         // A walk-in cash sale has no customer and no udhaar.
         $walkIn = $this->postSale($this->w1, 2, 2, 200);
         $this->assertSame([null, 0], [$this->saleBillOf($walkIn['doc_id'])->customer_id, (int) $this->saleBillOf($walkIn['doc_id'])->udhaar_paisa]);
+    }
+
+    /**
+     * Sales posted before the returns tables existed get their bill and lines from a later
+     * migration, as posting would have written them, so they can be returned (RET-1; owner
+     * testing slice 12, 2026-12-15). Running it again adds nothing.
+     */
+    public function test_RET_1_sales_posted_before_returns_tables_are_backfilled(): void
+    {
+        $customer = $this->makeCustomer($this->acme, 'Imran');
+        $this->setCreditLimit($customer, 1_000_000);
+        $lineA = $this->saleLine($this->product['product_id'], $this->product['pack_id'], 10, ['line_amount_paisa' => 1000, 'discount_paisa' => 100]);
+        $lineB = $this->saleLine($this->product['product_id'], $this->product['pack_id'], 5, ['line_amount_paisa' => 500]);
+        $onKhata = $this->sale($this->w1, 1, [$lineA, $lineB], body: [
+            'customer' => $this->existingCustomer($customer),
+            'tenders' => [['method' => 'udhaar', 'amount_paisa' => 600], ['method' => 'cash', 'amount_paisa' => 800]],
+        ]);
+        $this->sendSale($this->w1, $onKhata)->assertOk();
+        $walkIn = $this->postSale($this->w1, 2, 2, 200);
+        $otherCounter = $this->postSale($this->w2, 1, 3, 300);
+
+        $columns = 'b.tenant_id, b.legal_entity_id, b.branch_id, b.document_id, b.doc_id, b.device_id, b.receipt_number, b.occurred_at,
+                    b.customer_id, b.total_paisa, b.udhaar_paisa, b.voided';
+        $lineColumns = 'b.doc_id, l.line_id, l.product_id, l.batch_id, l.pack_units, l.quantity_base_units, l.paid_paisa, l.cost_paisa,
+                        l.returned_base_units, l.returned_cost_paisa';
+        $snapshot = fn () => [
+            $this->fixture()->select("select {$columns} from sale_bills b order by b.doc_id"),
+            $this->fixture()->select("select {$lineColumns} from sale_lines l join sale_bills b on b.tenant_id = l.tenant_id and b.id = l.sale_bill_id order by b.doc_id, l.line_id"),
+        ];
+        [$bills, $lines] = $snapshot();
+        $this->assertCount(3, $bills);
+        $this->assertCount(4, $lines);
+
+        // As before the returns tables: two of the bills were never written; one already was.
+        $migration = $this->backfillMigration();
+        $this->fixture()->delete(
+            'delete from sale_lines where sale_bill_id in (select id from sale_bills where doc_id in (?, ?))',
+            [$onKhata['doc_id'], $otherCounter['doc_id']],
+        );
+        $this->fixture()->delete('delete from sale_bills where doc_id in (?, ?)', [$onKhata['doc_id'], $otherCounter['doc_id']]);
+        $this->fixture()->table('migrations')->where('migration', $migration)->delete();
+
+        $this->assertSame(0, Artisan::call('migrate', ['--database' => 'pgsql_owner', '--force' => true]), Artisan::output());
+
+        $this->assertEquals([$bills, $lines], $snapshot(), 'the bills and lines are as posting writes them, with no duplicates');
+        $this->assertNotNull($this->saleBillOf($walkIn['doc_id']));
+    }
+
+    private function backfillMigration(): string
+    {
+        $files = collect(glob(database_path('migrations/*.php')))
+            ->map(fn (string $path) => basename($path, '.php'))
+            ->filter(fn (string $name) => strcmp($name, '2026_12_15_000024_create_returns_tables') > 0 && str_contains($name, 'sale_bills'))
+            ->values()
+            ->all();
+        $this->assertCount(1, $files, 'one migration after the returns tables, with "sale_bills" in its file name, backfills them');
+
+        return $files[0];
     }
 
     public function test_RET_1_return_puts_units_into_quarantine_at_original_line_cost(): void
