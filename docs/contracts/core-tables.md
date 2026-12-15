@@ -1040,6 +1040,7 @@ Insert-only. One row per tenant per closed day (Q-185). Tenant-level, like `tena
 
 - Primary key `(tenant_id, window_date)`.
 - `sha256` = SHA-256 of `previous_sha256`, then the SHA-256 of each audit row's line in `id` order (rows with `occurred_at` in the window), then each `inbox.sha256` in `id` order (rows with `received_at` in the window). An audit row's line is the UTF-8 text PostgreSQL gives for `json_build_array(id, to_char(occurred_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US'), actor_user_id, staff_user_id, device_id, action, outcome, reason, subject_type, subject_id, before, after)::text`. This line is internal to the chain; it is not a document hash (TXN-2).
+- Index `inbox (tenant_id, received_at)` for the windows.
 - `audit:chain` (nightly, 02:15 Asia/Karachi) closes every day before today that has no window, oldest first, from the tenant's first audit or inbox row (or yesterday). Days with no rows are chained too. No lock is taken on writes.
 - `audit:verify` and the Audit page recompute every window and report the first that differs.
 
