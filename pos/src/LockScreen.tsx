@@ -5,6 +5,7 @@
 // wrong PINs. The PIN shows as six round dots drawn over one real PIN field, so typing, paste
 // and the number pad share one value.
 import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { ERROR_TOAST_MS } from "./fieldError";
 import { ROLE_LABELS } from "./format";
 import { useT } from "./i18n";
 import { photoSrc } from "./photo";
@@ -33,6 +34,9 @@ export function lockInitials(name: string): string {
   const letters = parts.length > 1 ? parts[0][0] + parts[1][0] : parts[0].slice(0, 2);
   return letters.toUpperCase();
 }
+
+/** The longest PIN (4 to 6 digits, Q-079). */
+const MAX_PIN = 6;
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -85,8 +89,29 @@ export function LockScreen({
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A refused PIN marks the PIN field until it is typed in again (LOC-2).
+  const [pinRefused, setPinRefused] = useState(false);
   const pinRef = useRef<HTMLInputElement>(null);
+  // Set at once, so a 6th digit and a click on Unlock never send the PIN twice.
+  const checking = useRef(false);
   const t = useT();
+
+  // An error hides by itself (LOC-2).
+  useEffect(() => {
+    if (error === null) return;
+    const timer = setTimeout(() => setError(null), ERROR_TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [error]);
+
+  useEffect(() => {
+    if (pinRefused) pinRef.current?.focus();
+  }, [pinRefused]);
+
+  function pinEdited() {
+    if (!pinRefused) return;
+    setPinRefused(false);
+    setError(null);
+  }
 
   useEffect(() => {
     let live = true;
@@ -104,25 +129,36 @@ export function LockScreen({
   }, [api]);
 
   function press(value: string) {
+    pinEdited();
     if (value === "clear") setPin("");
     else if (value === "back") setPin((p) => p.slice(0, -1));
-    else setPin((p) => (p.length < 6 ? p + value : p));
+    else if (pin.length < MAX_PIN) typed(pin + value);
     pinRef.current?.focus();
   }
 
-  async function unlock() {
-    if (busy || userId === "") return;
+  /** A new PIN as typed; the 6th digit, the longest PIN, tries to unlock at once (Q-161). */
+  function typed(next: string) {
+    setPin(next);
+    if (next.length === MAX_PIN) void unlock(next);
+  }
+
+  async function unlock(entered: string = pin) {
+    if (checking.current || userId === "") return;
+    checking.current = true;
     setBusy(true);
     setError(null);
     try {
       // The PIN goes exactly as typed: a leading 0 matters.
-      await api.unlock(Number(userId), pin);
+      await api.unlock(Number(userId), entered);
       setPin("");
       onUnlocked();
     } catch (e) {
       setPin("");
       setError(t("Not unlocked: {error}", { error: message(e) }));
+      setPinRefused(true);
+      pinRef.current?.focus();
     } finally {
+      checking.current = false;
       setBusy(false);
     }
   }
@@ -160,6 +196,7 @@ export function LockScreen({
                   setUserId(String(c.user_id));
                   setPin("");
                   setError(null);
+                  setPinRefused(false);
                   pinRef.current?.focus();
                 }}
                 style={personStyle(sel)}
@@ -207,23 +244,33 @@ export function LockScreen({
           <label style={{ position: "relative", display: "flex", gap: 14, padding: "4px 8px", cursor: "text" }}>
             <span className="sr-only">{t("PIN")}</span>
             {[0, 1, 2, 3, 4, 5].map((i) => (
-              <span key={i} aria-hidden="true" style={{ width: 16, height: 16, borderRadius: "50%", background: i < pin.length ? "#6D4AFF" : "transparent", boxShadow: "inset 0 0 0 2px #6D4AFF" }} />
+              <span key={i} aria-hidden="true" style={{ width: 16, height: 16, borderRadius: "50%", background: i < pin.length ? "#6D4AFF" : "transparent", boxShadow: `inset 0 0 0 2px ${pinRefused ? "#D6334F" : "#6D4AFF"}` }} />
             ))}
             <input
               ref={pinRef}
+              aria-invalid={pinRefused ? true : undefined}
+              aria-describedby={pinRefused ? "pin-error" : undefined}
               type="password"
               inputMode="numeric"
               autoComplete="off"
               autoFocus
-              maxLength={6}
+              maxLength={MAX_PIN}
               value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+              onChange={(e) => {
+                pinEdited();
+                typed(e.target.value.replace(/\D/g, "").slice(0, MAX_PIN));
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") void unlock();
               }}
               style={{ position: "absolute", inset: 0, width: "100%", height: "100%", padding: 0, margin: 0, opacity: 0, border: 0, background: "transparent", color: "transparent", caretColor: "transparent", cursor: "text" }}
             />
           </label>
+          {pinRefused && (
+            <span id="pin-error" className="field-error">
+              {t("Check the PIN and enter it again.")}
+            </span>
+          )}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10, width: "100%" }}>
             {KEYS.map((k) => (
               <button key={k.value} type="button" aria-label={/^\d$/.test(k.aria) ? k.aria : t(k.aria)} onClick={() => press(k.value)} style={{ height: 60, borderRadius: 14, border: 0, background: "#F6F7FB", fontSize: k.size, fontWeight: 500 }}>
@@ -235,9 +282,11 @@ export function LockScreen({
             type="button"
             onClick={() => void unlock()}
             disabled={busy}
-            style={{ width: "100%", height: 56, borderRadius: 14, border: 0, background: "#6D4AFF", boxShadow: "0 8px 18px rgba(109,74,255,.35)", color: "#FFFFFF", fontSize: 17, fontWeight: 600 }}
+            aria-busy={busy}
+            style={{ width: "100%", height: 56, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, borderRadius: 14, border: 0, background: busy ? "#8B72FF" : "#6D4AFF", boxShadow: "0 8px 18px rgba(109,74,255,.35)", color: "#FFFFFF", fontSize: 17, fontWeight: 600 }}
           >
-            {t("Unlock")}
+            {busy && <span data-testid="unlock-spinner" className="spinner" aria-hidden="true" />}
+            {busy ? t("Unlocking…") : t("Unlock")}
           </button>
           {error && (
             <p role="alert" style={{ margin: 0, fontSize: 13, color: "#D6334F", textAlign: "center" }}>

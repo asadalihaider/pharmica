@@ -18,6 +18,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open as chooseDirectory } from "@tauri-apps/plugin-dialog";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Bill, type BillDetail, type BillsApi, BillsScreen } from "./BillsScreen";
+import { type CustomerRow, type CustomersApi, CustomersScreen, type KhataPaymentDone, type KhataPaymentDraft } from "./CustomersScreen";
 import { backdropClose, useEscape, usePopoverDismiss } from "./dismiss";
 import { ROLE_LABELS, clockLabel, dateLabel, initialsOf, instantDateLabel, localYmd, shortRupees } from "./format";
 import { type Language, LanguageContext, translate } from "./i18n";
@@ -45,12 +46,12 @@ import {
   ShiftPanel,
   type ShiftSummary,
 } from "./ShiftPanel";
-import { type ShellStatus, StatusBanners } from "./StatusBanners";
+import { OldShiftBanner, type ShellStatus, StatusBanners } from "./StatusBanners";
 import { type TodaySales, TodaySalesModal } from "./TodaySalesModal";
 
 type Identity = { device_id: number; branch_code: string; device_code: string; install_epoch: number };
 
-type View = "sale" | "bills" | "shift";
+type View = "sale" | "bills" | "customers" | "shift";
 
 const utcOffsetMinutes = () => -new Date().getTimezoneOffset();
 
@@ -66,6 +67,12 @@ const billsApi: BillsApi = {
   bills: () => invoke<Bill[]>("bills"),
   detail: (docId: string) => invoke<BillDetail>("bill_detail", { docId }),
   reprint: (docId: string) => invoke<void>("reprint", { docId }),
+};
+
+const customersApi: CustomersApi = {
+  customers: () => invoke<CustomerRow[]>("customer_rows"),
+  recordKhataPayment: (payment: KhataPaymentDraft) =>
+    invoke<KhataPaymentDone>("record_khata_payment", { payment, utcOffsetMinutes: utcOffsetMinutes() }),
 };
 
 const shiftApi: ShiftApi = {
@@ -225,6 +232,8 @@ export function App() {
   const [medicinesOnScreen, setMedicinesOnScreen] = useState(DEFAULT_MEDICINES_ON_SCREEN);
   const [medicinesDraft, setMedicinesDraft] = useState(String(DEFAULT_MEDICINES_ON_SCREEN));
   const [view, setView] = useState<View>("sale");
+  // The Bills screen showing one customer's bills, from the Customers screen.
+  const [billsCustomer, setBillsCustomer] = useState<{ customer_id: number; name: string } | null>(null);
   const [railOpen, setRailOpen] = useState(true);
   const [accountOpen, setAccountOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
@@ -563,6 +572,17 @@ export function App() {
         </>
       ),
     },
+    {
+      id: "customers",
+      label: t("Customers"),
+      icon: (
+        <>
+          <circle cx="9" cy="8" r="4" />
+          <path d="M2 21c1-4 4-6 7-6s6 2 7 6" />
+          <path d="M16 3.5a4 4 0 0 1 0 8M18 15c2 .6 3.4 2.6 4 6" />
+        </>
+      ),
+    },
     { id: "shift", label: t("Shift"), icon: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /> },
   ];
 
@@ -587,7 +607,7 @@ export function App() {
         aria-label={t("Sync status")}
         aria-expanded={syncOpen}
         onClick={() => setSyncOpen((open) => !open)}
-        style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 500, border: 0, color: waiting ? "#B4580C" : "#0E8A5F", background: waiting ? "#FFF3E6" : "#E6F8F0", padding: view === "bills" ? "7px 12px" : "6px 12px", borderRadius: view === "bills" ? 10 : 999 }}
+        style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 500, border: 0, color: waiting ? "#B4580C" : "#0E8A5F", background: waiting ? "#FFF3E6" : "#E6F8F0", padding: view === "bills" || view === "customers" ? "7px 12px" : "6px 12px", borderRadius: view === "bills" || view === "customers" ? 10 : 999 }}
       >
         <span style={{ width: 7, height: 7, borderRadius: "50%", background: waiting ? "#F59E0B" : "#10B981" }} />
         {waiting ? t("{n} to upload", { n: waiting }) : syncedText}
@@ -705,7 +725,9 @@ export function App() {
   const subtitle =
     view === "bills"
       ? `${t("Counter {code}", { code: counter })} · ${t("reprint a receipt or start a return")}`
-      : `${t("Counter {code}", { code: counter })} · ${t("business date {date}", { date: dateLabel(businessDate) })}`;
+      : view === "customers"
+        ? t("Khata balances and payments")
+        : `${t("Counter {code}", { code: counter })} · ${t("business date {date}", { date: dateLabel(businessDate) })}`;
 
   const lockFooter = `${lastSync ? t("Synced {time}", { time: clockLabel(lastSync) }) : t("Not synced yet")} · ${shellStatus?.lease_lapsed ? t("licence lapsed") : t("licence valid")}`;
 
@@ -744,6 +766,7 @@ export function App() {
                 aria-current={view === v.id ? "page" : undefined}
                 onClick={() => {
                   setView(v.id);
+                  setBillsCustomer(null);
                   setSyncOpen(false);
                   setAccountOpen(false);
                   setLanguageOpen(false);
@@ -802,7 +825,7 @@ export function App() {
               </>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                <span style={{ fontSize: 19, fontWeight: 600 }}>{view === "bills" ? t("Bills") : t("Shift")}</span>
+                <span style={{ fontSize: 19, fontWeight: 600 }}>{view === "bills" ? t("Bills") : view === "customers" ? t("Customers") : t("Shift")}</span>
                 <span style={{ fontSize: 13, color: "#6B7187" }}>{subtitle}</span>
               </div>
             )}
@@ -871,6 +894,7 @@ export function App() {
             {accountButton}
           </header>
           {shellStatus && <StatusBanners status={shellStatus} />}
+          <OldShiftBanner businessDate={shift?.business_date ?? null} today={localYmd()} onOpenShift={() => setView("shift")} />
           <div className="content" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
             {/* Kept mounted on every screen, so the sale in progress is not lost. */}
             <div hidden={view !== "sale"} style={{ flex: 1, minHeight: 0, display: view === "sale" ? "flex" : undefined }}>
@@ -885,7 +909,17 @@ export function App() {
                 onSaved={onSaved}
               />
             </div>
-            {view === "bills" && <BillsScreen api={billsApi} refreshKey={syncCount} businessDate={businessDate} />}
+            {view === "bills" && <BillsScreen api={billsApi} refreshKey={syncCount} businessDate={businessDate} customer={billsCustomer} onClearCustomer={() => setBillsCustomer(null)} />}
+            {view === "customers" && (
+              <CustomersScreen
+                api={customersApi}
+                refreshKey={syncCount}
+                onSeeBills={(c) => {
+                  setBillsCustomer(c);
+                  setView("bills");
+                }}
+              />
+            )}
             {view === "shift" && <ShiftPanel api={panelApi} />}
           </div>
         </div>

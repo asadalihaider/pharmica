@@ -46,17 +46,18 @@ final class PostingRecorder
     }
 
     /**
-     * Creates the device document's documents row (Q-025).
+     * Creates the device document's documents row (Q-025), with the customer of a sale or khata
+     * payment (Q-158).
      *
      * @return object id, occurred_at, business_date, posted_at
      */
-    public function createDocument(Connection $db, object $row, object $document): object
+    public function createDocument(Connection $db, object $row, object $document, ?int $customerId = null): object
     {
         return $db->selectOne(
-            "insert into documents (tenant_id, legal_entity_id, branch_id, doc_type, source, inbox_id, occurred_at, business_date, posted_at)
-             values (?, ?, ?, ?, 'device', ?, ?, ?, now())
+            "insert into documents (tenant_id, legal_entity_id, branch_id, doc_type, source, inbox_id, occurred_at, business_date, posted_at, customer_id)
+             values (?, ?, ?, ?, 'device', ?, ?, ?, now(), ?)
              returning id, occurred_at, business_date, posted_at",
-            [$row->tenant_id, $row->legal_entity_id, $row->branch_id, $document->doc_type, $row->id, self::utc($document->occurred_at), $document->business_date],
+            [$row->tenant_id, $row->legal_entity_id, $row->branch_id, $document->doc_type, $row->id, self::utc($document->occurred_at), $document->business_date, $customerId],
         );
     }
 

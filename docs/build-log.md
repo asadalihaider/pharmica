@@ -19,11 +19,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 5b | Opening stock and counts | merged (85e369c) | |
 | 8 | Store setup | merged | |
 | 9 | POS screens | merged (asadalihaider/pharmica#14); manual acceptance pending | b6504e9 |
-| 10 | Customers by phone, promo codes, Urdu, own profile, pack names | PR open, branch `slice-10-customers-promo-urdu-profile-packs`; manual acceptance pending on Windows | |
+| 10 | Customers by phone, promo codes, Urdu, own profile, pack names | merged (asadalihaider/pharmica#15); manual acceptance pending on Windows | 0c0680c |
+| 11 | Counter error handling, customers and khata payments | PR open, waiting for owner review and merge; branch `slice-11-errors-customers-khata`; manual acceptance pending on Windows | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 10 (PR open). Next: slices 11 to 13 after the merge.
+Current slice: 11. Order after it (Q-157): returns, then the web back-office slices, then the prescription module. From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -872,3 +873,74 @@ Manual acceptance pending (Windows): Urdu right-to-left layout and font on a Win
 - Owner request (2026-12-14): quieter shift screen, grey-bordered inputs, smaller buttons, Reason as a drop-down (Q-155).
 - Owner request (2026-12-14): styled reason drop-down; Close shift and Open shift buttons beside their inputs (Q-156).
 - Result: PR open, waiting for the owner's review and merge. Manual acceptance pending on Windows (Urdu right-to-left and font; receipt with a bill name).
+
+### Slice 11: Counter error handling, customers and khata payments (Q-148, Q-157)
+
+Branch: `slice-11-errors-customers-khata`, base commit 0c0680c (main after PR #15). Built directly in the main session (Q-157): test-first with rule-ID names, contracts before code, small commits, owner tests on the dev server before the push and PR.
+
+#### Plan
+
+Owner answers Q-158 (195f896); contracts 9d16803: `khata_payment.schema.json` (version 1), `shift_close.v3.schema.json`, envelope and sync `doc_type` `khata_payment`, `documents.customer_id`, `shift_closings.khata_payment_count` and `khata_payment_totals`, column `UPDATE (name, phone, credit_limit_paisa)` on `customers`, flag `UNKNOWN_CUSTOMER` on khata payments. Rules: SYN-1 and SYN-6 amended for khata payments; LOC-2 (counter messages) added.
+
+- **Server:** decode and post `khata_payment` (negative khata entry, positive tender entry, suspense customer for an unknown one); `documents.customer_id` for sales with a customer and khata payments; shift_close version 3; web Customers resource for owners and managers (list with khata, limit and last bill; edit name, phone and limit in whole rupees; statement with running balance).
+- **Shell (Rust):** `record_khata_payment` (offline, signed, journal, receipt), balance shown = posted + own unposted udhaar − own unposted payments, refusal above it; shift totals and shift_close version 3; customers list for the Customers screen (last bill, alias from this counter's bills).
+- **POS (React):** Customers screen as Customers.dc.html (cards, search, rows, right panel, Take khata payment, Record payment, "See this customer's bills →" filtering Bills); closed shift shows khata payments; LOC-2 field errors across the counter.
+
+#### Approved test list
+
+Server (PHPUnit):
+- `test_ACC_1_khata_payment_accepted_at_stage_1`
+- `test_ACC_1_khata_payment_posts_negative_khata_entry_and_tender_entry` (cash and card with reference; document row `khata_payment` with `customer_id`; one transaction)
+- `test_ACC_1_khata_payment_unknown_customer_posts_against_suspense_flagged`
+- `test_ACC_1_khata_payment_above_balance_posts_as_sent`
+- `test_ACC_1_khata_payment_failing_schema_goes_to_review` (server copy is the contract byte for byte)
+- `test_ACC_1_khata_payment_resends_customer_in_credit_limits`
+- `test_ACC_1_sale_with_customer_records_document_customer_id`
+- `test_SYN_6_shift_close_v3_stored_with_khata_payments` (versions 1 and 2 keep nulls)
+- `test_ACC_1_back_office_customers_owner_and_manager_only`
+- `test_ACC_1_back_office_customer_list_shows_khata_limit_and_last_bill` (suspense not listed)
+- `test_ACC_1_back_office_customer_edit_changes_name_phone_and_limit` (digits only; rupees to paisa; re-sent in `credit_limits`)
+- `test_ACC_1_back_office_customer_phone_stays_unique`
+- `test_ACC_1_customer_app_role_updates_only_name_phone_and_limit`
+- `test_ACC_1_back_office_customer_statement_with_running_balance`
+
+Shell (cargo test, `tests/khata_payments.rs`; shift and clock tests updated to version 3):
+- `test_ACC_1_khata_payment_saved_signed_and_queued` (receipt printed with the balance after)
+- `test_ACC_1_khata_payment_refused_above_shown_balance`
+- `test_ACC_1_khata_payment_refused_for_unknown_or_unlinked_customer`
+- `test_ACC_4_khata_payment_non_cash_needs_reference`
+- `test_SYN_6_shift_close_v3_counts_khata_payments`
+- `test_ACC_1_customer_rows_for_customers_screen` (last bill and alias from this counter's bills; bills carry `customer_id`)
+
+POS (Vitest):
+- `test_ACC_1_customers_screen_cards_rows_and_panel`
+- `test_ACC_1_customers_screen_search_by_phone_or_name`
+- `test_ACC_1_take_khata_payment_records_and_shows_received`
+- `test_ACC_1_khata_payment_above_balance_refused_on_amount_field`
+- `test_ACC_4_khata_payment_transfer_needs_reference`
+- `test_ACC_1_see_customer_bills_filters_bills`
+- `test_SYN_6_closed_shift_shows_khata_payments`
+- `test_LOC_2_refusal_marks_field_red_with_message_and_focus` (reference, split amount, received, discount, promo, picker phone and name, PIN, cash counted, opening float, pay-out amount)
+- `test_LOC_2_error_toast_hides_after_six_seconds`
+- `test_LOC_2_error_clears_when_field_edited`
+
+Manual acceptance pending (Windows): khata payment receipt on the thermal printer.
+
+#### Result (2026-12-14)
+
+Built in the main session (Q-157). Tests fixed during the build: "Slice 11 tests (fix 1)" (server flag codes), "(fix 2)" (shell: sync before checking offline capture, the receipt's amount format, the last bill date from the held document), "(fix 3)" (import order).
+
+- Server: migration `2026_12_14_000023` (doc types, `documents.customer_id`, shift closing khata columns, app role UPDATE on customer name, phone and limit); `khata_payment` v1 and `shift_close` v3 decoding; `KhataPaymentPoster` (negative khata entry and tender entry, unknown customer to suspense with `UNKNOWN_CUSTOMER`); shared `CustomerResolver`; `CustomerAdmin` service; Filament Customers list, view (statement with running balance) and edit for owners and managers.
+- Shell: local schema v7; `record_khata_payment` (refused above the balance shown, non-cash needs a reference, signed and queued, receipt with the balance after, drawer kick for cash); `customer_rows`; shift closing v3 with khata payment count and totals, expected cash includes cash khata payments; Tauri commands `customer_rows` and `record_khata_payment`.
+- POS: Customers screen (cards, search, rows, panel, take khata payment, see the customer's bills); Bills filtered by customer with "Show all bills"; shift closing shows khata payments; LOC-2 field marks on the sale screen, picker, shift panel and lock screen, error toasts hide after 6 s or when the field is edited; Urdu text for the new strings.
+
+Checks: server 297 tests pass, pint, `rules:check` (32 required rules have tests) and migration checksums pass; shell `cargo fmt --check`, clippy and all cargo tests pass; POS 68 Vitest tests and `tsc --noEmit` pass.
+
+Owner testing on the dev server (2026-12-15):
+- The dev server's queue worker and scheduler were not running, so uploaded documents stayed unposted and counter-created customers never came back; started them as the runbook says (no code change).
+- Q-159: a shift left open over several days; the counter now warns, with a button to the Shift screen (`test_SYN_8_counter_warns_when_open_shift_is_from_an_earlier_day`).
+- Q-160: the Customers screen also lists customers created on this counter, marked "Waiting to sync", with no payment or bills link (`test_ACC_1_customer_rows_include_waiting_to_sync_customers`, `test_ACC_1_customers_screen_shows_waiting_to_sync_customers`).
+- Q-161: the 6th PIN digit unlocks; the Unlock button shows a spinner while checking (`test_SYN_7_sixth_pin_digit_unlocks_and_button_shows_working`).
+- Tests fixes 4 to 7 carry these tests; fix 6 updates the unlinked-customer test that Q-160 supersedes.
+
+Final checks: server 297 tests, pint, `rules:check` and migration checksums pass; shell 112 cargo tests, `cargo fmt --check` and clippy pass; POS 71 Vitest tests and `tsc --noEmit` pass. PR opened; manual acceptance pending on Windows (khata payment receipt on the thermal printer).

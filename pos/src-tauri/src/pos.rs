@@ -21,6 +21,9 @@ use crate::journal::{self, JournalStatus};
 use crate::keystore::KeyStore;
 use crate::lease::Lease;
 use crate::lock::{self, BackOff, Cashier, LockState};
+use std::collections::hash_map::Entry;
+use std::collections::HashMap;
+
 use crate::printer::{self, Printer, Receipt, ReceiptLine, ShiftSummary as PrintedShiftSummary};
 use crate::transport::{HttpRequest, Transport};
 use crate::volumes::{SystemVolumes, Volumes};
@@ -53,8 +56,12 @@ const CLOCK_TOLERANCE_MS: i64 = 10 * 60 * 1000;
 /// After a restart, a clock more than this far after the last server time looks wrong (Q-081).
 const CLOCK_AFTER_RESTART_MS: i64 = 14 * 86_400 * 1000;
 
-/// Shift closings are sent at shift_close schema_version 2 (shift_close.v2.schema.json, Q-081).
-const SHIFT_CLOSE_SCHEMA_VERSION: i64 = 2;
+/// Shift closings are sent at shift_close schema_version 3 (shift_close.v3.schema.json; version 2
+/// from slice 7, Q-081; 3 from slice 11, Q-158).
+const SHIFT_CLOSE_SCHEMA_VERSION: i64 = 3;
+
+/// How a khata is paid (khata_payment.schema.json, Q-158): never udhaar.
+const KHATA_PAYMENT_METHODS: [&str; 5] = ["cash", "card", "jazzcash", "easypaisa", "raast"];
 
 /// Medicines shown on the counter before a search, until the setting is changed (Q-136).
 const DEFAULT_MEDICINES_ON_SCREEN: i64 = 24;
@@ -293,6 +300,48 @@ pub struct PayoutInput {
     pub note: Option<String>,
 }
 
+/// A khata payment taken at the counter (khata_payment.schema.json; ACC-1, ACC-4, Q-158): cash,
+/// card or a transfer, with a reference for non-cash.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KhataPaymentInput {
+    pub cashier_user_id: i64,
+    pub customer_id: i64,
+    pub amount_paisa: i64,
+    pub method: String,
+    #[serde(default)]
+    pub reference: Option<String>,
+}
+
+/// A saved khata payment, with the balance the counter shows after it; `printed` is false when
+/// the receipt did not print (the payment stays saved).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct CompletedKhataPayment {
+    pub doc_id: String,
+    pub receipt_number: String,
+    pub device_sequence: i64,
+    pub balance_after_paisa: i64,
+    pub printed: bool,
+}
+
+/// One customer on the counter's Customers screen (Customers.dc.html, Q-158): a customer the
+/// server sent, with the balance the counter shows (posted, plus its own unposted udhaar, less its
+/// own unposted khata payments), its latest bill on this counter and the latest other name it was
+/// billed as here. A customer created here that the server has not sent yet has no customer_id,
+/// its client_uuid, `waiting_to_sync` and a limit and balance of 0 (Q-160).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct CustomerRow {
+    pub customer_id: Option<i64>,
+    pub client_uuid: Option<String>,
+    pub waiting_to_sync: bool,
+    pub name: String,
+    pub phone: Option<String>,
+    pub limit_paisa: i64,
+    pub balance_paisa: i64,
+    /// Business date (YYYY-MM-DD) of this counter's latest bill for the customer.
+    pub last_bill: Option<String>,
+    pub alias: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CompletedPayout {
     pub doc_id: String,
@@ -331,6 +380,9 @@ pub struct ShiftClosing {
     pub sale_count: i64,
     pub payout_total_paisa: i64,
     pub refund_total_paisa: i64,
+    /// The shift's khata payments (version 3, Q-158).
+    pub khata_payment_count: i64,
+    pub khata_payment_totals: Vec<TenderTotal>,
     /// False when the shift summary did not print; the closing stays saved (Q-146).
     pub printed: bool,
 }
@@ -366,6 +418,9 @@ pub struct Bill {
     pub methods: Vec<String>,
     /// The cashier's name from the cached cashiers, when known.
     pub cashier_name: Option<String>,
+    /// The bill's customer by server ID (a customer created here once linked); None for a
+    /// walk-in or an unlinked customer. For "See this customer's bills" (Q-158).
+    pub customer_id: Option<i64>,
 }
 
 /// One line of a held bill, for the Bills screen's detail (Q-137).
@@ -399,6 +454,9 @@ pub struct ShiftSummary {
     pub sale_count: i64,
     pub tender_totals: Vec<TenderTotal>,
     pub payout_total_paisa: i64,
+    /// Khata payments taken in the shift (Q-158); cash ones count in expected cash.
+    pub khata_payment_count: i64,
+    pub khata_payment_totals: Vec<TenderTotal>,
     pub expected_cash_paisa: i64,
 }
 
@@ -921,9 +979,31 @@ impl Pos {
                 item_count: list(body, "lines").count() as i64,
                 methods,
                 cashier_name,
+                customer_id: self.bill_customer_id(&body["customer"])?,
             });
         }
         Ok(bills)
+    }
+
+    /// A sale document's customer by server ID: the existing customer, or a customer created
+    /// here once linked; None for a walk-in or a customer not yet linked.
+    fn bill_customer_id(&self, customer: &Value) -> Result<Option<i64>, Error> {
+        if let Some(customer_id) = customer.get("customer_id").and_then(Value::as_i64) {
+            return Ok(Some(customer_id));
+        }
+        let Some(client_uuid) = customer.get("client_uuid").and_then(Value::as_str) else {
+            return Ok(None);
+        };
+        Ok(self
+            .db
+            .conn
+            .query_row(
+                "SELECT customer_id FROM local_customers WHERE client_uuid = ?1",
+                params![client_uuid],
+                |r| r.get::<_, Option<i64>>(0),
+            )
+            .optional()?
+            .flatten())
     }
 
     /// The name of a sale document's customer: inline for one created on a device, else the
@@ -1021,24 +1101,16 @@ impl Pos {
             return Ok(None);
         };
         let tender_totals = shift_tender_totals(&tx, &shift.shift_id)?;
+        let khata_payment_totals = shift_khata_payment_totals(&tx, &shift.shift_id)?;
         tx.commit()?;
-        let expected_cash_paisa = shift
-            .opening_float_paisa
-            .checked_add(
-                tender_totals
-                    .iter()
-                    .filter(|t| t.method == "cash")
-                    .map(|t| t.amount_paisa)
-                    .sum::<i64>(),
-            )
-            .and_then(|e| e.checked_sub(shift.payout_total_paisa))
-            .filter(|e| e.abs() <= MAX_MONEY)
-            .ok_or_else(|| Error::Invalid("expected cash out of range".into()))?;
+        let expected_cash_paisa = expected_cash(&shift, &tender_totals, &khata_payment_totals, 0)?;
         Ok(Some(ShiftSummary {
             opening_float_paisa: shift.opening_float_paisa,
             sale_count: shift.sale_count,
             tender_totals,
             payout_total_paisa: shift.payout_total_paisa,
+            khata_payment_count: shift.khata_payment_count,
+            khata_payment_totals,
             expected_cash_paisa,
         }))
     }
@@ -1225,6 +1297,252 @@ impl Pos {
         })
     }
 
+    /// Records a customer paying off their khata, as a signed document, offline like a sale
+    /// (ACC-1, ACC-4, SYN-1; khata_payment.schema.json; Q-158), then prints its receipt. Only a
+    /// customer the server sent can pay, and never more than the balance the counter shows. Cash
+    /// goes into the drawer and counts in the shift's expected cash. Never calls the transport.
+    pub fn record_khata_payment(
+        &mut self,
+        input: &KhataPaymentInput,
+    ) -> Result<CompletedKhataPayment, Error> {
+        let identity = self.require_identity()?;
+        let signing = self.signing_key()?;
+        self.admit_new_document()?;
+
+        if input.cashier_user_id < 1 {
+            return Err(Error::Invalid("cashier_user_id must be a server ID".into()));
+        }
+        if !(1..=MAX_MONEY).contains(&input.amount_paisa) {
+            return Err(Error::Invalid("Enter the payment in whole rupees.".into()));
+        }
+        let method = input.method.as_str();
+        if !KHATA_PAYMENT_METHODS.contains(&method) {
+            return Err(Error::Invalid(format!("unknown payment method {method}")));
+        }
+        let reference = if method == "cash" {
+            None
+        } else {
+            match input.reference.as_deref().map(str::trim) {
+                Some(r) if !r.is_empty() => Some(r.to_string()),
+                _ => {
+                    return Err(Error::Invalid(
+                        "A card or transfer needs its payment reference.".into(),
+                    ))
+                }
+            }
+        };
+        let customer: Option<(String, Option<String>)> = self
+            .db
+            .conn
+            .query_row(
+                "SELECT name, phone FROM credit_limits WHERE customer_id = ?1",
+                params![input.customer_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((customer_name, phone)) = customer else {
+            return Err(Error::Invalid(format!(
+                "customer {} is not known to this counter yet",
+                input.customer_id
+            )));
+        };
+        let shown = self.shown_balance(input.customer_id)?.unwrap_or(0);
+        if input.amount_paisa > shown {
+            return Err(Error::Invalid(format!(
+                "The payment is more than the khata balance ({}).",
+                printer::rupees(shown.max(0))
+            )));
+        }
+
+        let mut tender = json!({ "method": method });
+        if let Some(reference) = &reference {
+            tender["reference"] = json!(reference);
+        }
+        let body = json!({
+            "cashier_user_id": input.cashier_user_id,
+            "customer_id": input.customer_id,
+            "amount_paisa": input.amount_paisa,
+            "tender": tender,
+        });
+        let (customer_id, amount) = (input.customer_id, input.amount_paisa);
+
+        let saved = self.save_document(
+            &identity,
+            &signing,
+            ("khata_payment", 1),
+            true,
+            |_, _| Ok(body),
+            |tx, doc_id, shift| {
+                tx.execute(
+                    "INSERT INTO document_khata_payments (doc_id, customer_id, amount_paisa) VALUES (?1, ?2, ?3)",
+                    params![doc_id, customer_id, amount],
+                )?;
+                tx.execute(
+                    "UPDATE shifts SET khata_payment_count = khata_payment_count + 1 WHERE shift_id = ?1",
+                    params![shift.shift_id],
+                )?;
+                tx.execute(
+                    "INSERT INTO shift_khata_payments (shift_id, method, amount_paisa) VALUES (?1, ?2, ?3)
+                     ON CONFLICT (shift_id, method) DO UPDATE SET amount_paisa = amount_paisa + excluded.amount_paisa",
+                    params![shift.shift_id, method, amount],
+                )?;
+                Ok(())
+            },
+        )?;
+
+        // Written after the commit and before printing (SYN-2, Q-077).
+        self.journal(&journal::Entry {
+            doc_id: &saved.doc_id,
+            receipt_number: &saved.receipt_number,
+            business_date: &saved.shift.business_date,
+            bytes: &saved.bytes,
+            signature: &saved.signature,
+        })?;
+
+        let balance_after_paisa = self.shown_balance(customer_id)?.unwrap_or(0);
+        let cashier_name: Option<String> = self
+            .db
+            .conn
+            .query_row(
+                "SELECT name FROM cashiers WHERE user_id = ?1",
+                params![input.cashier_user_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let receipt = printer::KhataPaymentReceipt {
+            store_name: self.store_name()?,
+            receipt_number: saved.receipt_number.clone(),
+            business_date: saved.shift.business_date.clone(),
+            time: saved
+                .occurred_at
+                .get(11..16)
+                .unwrap_or_default()
+                .to_string(),
+            customer_name,
+            phone,
+            amount_paisa: amount,
+            method: method.to_string(),
+            reference,
+            balance_after_paisa,
+            cashier_name,
+        };
+        // Cash goes into the drawer.
+        let printed = self
+            .printer
+            .print(&printer::khata_payment_escpos(&receipt, method == "cash"))
+            .is_ok();
+
+        Ok(CompletedKhataPayment {
+            doc_id: saved.doc_id,
+            receipt_number: saved.receipt_number,
+            device_sequence: saved.device_sequence,
+            balance_after_paisa,
+            printed,
+        })
+    }
+
+    /// The customers the server sent, by name, for the counter's Customers screen (Q-158), with
+    /// the balance the counter shows, their latest bill on this counter and the latest other name
+    /// they were billed as here; with them, customers created here that no `credit_limits` item
+    /// has linked yet, waiting to sync, with nothing on khata (Q-160). Never calls the transport.
+    pub fn customer_rows(&self) -> Result<Vec<CustomerRow>, Error> {
+        let cached: Vec<(i64, String, Option<String>, i64)> = {
+            let mut stmt = self.db.conn.prepare(
+                "SELECT customer_id, name, phone, limit_paisa FROM credit_limits ORDER BY name COLLATE NOCASE, customer_id",
+            )?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
+
+        // This counter's bills, newest first: the latest date and other bill name per customer.
+        let mut last_bill: HashMap<i64, String> = HashMap::new();
+        let mut alias: HashMap<i64, String> = HashMap::new();
+        let mut waiting_last_bill: HashMap<String, String> = HashMap::new();
+        for doc in self.db.held_documents()?.into_iter().rev() {
+            if doc.doc_type != "sale" {
+                continue;
+            }
+            let json: Value = serde_json::from_slice(&doc.bytes)?;
+            let body = &json["body"];
+            let Some(customer_id) = self.bill_customer_id(&body["customer"])? else {
+                if let Some(client_uuid) =
+                    body["customer"].get("client_uuid").and_then(Value::as_str)
+                {
+                    waiting_last_bill
+                        .entry(client_uuid.to_string())
+                        .or_insert_with(|| string(&json, "business_date").unwrap_or_default());
+                }
+                continue;
+            };
+            last_bill
+                .entry(customer_id)
+                .or_insert_with(|| string(&json, "business_date").unwrap_or_default());
+            let own = cached
+                .iter()
+                .find(|c| c.0 == customer_id)
+                .map(|c| c.1.as_str());
+            if let (Some(name), Entry::Vacant(slot)) = (
+                body.get("bill_name")
+                    .and_then(Value::as_str)
+                    .filter(|n| Some(*n) != own),
+                alias.entry(customer_id),
+            ) {
+                slot.insert(name.to_string());
+            }
+        }
+
+        let cached_phones: Vec<String> = cached
+            .iter()
+            .filter_map(|c| c.2.as_deref().map(phone_digits))
+            .collect();
+        let mut rows = Vec::with_capacity(cached.len());
+        for (customer_id, name, phone, limit_paisa) in cached {
+            rows.push(CustomerRow {
+                customer_id: Some(customer_id),
+                client_uuid: None,
+                waiting_to_sync: false,
+                balance_paisa: self.shown_balance(customer_id)?.unwrap_or(0),
+                name,
+                phone,
+                limit_paisa,
+                last_bill: last_bill.remove(&customer_id),
+                alias: alias.remove(&customer_id),
+            });
+        }
+
+        // Created here, not linked yet; one whose phone the server already sent shows only once.
+        let local: Vec<(String, String, String)> = {
+            let mut stmt = self.db.conn.prepare(
+                "SELECT client_uuid, name, phone FROM local_customers WHERE customer_id IS NULL",
+            )?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        for (client_uuid, name, phone) in local {
+            if cached_phones.contains(&phone_digits(&phone)) {
+                continue;
+            }
+            rows.push(CustomerRow {
+                customer_id: None,
+                last_bill: waiting_last_bill.remove(&client_uuid),
+                client_uuid: Some(client_uuid),
+                waiting_to_sync: true,
+                name,
+                phone: Some(phone_digits(&phone)),
+                limit_paisa: 0,
+                balance_paisa: 0,
+                alias: None,
+            });
+        }
+        rows.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then(a.customer_id.cmp(&b.customer_id))
+        });
+        Ok(rows)
+    }
+
     /// Opens a shift with its opening float. At most one shift is open (SYN-6, Q-064). When the
     /// PC clock looks wrong nothing opens: `ClockConfirmationNeeded`, and the cashier confirms
     /// today's date with `open_shift_confirmed` (SYN-8, Q-081).
@@ -1348,19 +1666,14 @@ impl Pos {
             false,
             |tx, shift| {
                 let tender_totals = shift_tender_totals(tx, &shift.shift_id)?;
-                let cash: i64 = tender_totals
-                    .iter()
-                    .filter(|t| t.method == "cash")
-                    .map(|t| t.amount_paisa)
-                    .sum();
+                let khata_payment_totals = shift_khata_payment_totals(tx, &shift.shift_id)?;
                 let refund_total_paisa = 0;
-                let expected_cash_paisa = shift
-                    .opening_float_paisa
-                    .checked_add(cash)
-                    .and_then(|e| e.checked_sub(shift.payout_total_paisa))
-                    .and_then(|e| e.checked_sub(refund_total_paisa))
-                    .filter(|e| e.abs() <= MAX_MONEY)
-                    .ok_or_else(|| Error::Invalid("expected cash out of range".into()))?;
+                let expected_cash_paisa = expected_cash(
+                    shift,
+                    &tender_totals,
+                    &khata_payment_totals,
+                    refund_total_paisa,
+                )?;
                 let variance_paisa = counted_cash_paisa - expected_cash_paisa;
                 let body = json!({
                     "cashier_user_id": cashier_user_id,
@@ -1383,6 +1696,11 @@ impl Pos {
                         }
                         None => Value::Null,
                     },
+                    "khata_payment_count": shift.khata_payment_count,
+                    "khata_payment_totals": khata_payment_totals
+                        .iter()
+                        .map(|t| json!({ "method": t.method, "amount_paisa": t.amount_paisa }))
+                        .collect::<Vec<_>>(),
                 });
                 closing = Some(ShiftClosing {
                     doc_id: String::new(),
@@ -1396,6 +1714,8 @@ impl Pos {
                     sale_count: shift.sale_count,
                     payout_total_paisa: shift.payout_total_paisa,
                     refund_total_paisa,
+                    khata_payment_count: shift.khata_payment_count,
+                    khata_payment_totals,
                     printed: false,
                 });
                 Ok(body)
@@ -1426,6 +1746,12 @@ impl Pos {
                 .collect(),
             sale_count: closing.sale_count,
             payout_total_paisa: closing.payout_total_paisa,
+            khata_payment_count: closing.khata_payment_count,
+            khata_payments: closing
+                .khata_payment_totals
+                .iter()
+                .map(|t| (t.method.clone(), t.amount_paisa))
+                .collect(),
             expected_cash_paisa: closing.expected_cash_paisa,
             counted_cash_paisa: closing.counted_cash_paisa,
             variance_paisa: closing.variance_paisa,
@@ -1600,17 +1926,42 @@ impl Pos {
     }
 
     /// The device's own udhaar for the customer in documents above the posted-through mark,
-    /// not yet in the cached balance (SYN-1, Q-066).
+    /// less its own khata payments there, not yet in the cached balance (SYN-1, Q-066, Q-158).
     fn own_unposted_udhaar(&self, identity: &Identity, customer_id: i64) -> Result<i64, Error> {
         Ok(self.db.conn.query_row(
             "SELECT coalesce(sum(u.amount_paisa), 0)
-             FROM document_udhaar u
+             FROM (SELECT doc_id, amount_paisa FROM document_udhaar WHERE customer_id = ?1
+                   UNION ALL
+                   SELECT doc_id, -amount_paisa FROM document_khata_payments WHERE customer_id = ?1) u
              JOIN documents d ON d.doc_id = u.doc_id
              LEFT JOIN posted_through t ON t.device_id = ?2 AND t.install_epoch = d.install_epoch
-             WHERE u.customer_id = ?1 AND d.device_sequence > coalesce(t.device_sequence, 0)",
+             WHERE d.device_sequence > coalesce(t.device_sequence, 0)",
             params![customer_id, identity.device_id],
             |r| r.get(0),
         )?)
+    }
+
+    /// The khata balance the counter shows for a customer the server sent: the cached balance
+    /// plus this counter's unposted udhaar, less its unposted khata payments (Q-158). None for a
+    /// customer not in `credit_limits`.
+    fn shown_balance(&self, customer_id: i64) -> Result<Option<i64>, Error> {
+        let cached: Option<i64> = self
+            .db
+            .conn
+            .query_row(
+                "SELECT balance_paisa FROM credit_limits WHERE customer_id = ?1",
+                params![customer_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(balance) = cached else {
+            return Ok(None);
+        };
+        let unposted = match self.identity()? {
+            Some(identity) => self.own_unposted_udhaar(&identity, customer_id)?,
+            None => 0,
+        };
+        Ok(Some(balance.saturating_add(unposted)))
     }
 
     /// Builds, signs and saves one document in a single committed, fully synced transaction
@@ -1779,6 +2130,11 @@ impl Pos {
         )?;
         tx.execute(
             "DELETE FROM document_udhaar WHERE doc_id IN
+                (SELECT doc_id FROM documents WHERE acknowledged_at IS NOT NULL AND acknowledged_at < ?1)",
+            params![cutoff],
+        )?;
+        tx.execute(
+            "DELETE FROM document_khata_payments WHERE doc_id IN
                 (SELECT doc_id FROM documents WHERE acknowledged_at IS NOT NULL AND acknowledged_at < ?1)",
             params![cutoff],
         )?;
@@ -2701,6 +3057,7 @@ struct ShiftRow {
     opening_float_paisa: i64,
     sale_count: i64,
     payout_total_paisa: i64,
+    khata_payment_count: i64,
     /// (device time shown, confirmed date) when the cashier confirmed the date (Q-081).
     confirmation: Option<(String, String)>,
 }
@@ -2732,7 +3089,7 @@ fn open_shift_in(tx: &rusqlite::Transaction<'_>) -> Result<Option<ShiftRow>, Err
     Ok(tx
         .query_row(
             "SELECT shift_id, opened_at, business_date, opening_float_paisa, sale_count, payout_total_paisa,
-                    confirmed_device_time, confirmed_date
+                    confirmed_device_time, confirmed_date, khata_payment_count
              FROM shifts WHERE closing_doc_id IS NULL",
             [],
             |r| {
@@ -2745,6 +3102,7 @@ fn open_shift_in(tx: &rusqlite::Transaction<'_>) -> Result<Option<ShiftRow>, Err
                     opening_float_paisa: r.get(3)?,
                     sale_count: r.get(4)?,
                     payout_total_paisa: r.get(5)?,
+                    khata_payment_count: r.get(8)?,
                     confirmation: device_time.zip(date),
                 })
             },
@@ -2771,6 +3129,7 @@ fn new_shift_in(
         opening_float_paisa,
         sale_count: 0,
         payout_total_paisa: 0,
+        khata_payment_count: 0,
         confirmation,
     };
     let (confirmed_device_time, confirmed_date) = shift.confirmation.clone().unzip();
@@ -2804,6 +3163,54 @@ fn shift_tender_totals(
         }
     }
     Ok(totals)
+}
+
+/// The shift's khata payments per method used, in the schema's method order (Q-158).
+fn shift_khata_payment_totals(
+    tx: &rusqlite::Transaction<'_>,
+    shift_id: &str,
+) -> Result<Vec<TenderTotal>, Error> {
+    let mut totals = Vec::new();
+    for method in KHATA_PAYMENT_METHODS {
+        let amount: Option<i64> = tx
+            .query_row(
+                "SELECT amount_paisa FROM shift_khata_payments WHERE shift_id = ?1 AND method = ?2",
+                params![shift_id, method],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(amount_paisa) = amount.filter(|a| *a != 0) {
+            totals.push(TenderTotal {
+                method: method.to_string(),
+                amount_paisa,
+            });
+        }
+    }
+    Ok(totals)
+}
+
+/// Opening float + cash sale tenders + cash khata payments - pay-outs - refunds (SYN-6, Q-158).
+fn expected_cash(
+    shift: &ShiftRow,
+    tender_totals: &[TenderTotal],
+    khata_payment_totals: &[TenderTotal],
+    refund_total_paisa: i64,
+) -> Result<i64, Error> {
+    let cash = |totals: &[TenderTotal]| -> i64 {
+        totals
+            .iter()
+            .filter(|t| t.method == "cash")
+            .map(|t| t.amount_paisa)
+            .sum()
+    };
+    shift
+        .opening_float_paisa
+        .checked_add(cash(tender_totals))
+        .and_then(|e| e.checked_add(cash(khata_payment_totals)))
+        .and_then(|e| e.checked_sub(shift.payout_total_paisa))
+        .and_then(|e| e.checked_sub(refund_total_paisa))
+        .filter(|e| e.abs() <= MAX_MONEY)
+        .ok_or_else(|| Error::Invalid("expected cash out of range".into()))
 }
 
 /// The sale's tenders: as entered, or the whole total in cash (none for a zero total) when none

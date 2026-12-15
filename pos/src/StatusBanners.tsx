@@ -1,6 +1,7 @@
 // Banners for the shell's journal and licence lease (slice 7; SYN-2, SYN-4; Q-077, Q-078). A
 // missing or failing journal never blocks a sale; a lapsed lease blocks new sales until a sync.
 // A journal on this computer's own disk shows only in the sync popover (Q-143), not here.
+import { dateLabel } from "./format";
 import { useT } from "./i18n";
 
 export type ShellStatus = {
@@ -48,5 +49,19 @@ export function StatusBanners({ status }: { status: ShellStatus }) {
         </p>
       )}
     </>
+  );
+}
+
+/** SYN-8 (Q-159): the open shift is from an earlier day than the PC's. Selling is not blocked. */
+export function OldShiftBanner({ businessDate, today, onOpenShift }: { businessDate: string | null; today: string; onOpenShift(): void }) {
+  const t = useT();
+  if (businessDate === null || businessDate >= today) return null;
+  return (
+    <p className="banner" data-testid="old-shift-banner" role="status" style={{ display: "flex", alignItems: "center", gap: 12 }}>
+      <span style={{ flex: 1 }}>{t("This shift opened on {date}. Close it and open today's shift.", { date: dateLabel(businessDate) })}</span>
+      <button type="button" onClick={onOpenShift} style={{ height: 32, padding: "0 14px", border: 0, borderRadius: 8, background: "#6D4AFF", color: "#FFFFFF", fontSize: 13, fontWeight: 600 }}>
+        {t("Go to Shift")}
+      </button>
+    </p>
   );
 }

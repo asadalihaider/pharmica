@@ -86,6 +86,9 @@ pub struct ShiftSummary {
     pub takings: Vec<(String, i64)>,
     pub sale_count: i64,
     pub payout_total_paisa: i64,
+    /// Khata payments taken in the shift (Q-158): how many, and (method, amount).
+    pub khata_payment_count: i64,
+    pub khata_payments: Vec<(String, i64)>,
     pub expected_cash_paisa: i64,
     pub counted_cash_paisa: i64,
     pub variance_paisa: i64,
@@ -119,6 +122,12 @@ pub fn shift_summary_escpos(summary: &ShiftSummary) -> Vec<u8> {
     for (method, amount) in &summary.takings {
         lines.push(format!("  {}  {}", method_label(method), rupees(*amount)));
     }
+    if summary.khata_payment_count > 0 {
+        lines.push(format!("Khata payments ({})", summary.khata_payment_count));
+        for (method, amount) in &summary.khata_payments {
+            lines.push(format!("  {}  {}", method_label(method), rupees(*amount)));
+        }
+    }
     lines.push(format!("Pay-outs  {}", rupees(summary.payout_total_paisa)));
     lines.push(format!(
         "Expected cash  {}",
@@ -134,6 +143,67 @@ pub fn shift_summary_escpos(summary: &ShiftSummary) -> Vec<u8> {
         out.push(b'\n');
     }
     out.extend_from_slice(b"\n\n\x1dV\x42\x00"); // feed and cut
+    out
+}
+
+/// What a khata payment receipt shows (Q-158): in English, like every receipt (Q-130).
+pub struct KhataPaymentReceipt {
+    pub store_name: Option<String>,
+    pub receipt_number: String,
+    pub business_date: String,
+    /// `HH:MM`, local.
+    pub time: String,
+    pub customer_name: String,
+    pub phone: Option<String>,
+    pub amount_paisa: i64,
+    pub method: String,
+    pub reference: Option<String>,
+    /// The khata balance as the counter shows it after the payment.
+    pub balance_after_paisa: i64,
+    pub cashier_name: Option<String>,
+}
+
+/// ESC/POS bytes for a khata payment receipt; the cash drawer opens for a cash payment.
+pub fn khata_payment_escpos(receipt: &KhataPaymentReceipt, kick_drawer: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"\x1b@"); // initialise
+    out.extend_from_slice(b"\x1ba\x01"); // centre
+    if let Some(store) = &receipt.store_name {
+        out.extend_from_slice(format!("{}\n", ascii(store)).as_bytes());
+    }
+    out.extend_from_slice(b"KHATA PAYMENT\n");
+    out.extend_from_slice(format!("{}\n", receipt.receipt_number).as_bytes());
+    out.extend_from_slice(format!("{} {}\n", receipt.business_date, receipt.time).as_bytes());
+    out.extend_from_slice(b"\x1ba\x00"); // left
+    let mut lines = vec![format!("Customer: {}", ascii(&receipt.customer_name))];
+    if let Some(phone) = &receipt.phone {
+        lines.push(format!("Phone: {}", ascii(phone)));
+    }
+    lines.push(format!("PAID  {}", rupees(receipt.amount_paisa)));
+    match &receipt.reference {
+        Some(reference) => lines.push(format!(
+            "Paid by: {} ({})",
+            method_label(&receipt.method),
+            ascii(reference)
+        )),
+        None => lines.push(format!("Paid by: {}", method_label(&receipt.method))),
+    }
+    lines.push(format!(
+        "Khata balance now  {}",
+        rupees(receipt.balance_after_paisa)
+    ));
+    if let Some(cashier) = &receipt.cashier_name {
+        lines.push(format!("Cashier: {}", ascii(cashier)));
+    }
+    for line in lines {
+        out.extend_from_slice(line.as_bytes());
+        out.push(b'\n');
+    }
+    out.extend_from_slice(b"\n\n");
+    if kick_drawer {
+        out.extend_from_slice(b"\x1bp\x00\x19\xfa"); // cash drawer kick, pin 2
+    }
+    out.extend_from_slice(b"\x1dV\x42\x00"); // feed and cut
     out
 }
 

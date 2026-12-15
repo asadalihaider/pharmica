@@ -14,6 +14,7 @@
 // on the receipt printer, and when that fails (`printed` false) the toast says so and the closing
 // stands (Q-146).
 import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { ERROR_TOAST_MS, useFieldFault } from "./fieldError";
 import { timeLabel } from "./format";
 import { useT } from "./i18n";
 import { rupees } from "./SaleScreen";
@@ -32,6 +33,9 @@ export type ShiftClosing = {
   sale_count: number;
   payout_total_paisa: number;
   refund_total_paisa: number;
+  /** Khata payments taken in the shift (SYN-6, Q-158; shift_close v3): how many, and by method. */
+  khata_payment_count?: number;
+  khata_payment_totals?: { method: string; amount_paisa: number }[];
   /** False when the shift summary did not print; the closing stands (Q-146). */
   printed?: boolean;
 };
@@ -102,6 +106,8 @@ const card: CSSProperties = {
   boxShadow: "0 1px 2px rgba(30,34,53,.04)",
 };
 
+type Field = "float" | "date" | "payout" | "counted";
+
 // Labels in TAKINGS and PAYOUT_REASONS are English keys of the i18n table.
 function StatCard({ label, value, bg, stroke, icon }: { label: string; value: string; bg: string; stroke: string; icon: string }) {
   return (
@@ -144,12 +150,34 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<ShiftSummary | null>(null);
   const [toast, setToast] = useState<{ warn: boolean; text: string } | null>(null);
+  const fields = useFieldFault<Field>();
 
   useEffect(() => {
     if (toast === null) return;
     const timer = setTimeout(() => setToast(null), TOAST_MS);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  // An error hides by itself (LOC-2).
+  useEffect(() => {
+    if (error === null) return;
+    const timer = setTimeout(() => setError(null), ERROR_TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [error]);
+
+  /** A refusal because of one field: the field is marked and the message shown (LOC-2). */
+  function refuse(field: Field, text: string) {
+    setError(text);
+    fields.refuse(field, text);
+  }
+
+  /** Editing the field at fault clears its mark and the message (LOC-2). */
+  function edited(field: Field) {
+    if (fields.fault === field) {
+      fields.clear(field);
+      setError(null);
+    }
+  }
 
   // The pay-outs so far are read again whenever the shift changes or a pay-out is saved.
   useEffect(() => {
@@ -191,7 +219,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
   function open() {
     const amount = rupeesTyped(float === "" ? "0" : float, true);
     if (amount === null) {
-      setError(t("Enter the opening float in whole rupees."));
+      refuse("float", t("Enter the opening float in whole rupees."));
       return;
     }
     void run(async () => {
@@ -210,7 +238,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
   function confirmDate() {
     if (wrongClock === null) return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(confirmedDate)) {
-      setError(t("Enter today's date."));
+      refuse("date", t("Enter today's date."));
       return;
     }
     const { float: amount } = wrongClock;
@@ -224,7 +252,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
   function payout() {
     const amount = rupeesTyped(payoutAmount, false);
     if (amount === null) {
-      setError(t("Enter the pay-out amount in whole rupees."));
+      refuse("payout", t("Enter the pay-out amount in whole rupees."));
       return;
     }
     const draft: PayoutDraft = { amount_paisa: amount, reason };
@@ -242,7 +270,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
   function close() {
     const amount = rupeesTyped(counted, true);
     if (amount === null) {
-      setError(t("Enter the cash counted in whole rupees."));
+      refuse("counted", t("Enter the cash counted in whole rupees."));
       return;
     }
     const draft: CloseDraft = { counted_cash_paisa: amount };
@@ -272,6 +300,8 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
   const openingFloat = shift ? shift.opening_float_paisa : closing?.opening_float_paisa;
 
   const cashSales = closing ? (closing.tender_totals.find((t) => t.method === "cash")?.amount_paisa ?? 0) : 0;
+  const khataTotal = (closing?.khata_payment_totals ?? []).reduce((sum, x) => sum + x.amount_paisa, 0);
+  const cashKhata = closing?.khata_payment_totals?.find((x) => x.method === "cash")?.amount_paisa ?? 0;
   const variance = closing?.variance_paisa ?? 0;
   const varLabel = t(variance === 0 ? "Balanced" : variance < 0 ? "Short" : "Over");
   const varBg = variance === 0 ? "#E6F8F0" : variance < 0 ? "#FFF0F3" : "#FFF3E6";
@@ -304,7 +334,15 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
             <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
               <div style={{ width: 380, height: 52, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 14px", border: "1px solid #E3E6EF", borderRadius: 10, background: "#FFFFFF" }}>
                 <span style={{ fontSize: 20, fontWeight: 600, color: "#6B7187" }}>Rs</span>
-                <input id="counted" inputMode="numeric" value={counted} onChange={(e) => setCounted(e.target.value.replace(/\D/g, ""))} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
+                <input
+                  {...fields.marks("counted")}
+                  id="counted"
+                  inputMode="numeric"
+                  value={counted}
+                  onChange={(e) => {
+                    setCounted(e.target.value.replace(/\D/g, ""));
+                    edited("counted");
+                  }} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
               </div>
               <button
                 type="button"
@@ -315,6 +353,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
                 {t("Close shift and print summary")}
               </button>
             </div>
+            {fields.message("counted")}
           </div>
         )}
 
@@ -331,11 +370,19 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
                   <span style={{ fontWeight: 500 }}>{rupees(BigInt(closing.tender_totals.find((x) => x.method === row.method)?.amount_paisa ?? 0))}</span>
                 </div>
               ))}
+              {/* Khata payments are not takings: they pay off udhaar (SYN-6, Q-158). */}
+              <div data-testid="shift-khata" data-paisa={String(khataTotal)} style={{ display: "flex", justifyContent: "space-between", padding: "12px 22px", borderBottom: "1px solid #F0F1F6", fontSize: 15, background: "#F8F8FC" }}>
+                <span>
+                  {t("Khata payments")} <span style={{ color: "#6B7187" }}>· {closing.khata_payment_count ?? 0}</span>
+                </span>
+                <span style={{ fontWeight: 500 }}>{rupees(BigInt(khataTotal))}</span>
+              </div>
             </div>
             <div style={{ width: 360, borderLeft: "1px solid #ECEEF4", padding: "20px 22px", display: "flex", flexDirection: "column", gap: 10 }}>
               <span style={{ fontSize: 17, fontWeight: 600 }}>{t("Cash in drawer")}</span>
               <Row label={t("Opening float")} value={rupees(BigInt(closing.opening_float_paisa))} />
               <Row label={t("Cash sales")} value={`+ ${rupees(BigInt(cashSales))}`} />
+              {cashKhata !== 0 && <Row label={t("Cash khata payments")} value={`+ ${rupees(BigInt(cashKhata))}`} />}
               <Row label={t("Pay-outs")} value={`− ${rupees(BigInt(closing.payout_total_paisa))}`} />
               {closing.refund_total_paisa !== 0 && <Row label={t("Refunds")} value={`− ${rupees(BigInt(closing.refund_total_paisa))}`} />}
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 15, fontWeight: 600, paddingTop: 10, borderTop: "1px solid #ECEEF4" }}>
@@ -372,18 +419,36 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
             <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
               <div style={{ width: 380, height: 52, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 14px", border: "1px solid #E3E6EF", borderRadius: 10, background: "#FFFFFF" }}>
                 <span style={{ fontSize: 20, fontWeight: 600, color: "#6B7187" }}>Rs</span>
-                <input id="float" inputMode="numeric" placeholder="0" value={float} onChange={(e) => setFloat(e.target.value.replace(/\D/g, ""))} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
+                <input
+                  {...fields.marks("float")}
+                  id="float"
+                  inputMode="numeric"
+                  placeholder="0"
+                  value={float}
+                  onChange={(e) => {
+                    setFloat(e.target.value.replace(/\D/g, ""));
+                    edited("float");
+                  }} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
               </div>
               <button type="button" onClick={open} disabled={busy} style={{ height: 52, padding: "0 20px", borderRadius: 8, border: 0, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}>
                 {t("Open shift")}
               </button>
             </div>
+            {fields.message("float")}
             {wrongClock && (
               <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 14px", borderRadius: 12, background: "#FFF3E6", color: "#9A4A0A", fontSize: 14 }}>
                 <span>{t("The PC clock looks wrong: it shows {time}. Confirm today's date to open the shift.", { time: wrongClock.check.device_time })}</span>
                 <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, fontWeight: 500, color: "#4A5068" }}>
                   {t("Today's date")}
-                  <input type="date" value={confirmedDate} onChange={(e) => setConfirmedDate(e.target.value)} style={{ height: 44, width: 220, border: "1px solid #E3E6EF", borderRadius: 10, padding: "0 12px", fontSize: 15, background: "#FFFFFF" }} />
+                  <input
+                    {...fields.marks("date")}
+                    type="date"
+                    value={confirmedDate}
+                    onChange={(e) => {
+                      setConfirmedDate(e.target.value);
+                      edited("date");
+                    }} style={{ height: 44, width: 220, border: "1px solid #E3E6EF", borderRadius: 10, padding: "0 12px", fontSize: 15, background: "#FFFFFF" }} />
+                  {fields.message("date")}
                 </label>
                 <button type="button" onClick={confirmDate} disabled={busy} style={{ alignSelf: "flex-start", height: 44, padding: "0 20px", borderRadius: 12, border: 0, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}>
                   {t("Confirm date")}
@@ -409,8 +474,17 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
         </label>
         <div style={{ height: 44, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, padding: "0 12px", border: "1px solid #E3E6EF", borderRadius: 8, background: "#FFFFFF" }}>
           <span style={{ fontSize: 17, fontWeight: 600, color: "#6B7187" }}>Rs</span>
-          <input id="pamount" inputMode="numeric" value={payoutAmount} onChange={(e) => setPayoutAmount(e.target.value.replace(/\D/g, ""))} style={{ width: "100%", minWidth: 0, border: 0, background: "transparent", fontSize: 20, fontWeight: 600 }} />
+          <input
+            {...fields.marks("payout")}
+            id="pamount"
+            inputMode="numeric"
+            value={payoutAmount}
+            onChange={(e) => {
+              setPayoutAmount(e.target.value.replace(/\D/g, ""));
+              edited("payout");
+            }} style={{ width: "100%", minWidth: 0, border: 0, background: "transparent", fontSize: 20, fontWeight: 600 }} />
         </div>
+        {fields.message("payout")}
         {/* A styled drop-down instead of a grid of buttons (Q-155, Q-156). */}
         <label htmlFor="preason" style={{ marginTop: 4, fontSize: 13, fontWeight: 500 }}>
           {t("Reason")}

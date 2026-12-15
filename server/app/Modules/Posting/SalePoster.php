@@ -40,6 +40,7 @@ final class SalePoster
         private readonly KhataLedger $khata,
         private readonly CostLedger $costs,
         private readonly CountAdjustments $counts,
+        private readonly CustomerResolver $customers,
     ) {}
 
     /**
@@ -50,11 +51,12 @@ final class SalePoster
      */
     public function post(Connection $db, object $row, object $document, array $streamFlags): string
     {
-        $documentRow = $this->recorder->createDocument($db, $row, $document);
         $flags = $streamFlags;
         $body = $document->body;
 
+        // The sale's customer goes on its documents row for the web's last bill (Q-158).
         $customer = $this->customerFor($db, $row, $body->customer ?? null, $flags);
+        $documentRow = $this->recorder->createDocument($db, $row, $document, $customer === null ? null : (int) $customer->id);
 
         $movements = [];
         foreach ($body->lines as $line) {
@@ -163,19 +165,7 @@ final class SalePoster
             return $this->offlineCustomer($db, $row, $customer);
         }
 
-        $known = $db->selectOne(
-            'select id, legal_entity_id, branch_id, credit_limit_paisa from customers where id = ?',
-            [(int) $customer->customer_id],
-        );
-
-        if ($known !== null) {
-            return $known;
-        }
-
-        $suspense = $this->suspenseCustomer($db, $row);
-        $flags[] = [null, 'UNKNOWN_CUSTOMER', ['customer_id' => (int) $customer->customer_id, 'suspense_customer_id' => (int) $suspense->id]];
-
-        return $suspense;
+        return $this->customers->existing($db, $row, (int) $customer->customer_id, $flags);
     }
 
     /**
@@ -236,23 +226,6 @@ final class SalePoster
         }
 
         return $db->selectOne('select id from products where is_suspense')->id;
-    }
-
-    /**
-     * Gets or creates the tenant's suspense customer inside the posting transaction, with the
-     * legal entity and branch of the document being posted. Concurrent postings create exactly
-     * one: the insert waits on the per-tenant partial unique index (Q-046).
-     */
-    private function suspenseCustomer(Connection $db, object $row): object
-    {
-        $db->insert(
-            "insert into customers (tenant_id, legal_entity_id, branch_id, name, credit_limit_paisa, is_suspense)
-             values (?, ?, ?, 'Suspense customer', 0, true)
-             on conflict (tenant_id) where is_suspense do nothing",
-            [$row->tenant_id, $row->legal_entity_id, $row->branch_id],
-        );
-
-        return $db->selectOne('select id, legal_entity_id, branch_id, credit_limit_paisa from customers where is_suspense');
     }
 
     /** The batch is recorded only when the line names this branch's batch of the same product. */

@@ -12,9 +12,10 @@ use crate::keystore::SystemKeyStore;
 use crate::printer::Printer;
 use crate::transport::HttpTransport;
 use crate::{
-    Bill, BillDetail, BillDiscount, Cashier, CatalogPack, ClockCheck, CompletedPayout,
-    CustomerInput, CustomerSummary, Identity, PayoutInput, Pos, PromoCode, SaleInput,
-    SaleLineInput, Shift, ShiftClosing, ShiftSummary, TenderInput, TodaySales,
+    Bill, BillDetail, BillDiscount, Cashier, CatalogPack, ClockCheck, CompletedKhataPayment,
+    CompletedPayout, CustomerInput, CustomerRow, CustomerSummary, Identity, KhataPaymentInput,
+    PayoutInput, Pos, PromoCode, SaleInput, SaleLineInput, Shift, ShiftClosing, ShiftSummary,
+    TenderInput, TodaySales,
 };
 
 type Shell = Arc<Mutex<Pos>>;
@@ -49,6 +50,17 @@ struct PayoutDraft {
     reason: String,
     #[serde(default)]
     note: Option<String>,
+}
+
+/// A khata payment from the Customers screen (SYN-1, Q-158).
+#[derive(Deserialize)]
+struct KhataPaymentDraft {
+    cashier_user_id: Option<i64>,
+    customer_id: i64,
+    amount_paisa: i64,
+    method: String,
+    #[serde(default)]
+    reference: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -232,6 +244,31 @@ async fn record_payout(
             note: payout.note,
         };
         pos.record_payout(&input)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn customer_rows(shell: tauri::State<'_, Shell>) -> Result<Vec<CustomerRow>, String> {
+    with_shell(shell.inner().clone(), |pos| pos.customer_rows()).await
+}
+
+#[tauri::command]
+async fn record_khata_payment(
+    shell: tauri::State<'_, Shell>,
+    payment: KhataPaymentDraft,
+    utc_offset_minutes: i32,
+) -> Result<CompletedKhataPayment, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.set_utc_offset_minutes(utc_offset_minutes);
+        let input = KhataPaymentInput {
+            cashier_user_id: cashier(payment.cashier_user_id, pos)?,
+            customer_id: payment.customer_id,
+            amount_paisa: payment.amount_paisa,
+            method: payment.method,
+            reference: payment.reference,
+        };
+        pos.record_khata_payment(&input)
     })
     .await
 }
@@ -481,6 +518,8 @@ pub fn run() {
             search_customers,
             create_customer,
             record_payout,
+            customer_rows,
+            record_khata_payment,
             open_shift,
             current_shift,
             close_shift,

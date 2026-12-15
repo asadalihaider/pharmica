@@ -14,7 +14,7 @@ A flag never blocks posting. A flagged document posts and its `document_postings
 |---|---|---|---|---|
 | `SEQUENCE_GAP` | A device's sequence (within one install epoch) has a gap that has not filled after the timeout; posting continues past it | any device document | document | TXN-1 |
 | `UNKNOWN_PRODUCT` | A line references a product the server does not know; the line posts against a suspense product | sale | line | TXN-1 |
-| `UNKNOWN_CUSTOMER` | The document references a customer the server does not know; it posts against a suspense customer | sale | document | TXN-1 |
+| `UNKNOWN_CUSTOMER` | The document references a customer the server does not know; it posts against a suspense customer | sale, khata_payment (Q-158) | document | TXN-1 |
 | `DUPLICATE_RECEIPT_NUMBER` | A receipt number already posted for the tenant arrives on a different document; it still posts | sale | document | SYN-3 |
 | `SEQUENCE_FORK` | Two different documents arrive for the same (device, install epoch, sequence). Stage 2 posts them in inbox order (`inbox.id`); the first posts normally and every later one posts with this flag, `details` `{"other_doc_id": …, "other_inbox_id": …}` naming the first. The first document is never changed (Q-080) | any device document | document | SYN-7 (Q-080) |
 | `NEGATIVE_STOCK` | A sale line posts below zero saleable stock without an override or sell-through, whether captured offline or from two online counters racing; it still posts. Not raised for an uncounted product, whose quantity is unknown (STK-7, Q-097) | sale | line | STK-5, STK-7, TXN-1 (Q-097) |

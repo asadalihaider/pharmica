@@ -3,6 +3,7 @@
 namespace App\Providers\Filament;
 
 use App\Filament\Pages\StoreSettings;
+use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Devices\DeviceResource;
 use App\Filament\Resources\OpeningStocks\OpeningStockResource;
 use App\Filament\Resources\Products\ProductResource;
@@ -56,6 +57,7 @@ class AdminPanelProvider extends PanelProvider
                 DeviceResource::class,
                 ProductResource::class,
                 PromoCodeResource::class,
+                CustomerResource::class,
             ])
             ->middleware([
                 DisableBladeIconComponents::class,

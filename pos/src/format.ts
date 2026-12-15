@@ -10,6 +10,22 @@ export function dateLabel(ymd: string): string {
   return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1] ?? m[2]} ${m[1]}`;
 }
 
+/** "2026-12-13" as "13 Dec", as the design's Last bill column; anything else unchanged. */
+export function dayMonthLabel(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd);
+  if (!m) return ymd;
+  return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1] ?? m[2]}`;
+}
+
+/** Paisa as "Rs 19,200.00", with thousands grouped (the Customers screen); integer arithmetic only. */
+export function groupedRupees(paisa: number | bigint): string {
+  const p = BigInt(paisa);
+  const neg = p < 0n;
+  const abs = neg ? -p : p;
+  const whole = (abs / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${neg ? "-" : ""}Rs ${whole}.${String(abs % 100n).padStart(2, "0")}`;
+}
+
 /** The local time written in an RFC 3339 string ("2026-12-13T12:41:05+05:00") as "12:41 pm". */
 export function timeLabel(rfc3339: string): string {
   const m = /T(\d{2}):(\d{2})/.exec(rfc3339);

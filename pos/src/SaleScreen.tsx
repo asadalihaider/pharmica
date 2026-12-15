@@ -18,6 +18,7 @@
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { backdropClose, useEscape } from "./dismiss";
+import { ERROR_TOAST_MS, useFieldFault } from "./fieldError";
 import { localYmd } from "./format";
 import { type Translate, useT } from "./i18n";
 import { unitWord, unitWordPlural } from "./units";
@@ -81,6 +82,9 @@ export type SaleDraft = {
 };
 
 export type Completed = { receipt_number: string; printed: boolean };
+
+/** Why the bill cannot be paid yet, and the field it is about (LOC-2). */
+type Refusal = { refused: string; field?: string };
 
 export type SaleApi = {
   catalog(): Promise<CatalogPack[]>;
@@ -447,8 +451,10 @@ export function SaleScreen({
   const [promoCodes, setPromoCodes] = useState<PromoCode[]>([]);
   const [promoInput, setPromoInput] = useState("");
   const [promo, setPromo] = useState<PromoCode | null>(null);
-  const [promoError, setPromoError] = useState(false);
   const [pickerError, setPickerError] = useState<string | null>(null);
+  // The field a refusal is about (LOC-2): discount, reference, received, promo, newName,
+  // amount-<split id> or reference-<split id>.
+  const fields = useFieldFault<string>();
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -474,12 +480,20 @@ export function SaleScreen({
     };
   }, [api]);
 
-  // A saved bill's toast hides by itself after a few seconds; errors stay until closed (Q-143).
+  // A saved bill's toast hides by itself after a few seconds (Q-143), an error after 6 seconds
+  // (LOC-2); a warning stays until closed.
   useEffect(() => {
-    if (toast === null || toast.kind !== "ok") return;
-    const timer = setTimeout(() => setToast((current) => (current === toast ? null : current)), TOAST_MS);
+    if (toast === null || toast.kind === "warn") return;
+    const timer = setTimeout(() => setToast((current) => (current === toast ? null : current)), toast.kind === "ok" ? TOAST_MS : ERROR_TOAST_MS);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  /** Editing the field at fault clears its mark and the error toast (LOC-2). */
+  function edited(field: string) {
+    if (fields.fault !== field) return;
+    fields.clear(field);
+    setToast((current) => (current?.kind === "error" ? null : current));
+  }
 
   // Search as the cashier types (Q-150): with digits it is a phone search from 4 digits, else a
   // name search from 2 letters; nothing is searched below that.
@@ -576,7 +590,7 @@ export function SaleScreen({
   function clearPromo() {
     setPromoInput("");
     setPromo(null);
-    setPromoError(false);
+    fields.clear("promo");
   }
 
   /** Applies the typed code when the store has it, active, on the bill's business date (Q-129, Q-149). */
@@ -586,10 +600,10 @@ export function SaleScreen({
     if (found && found.active && found.valid_from <= today && today <= found.valid_to) {
       setPromo(found);
       setPromoInput(found.code);
-      setPromoError(false);
+      fields.clear("promo");
     } else {
       setPromo(null);
-      setPromoError(true);
+      fields.refuse("promo", t("That code is not valid."));
     }
   }
 
@@ -658,6 +672,7 @@ export function SaleScreen({
     setBillNameInput("");
     setNewName("");
     setPickerError(null);
+    fields.clear("newName");
   }
 
   useEscape(pickerOpen, closePicker);
@@ -666,7 +681,9 @@ export function SaleScreen({
   const shownResults = searchable && searchedFor === queryText ? customerResults : [];
   const noOneFound = phoneSearch && queryDigits.length >= NEW_CUSTOMER_DIGITS && searchedFor === queryText && customerResults.length === 0;
   const creating = noOneFound && MOBILE_PHONE.test(queryDigits);
-  const badPhone = noOneFound && !creating;
+  // A full number that is not a mobile number is marked at once, before the search returns (LOC-2).
+  const phoneWrong = phoneSearch && queryDigits.length >= NEW_CUSTOMER_DIGITS && (!queryDigits.startsWith("03") || queryDigits.length > 11);
+  const badPhone = (noOneFound && !creating) || phoneWrong;
 
   async function useCustomer() {
     setPickerError(null);
@@ -674,6 +691,7 @@ export function SaleScreen({
       if (!api.createCustomer) return;
       if (newName.trim() === "") {
         setPickerError(t("Enter the new customer's name."));
+        fields.refuse("newName", t("Enter the new customer's name."));
         return;
       }
       try {
@@ -729,15 +747,16 @@ export function SaleScreen({
   }
 
   /** The draft, or why the bill cannot be paid yet. Nothing is sent when it is refused. */
-  function buildDraft(): SaleDraft | string {
-    if (priced.some((l) => l.base === null)) return t("Enter a whole quantity of 1 or more for every medicine.");
-    if (!discountValid) return t("Enter the discount as a whole number.");
+  function buildDraft(): SaleDraft | Refusal {
+    const no = (text: string, field?: string): Refusal => ({ refused: text, field });
+    if (priced.some((l) => l.base === null)) return no(t("Enter a whole quantity of 1 or more for every medicine."));
+    if (!discountValid) return no(t("Enter the discount as a whole number."), "discount");
     let billDiscount: BillDiscount | undefined;
     if (typedDiscount !== null && typedDiscount > 0) {
-      if (discountInPercent && typedDiscount > 100) return t("A discount above 100% is not possible.");
+      if (discountInPercent && typedDiscount > 100) return no(t("A discount above 100% is not possible."), "discount");
       // discount x 100 > subtotal x limit (PRM-2): refused on the counter, as the shell does.
       if (discountPaisa > subtotal || discountPaisa * 100n > subtotal * BigInt(maxDiscountPercent)) {
-        return t("The discount is above the store's limit of {n}%. A manager must approve more.", { n: maxDiscountPercent });
+        return no(t("The discount is above the store's limit of {n}%. A manager must approve more.", { n: maxDiscountPercent }), "discount");
       }
       billDiscount = discountInPercent
         ? { kind: "percent", percent: typedDiscount }
@@ -745,30 +764,30 @@ export function SaleScreen({
     }
 
     const tenders: Tender[] = [];
-    if (splitChange > cashSplits) return t("The payments add up to more than the bill. Change can only be given from a cash payment.");
+    if (splitChange > cashSplits) return no(t("The payments add up to more than the bill. Change can only be given from a cash payment."));
     if (firstAmount > 0n) {
       const amount_paisa = Number(firstAmount);
       if (method === "credit") {
-        if (customer === null) return t("Credit needs a customer. Pick one at the top.");
+        if (customer === null) return no(t("Credit needs a customer. Pick one at the top."));
         tenders.push({ method: "udhaar", amount_paisa });
       } else if (method === "cash") {
         tenders.push({ method: "cash", amount_paisa });
       } else {
         const ref = reference.trim();
-        if (ref === "") return t("A card or transfer needs its payment reference.");
+        if (ref === "") return no(t("A card or transfer needs its payment reference."), "reference");
         tenders.push({ method: method === "card" ? "card" : wallet, amount_paisa, reference: ref });
       }
     }
-    if (receivedPaisa !== null && receivedPaisa < cashPart) return t("The cash received is less than the cash due.");
+    if (receivedPaisa !== null && receivedPaisa < cashPart) return no(t("The cash received is less than the cash due."), "received");
     for (const [i, s] of splits.entries()) {
       const rupeesTyped = wholeNumber(s.amount);
-      if (rupeesTyped === null || rupeesTyped < 1) return t("Enter the amount of payment {n} in whole rupees.", { n: i + 2 });
+      if (rupeesTyped === null || rupeesTyped < 1) return no(t("Enter the amount of payment {n} in whole rupees.", { n: i + 2 }), `amount-${s.id}`);
       // The change comes out of the cash payment, so the cash tender is what the shop keeps (Q-151).
       const kept = s.method === "cash" ? rupeesTyped * 100 - Number(splitChange) : rupeesTyped * 100;
       if (kept === 0) continue;
       const tender: Tender = { method: s.method, amount_paisa: kept };
       if (s.method !== "cash") {
-        if (s.reference.trim() === "") return t("Payment {n} needs its payment reference.", { n: i + 2 });
+        if (s.reference.trim() === "") return no(t("Payment {n} needs its payment reference.", { n: i + 2 }), `reference-${s.id}`);
         tender.reference = s.reference.trim();
       }
       tenders.push(tender);
@@ -782,7 +801,7 @@ export function SaleScreen({
       tenders.unshift({ method: "cash", amount_paisa: cashTotal });
     }
     const methodsUsed = tenders.map((t) => t.method);
-    if (new Set(methodsUsed).size !== methodsUsed.length) return t("Each payment method can be used only once on a bill. Remove the repeated payment.");
+    if (new Set(methodsUsed).size !== methodsUsed.length) return no(t("Each payment method can be used only once on a bill. Remove the repeated payment."));
 
     const draft: SaleDraft = {
       lines: priced.map((l) => ({ pack_id: l.unit!.pack.pack_id, quantity_base_units: l.base! })),
@@ -804,8 +823,10 @@ export function SaleScreen({
     if (lines.length === 0 || saving || leaseLapsed) return;
     setToast(null);
     const draft = buildDraft();
-    if (typeof draft === "string") {
-      setToast({ kind: "error", text: draft });
+    if ("refused" in draft) {
+      setToast({ kind: "error", text: draft.refused });
+      if (draft.field !== undefined) fields.refuse(draft.field, draft.refused);
+      else fields.clear();
       return;
     }
     setSaving(true);
@@ -1089,18 +1110,49 @@ export function SaleScreen({
                 <label htmlFor="received" style={{ whiteSpace: "nowrap" }}>
                   {t("Received Rs")}
                 </label>
-                <input size={4} id="received" inputMode="numeric" disabled={hasSplits} value={hasSplits ? "0" : received} onChange={(e) => setReceived(e.target.value.replace(/\D/g, ""))} style={{ ...boxInput, textAlign: "right", paddingRight: 6, color: hasSplits ? "#A3A8BA" : undefined, cursor: hasSplits ? "not-allowed" : undefined }} />
+                <input
+                  {...fields.marks("received")}
+                  size={4}
+                  id="received"
+                  inputMode="numeric"
+                  disabled={hasSplits}
+                  value={hasSplits ? "0" : received}
+                  onChange={(e) => {
+                    setReceived(e.target.value.replace(/\D/g, ""));
+                    edited("received");
+                  }} style={{ ...boxInput, textAlign: "right", paddingRight: 6, color: hasSplits ? "#A3A8BA" : undefined, cursor: hasSplits ? "not-allowed" : undefined }} />
               </div>
             )}
             {(method === "card" || method === "transfer") && (
               <div style={box}>
-                <input size={4} aria-label={t("Payment reference")} placeholder={t("Transaction ID")} value={reference} onChange={(e) => setReference(e.target.value)} style={boxInput} />
+                <input
+                  {...fields.marks("reference")}
+                  size={4}
+                  aria-label={t("Payment reference")}
+                  placeholder={t("Transaction ID")}
+                  value={reference}
+                  onChange={(e) => {
+                    setReference(e.target.value);
+                    edited("reference");
+                  }}
+                  style={boxInput}
+                />
               </div>
             )}
             {method === "credit" && <div style={{ ...box, background: "#F8F8FC" }}>{t("On khata")}</div>}
             <div style={box}>
               <label htmlFor="disc">{t("Discount")}</label>
-              <input size={4} id="disc" inputMode="numeric" placeholder="0" value={discount} onChange={(e) => setDiscount(e.target.value.replace(/\D/g, ""))} style={{ ...boxInput, textAlign: "right" }} />
+              <input
+                {...fields.marks("discount")}
+                size={4}
+                id="disc"
+                inputMode="numeric"
+                placeholder="0"
+                value={discount}
+                onChange={(e) => {
+                  setDiscount(e.target.value.replace(/\D/g, ""));
+                  edited("discount");
+                }} style={{ ...boxInput, textAlign: "right" }} />
               <div style={{ display: "flex", background: "#F1F2F7", borderRadius: 7, padding: 2 }}>
                 <button type="button" aria-pressed={!discountInPercent} onClick={() => setDiscountInPercent(false)} style={seg(!discountInPercent)}>
                   Rs
@@ -1111,16 +1163,19 @@ export function SaleScreen({
               </div>
             </div>
           </div>
-          <div style={{ ...box, borderColor: promoError ? "#F3A3B3" : promo !== null ? "#9FE0C4" : "#E3E6EF" }}>
+          {fields.message("received")}
+          {fields.message("reference")}
+          {fields.message("discount")}
+          <div style={{ ...box, borderColor: promo !== null ? "#9FE0C4" : "#E3E6EF" }}>
             <input
+              {...fields.marks("promo")}
               size={4}
               aria-label={t("Promo code")}
-              aria-invalid={promoError}
               placeholder={t("Promo code")}
               value={promoInput}
               onChange={(e) => {
                 setPromoInput(e.target.value);
-                setPromoError(false);
+                fields.clear("promo");
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") applyPromo();
@@ -1131,7 +1186,7 @@ export function SaleScreen({
               {t("Apply")}
             </button>
           </div>
-          {promoError && <span style={{ fontSize: 12, color: "#D6334F" }}>{t("That code is not valid.")}</span>}
+          {fields.message("promo")}
           {splits.map((s, i) => (
             <div key={s.id} role="group" aria-label={t("Payment {n}", { n: i + 2 })} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 }}>
@@ -1149,7 +1204,16 @@ export function SaleScreen({
                   <label htmlFor={`amount-${s.id}`} style={{ whiteSpace: "nowrap" }}>
                     {t("Amount Rs")}
                   </label>
-                  <input size={4} id={`amount-${s.id}`} inputMode="numeric" value={s.amount} onChange={(e) => updateSplit(s.id, { amount: e.target.value.replace(/\D/g, "") })} style={{ ...boxInput, textAlign: "right" }} />
+                  <input
+                    {...fields.marks(`amount-${s.id}`)}
+                    size={4}
+                    id={`amount-${s.id}`}
+                    inputMode="numeric"
+                    value={s.amount}
+                    onChange={(e) => {
+                      updateSplit(s.id, { amount: e.target.value.replace(/\D/g, "") });
+                      edited(`amount-${s.id}`);
+                    }} style={{ ...boxInput, textAlign: "right" }} />
                   <button
                     type="button"
                     aria-label={t("Remove payment")}
@@ -1165,9 +1229,22 @@ export function SaleScreen({
               </div>
               {s.method !== "cash" && (
                 <div style={box}>
-                  <input size={4} aria-label={t("Payment reference")} placeholder={t("Transaction ID")} value={s.reference} onChange={(e) => updateSplit(s.id, { reference: e.target.value })} style={boxInput} />
+                  <input
+                    {...fields.marks(`reference-${s.id}`)}
+                    size={4}
+                    aria-label={t("Payment reference")}
+                    placeholder={t("Transaction ID")}
+                    value={s.reference}
+                    onChange={(e) => {
+                      updateSplit(s.id, { reference: e.target.value });
+                      edited(`reference-${s.id}`);
+                    }}
+                    style={boxInput}
+                  />
                 </div>
               )}
+              {fields.message(`amount-${s.id}`)}
+              {fields.message(`reference-${s.id}`)}
             </div>
           ))}
           <button
@@ -1268,6 +1345,8 @@ export function SaleScreen({
             </div>
             <input
               aria-label={t("Phone number or name")}
+              aria-invalid={badPhone ? true : undefined}
+              aria-describedby={badPhone ? "picker-bad-phone" : undefined}
               inputMode="tel"
               autoFocus
               placeholder={t("Phone number, e.g. 0300 1234567")}
@@ -1315,14 +1394,28 @@ export function SaleScreen({
               </>
             )}
             {badPhone && (
-              <div role="alert" style={{ padding: "10px 12px", borderRadius: 10, background: "#FFF0F3", fontSize: 13, color: "#D6334F" }}>
+              <div id="picker-bad-phone" role="alert" style={{ padding: "10px 12px", borderRadius: 10, background: "#FFF0F3", fontSize: 13, color: "#D6334F" }}>
                 {t("Enter a mobile number of 11 digits starting with 03, e.g. 0300 1234567.")}
               </div>
             )}
             {creating && (
               <>
                 <div style={{ padding: "10px 12px", borderRadius: 10, background: "#F8F8FC", fontSize: 13, color: "#4A5068" }}>{t("No customer with this phone. Add them as new:")}</div>
-                <input aria-label={t("New customer's name")} placeholder={t("Customer's full name")} value={newName} onChange={(e) => setNewName(e.target.value)} style={textField} />
+                <input
+                  {...fields.marks("newName")}
+                  aria-label={t("New customer's name")}
+                  placeholder={t("Customer's full name")}
+                  value={newName}
+                  onChange={(e) => {
+                    setNewName(e.target.value);
+                    if (fields.fault === "newName") {
+                      fields.clear("newName");
+                      setPickerError(null);
+                    }
+                  }}
+                  style={textField}
+                />
+                {fields.message("newName")}
                 <span style={{ fontSize: 12, color: "#8A90A6", marginTop: -6 }}>{t("A new customer starts with no udhaar limit until a manager sets one.")}</span>
               </>
             )}

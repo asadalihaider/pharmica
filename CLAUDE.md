@@ -15,6 +15,8 @@ The design is frozen. Your job is to implement it, not improve it.
 
 ## Orchestrated build
 
+**From slice 11 (owner decision Q-157, 2026-12-14): build directly in the main session.** No test-writer, implementer, arbiter or reviewer agents. Still: re-read `docs/build-log.md` first; one branch per slice off up-to-date `main`; contracts before code; tests first, named by rule ID; small commits; ask the owner about open questions in one batch; the owner tests on the dev server before Claude pushes and opens the PR; never merge or push `main`. The steps below describe the earlier orchestrated mode and apply only where they do not conflict with this.
+
 The main session is the orchestrator. It does not write code or tests itself. `docs/build-log.md` is the state file: re-read it after any context reset, before doing anything else.
 
 Each slice gets its own branch off up-to-date `main` (for example `slice-6-khata-tenders-closing`). Run the remaining slices in `docs/slices.md` in the order 4, 6, 7, then 5. For each slice:

@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pharmicapro.invalid/contracts/khata_payment.schema.json",
+  "title": "Khata payment document body, schema_version 1",
+  "description": "The `body` of an envelope with doc_type = khata_payment and schema_version = 1 (envelope.md). A customer paying off their khata balance at the counter by cash, card or transfer; recorded offline like a sale (SYN-1), signed and synced the same way. Posts one negative khata entry for the customer and one positive tender entry for the method (ACC-1). Money is integer paisa. Status: frozen 2026-12-14 by Q-158 (slice 11). Changes need a questions.md entry.",
+  "x-doc-type": "khata_payment",
+  "x-schema-version": 1,
+  "x-rule": [
+    "ACC-1",
+    "ACC-4",
+    "SYN-1",
+    "TXN-4"
+  ],
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "cashier_user_id",
+    "customer_id",
+    "amount_paisa",
+    "tender"
+  ],
+  "properties": {
+    "cashier_user_id": {
+      "description": "User who took the payment.",
+      "x-rule": [
+        "PRM-2",
+        "AUD-1"
+      ],
+      "$ref": "#/$defs/server_id"
+    },
+    "customer_id": {
+      "description": "The paying customer, as known to the server (`credit_limits`). An unknown customer_id posts against the tenant's suspense customer with flag UNKNOWN_CUSTOMER (TXN-1).",
+      "x-rule": [
+        "ACC-1",
+        "TXN-1"
+      ],
+      "$ref": "#/$defs/server_id"
+    },
+    "amount_paisa": {
+      "description": "Amount paid off the khata. The counter refuses more than the balance it shows; the server posts what arrives (Q-158).",
+      "x-rule": [
+        "ACC-1",
+        "ACC-4"
+      ],
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000000000
+    },
+    "tender": {
+      "description": "How it was paid.",
+      "x-rule": [
+        "ACC-4"
+      ],
+      "$ref": "#/$defs/tender"
+    }
+  },
+  "$defs": {
+    "server_id": {
+      "description": "An ID assigned by the server.",
+      "x-rule": [
+        "TXN-1"
+      ],
+      "type": "integer",
+      "minimum": 1
+    },
+    "tender": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-rule": [
+        "ACC-4"
+      ],
+      "required": [
+        "method"
+      ],
+      "properties": {
+        "method": {
+          "description": "How the customer paid. Never udhaar: a khata payment lowers the khata (Q-158).",
+          "x-rule": [
+            "ACC-4",
+            "SYN-1"
+          ],
+          "enum": [
+            "cash",
+            "card",
+            "jazzcash",
+            "easypaisa",
+            "raast"
+          ]
+        },
+        "reference": {
+          "description": "Payment reference; required for card and wallet payments, which can be recorded offline. Not used for cash.",
+          "x-rule": [
+            "ACC-4",
+            "SYN-1"
+          ],
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "if": {
+        "properties": {
+          "method": {
+            "enum": [
+              "card",
+              "jazzcash",
+              "easypaisa",
+              "raast"
+            ]
+          }
+        },
+        "required": [
+          "method"
+        ]
+      },
+      "then": {
+        "required": [
+          "reference"
+        ]
+      }
+    }
+  }
+}
