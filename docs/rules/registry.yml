@@ -36,11 +36,11 @@ RET-2: required
 RET-3: required
 RET-4: not_yet # purchase returns and expiry credits: the web stock and purchases slice (Q-162)
 
-ACC-1: required # stock, khata, cash and tender sub-ledgers; distributor ledgers in slice 5
-ACC-2: not_yet
+ACC-1: required # stock, khata, cash, tender and distributor sub-ledgers (Q-182)
+ACC-2: required
 ACC-3: not_yet
 ACC-4: required
-ACC-5: not_yet
+ACC-5: required
 ACC-6: not_yet
 
 PRM-1: required # own name and photo only (Q-131); the role matrix comes in its own slice
