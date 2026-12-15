@@ -10,6 +10,9 @@
 //!   posted balance from `credit_limits`, plus this counter's udhaar not yet posted, less its
 //!   khata payments not yet posted. A payment above it is refused; so is one for a customer the
 //!   server has not sent (not in `credit_limits`).
+//! - `customer_rows()` also lists customers created on this counter that the server has not sent
+//!   yet (`customer_id` None, `client_uuid` set, `waiting_to_sync` true, limit and balance 0),
+//!   until a `credit_limits` item links them (Q-160).
 //! - The shift counts khata payments; its closing is version 3 with `khata_payment_count` and
 //!   `khata_payment_totals`, and cash payments count in expected cash.
 #![allow(non_snake_case)]
@@ -62,7 +65,7 @@ fn shown_balance(rig: &mut Rig, customer_id: i64) -> i64 {
         .customer_rows()
         .unwrap()
         .into_iter()
-        .find(|c| c.customer_id == customer_id)
+        .find(|c| c.customer_id == Some(customer_id))
         .expect("the customer is listed")
         .balance_paisa
 }
@@ -376,7 +379,7 @@ fn test_ACC_1_customer_rows_for_customers_screen() {
     rig.pos().complete_sale(&sale).unwrap();
 
     let rows = rig.pos().customer_rows().unwrap();
-    let imran = rows.iter().find(|c| c.customer_id == IMRAN).unwrap();
+    let imran = rows.iter().find(|c| c.customer_id == Some(IMRAN)).unwrap();
     assert_eq!(
         (imran.name.as_str(), imran.phone.as_deref()),
         ("Imran Ali", Some("03001234567"))
@@ -391,7 +394,7 @@ fn test_ACC_1_customer_rows_for_customers_screen() {
         .to_string();
     assert_eq!(imran.last_bill.as_deref(), Some(today.as_str()));
     assert_eq!(imran.alias.as_deref(), Some("Ayesha Imran"));
-    let usman = rows.iter().find(|c| c.customer_id == 7).unwrap();
+    let usman = rows.iter().find(|c| c.customer_id == Some(7)).unwrap();
     assert_eq!(
         (usman.last_bill.as_deref(), usman.alias.as_deref()),
         (None, None)
@@ -400,4 +403,58 @@ fn test_ACC_1_customer_rows_for_customers_screen() {
     // Bills carry their customer, for "See this customer's bills".
     let bills = rig.pos().bills().unwrap();
     assert_eq!(bills[0].customer_id, Some(IMRAN));
+}
+
+#[test]
+fn test_ACC_1_customer_rows_include_waiting_to_sync_customers() {
+    let mut rig = rig_with_imran();
+    let created = rig
+        .pos()
+        .create_customer("Zainab Malik", "0300-765 4321")
+        .unwrap();
+    let CustomerInput::New { client_uuid, .. } = created.customer.clone() else {
+        panic!("a new customer");
+    };
+    // She buys on this counter before the server has her.
+    rig.pos()
+        .complete_sale(&tendered_sale(1, vec![], Some(created.customer.clone())))
+        .unwrap();
+
+    let rows = rig.pos().customer_rows().unwrap();
+    let imran = rows.iter().find(|c| c.customer_id == Some(IMRAN)).unwrap();
+    assert!(!imran.waiting_to_sync);
+    let zainab = rows
+        .iter()
+        .find(|c| c.client_uuid.as_deref() == Some(client_uuid.as_str()))
+        .expect("listed while waiting to sync");
+    assert_eq!(zainab.customer_id, None);
+    assert!(zainab.waiting_to_sync);
+    assert_eq!(
+        (zainab.name.as_str(), zainab.phone.as_deref()),
+        ("Zainab Malik", Some("03007654321"))
+    );
+    assert_eq!((zainab.limit_paisa, zainab.balance_paisa), (0, 0));
+    let today = held_documents_json(rig.pos()).last().unwrap()["business_date"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(zainab.last_bill.as_deref(), Some(today.as_str()));
+    // Sorted by name with the others.
+    let names: Vec<&str> = rows.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, vec!["Imran Ali", "Zainab Malik"]);
+
+    // Once the server sends her with her client_uuid she is listed once, as a server customer.
+    serve_customers(
+        &rig.server,
+        vec![
+            credit_limit_item(IMRAN, "Imran Ali", Some("03001234567"), None, 1_000_000, 245_000),
+            credit_limit_item(9, "Zainab Malik", Some("03007654321"), Some(&client_uuid), 0, 0),
+        ],
+    );
+    rig.pos().sync().unwrap();
+    let rows = rig.pos().customer_rows().unwrap();
+    let zainabs: Vec<_> = rows.iter().filter(|c| c.name == "Zainab Malik").collect();
+    assert_eq!(zainabs.len(), 1);
+    assert_eq!(zainabs[0].customer_id, Some(9));
+    assert!(!zainabs[0].waiting_to_sync);
 }

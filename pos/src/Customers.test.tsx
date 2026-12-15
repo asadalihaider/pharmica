@@ -20,6 +20,9 @@
 // Transfer shows "Transfer by" JazzCash, Easypaisa, Raast; Card and Transfer show "Payment
 // reference"), "Record payment", then "Received Rs X. Receipt printed." and the link "See this
 // customer's bills →".
+// Q-160: customers created on this counter and not yet sent by the server come with
+// customer_id null, client_uuid and waiting_to_sync true. Their row says "Waiting to sync"; their
+// panel says so, takes no payment and has no bills link.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BillsScreen } from "./BillsScreen";
@@ -27,7 +30,9 @@ import { CustomersScreen } from "./CustomersScreen";
 import { ShiftPanel } from "./ShiftPanel";
 
 type Row = {
-  customer_id: number;
+  customer_id: number | null;
+  client_uuid?: string | null;
+  waiting_to_sync?: boolean;
   name: string;
   phone: string | null;
   limit_paisa: number;
@@ -273,5 +278,31 @@ describe("CustomersScreen", () => {
     expect(khata.textContent).toContain("Khata payments");
     expect(khata.textContent).toContain("3");
     expect(khata.textContent).toContain("Rs 95.00");
+  });
+
+  it("test_ACC_1_customers_screen_shows_waiting_to_sync_customers", async () => {
+    const zainab: Row = { customer_id: null, client_uuid: "0193b1f0-0000-7000-8000-00000000abcd", waiting_to_sync: true, name: "Zainab Malik", phone: "03007654321", limit_paisa: 0, balance_paisa: 0, last_bill: "2026-12-15", alias: null };
+    const api = customersApi([...rows, zainab]);
+    const onSeeBills = vi.fn();
+    render(<CustomersScreen api={api} onSeeBills={onSeeBills} />);
+    await act(async () => {});
+
+    expect(screen.getByTestId("card-customers").textContent).toContain("5");
+    const row = rowButton(/zainab malik/i);
+    expect(row.textContent).toContain("0300 7654321");
+    expect(row.textContent).toContain("Waiting to sync");
+    expect(rowButton(/imran ali/i).textContent).not.toContain("Waiting to sync");
+
+    fireEvent.click(row);
+    expect(panel().textContent).toContain("Zainab Malik");
+    expect(panel().textContent).toContain("Waiting to sync");
+    expect(panel().textContent).toContain("Khata payments can be taken after the next sync.");
+    expect((within(panel()).getByRole("button", { name: /record payment/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(panel()).queryByText(/see this customer's bills/i)).toBeNull();
+
+    // Search finds her by phone too.
+    fireEvent.change(screen.getByLabelText(/search customers/i), { target: { value: "0300 765" } });
+    expect(screen.queryByRole("button", { name: /zainab malik/i })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /imran ali/i })).toBeNull();
   });
 });
