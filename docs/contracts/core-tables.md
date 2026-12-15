@@ -1,6 +1,6 @@
 # Core tables (contract)
 
-Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051, Q-054, Q-055, Q-056, Q-063, Q-064, Q-065, Q-066 and Q-069; 2026-12-12 by Q-092 to Q-097 (slice 5a) and Q-098, Q-104 to Q-107 (slice 5b); 2026-12-14 by Q-128, Q-129, Q-131 and Q-147 (slice 10); 2026-12-15 by Q-181 to Q-183 (slice 14). Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
+Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051, Q-054, Q-055, Q-056, Q-063, Q-064, Q-065, Q-066 and Q-069; 2026-12-12 by Q-092 to Q-097 (slice 5a) and Q-098, Q-104 to Q-107 (slice 5b); 2026-12-14 by Q-128, Q-129, Q-131 and Q-147 (slice 10); 2026-12-15 by Q-181 to Q-183 (slice 14) and Q-184 to Q-187 (slice 15). Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
 
 Conventions:
 
@@ -770,7 +770,7 @@ Insert-only, except `used_by_document_id`. One row per approval given through `P
 
 ### Permissions
 
-Named in code (`App\Modules\Users\Permissions`), not in a table, until the permissions slice lets the owner edit roles (PRM-1, Q-162): owner and manager have `approve_return_without_bill`, `void_bill` and `release_quarantine`; qp and cashier have none.
+Named in code (`App\Modules\Users\Permissions`) until slice 15, which lets the owner edit them per role (`role_permissions`, §19f; PRM-1, Q-162, Q-186).
 
 ## 19c. Batches at receiving (slice 13a)
 
@@ -996,6 +996,116 @@ The checks, per branch:
 - `khata`: each `khata_balances` row against the sum of its entries, and each sale's, return's, void's, cancellation's and khata payment's entries against the document (its `udhaar` tenders, or −`amount_paisa`).
 - `distributor`: each `supplier_balances` row against the sum of its entries, and each purchase's, credit's and payment's entry against the document.
 - `shift_closing`: each posted shift closing against its shift's posted documents: expected cash against the opening float plus the shift's `cash` tender entries; each method in `tender_totals` against the shift's sale and exchange tenders of that method (`udhaar` from the khata entries); each method in `khata_payment_totals` against the shift's khata payment tenders; `sale_count` against the shift's posted sales.
+
+## 19f. Audit, permissions and support access (slice 15)
+
+AUD-1, PRM-1, PRM-4; Q-184 to Q-187.
+
+### `audit_events`
+
+Insert-only: the application role has `SELECT, INSERT` only (AUD-1). One row per command or refusal (Q-184).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `tenant_id` | bigint | no | TEN-3 |
+| `legal_entity_id`, `branch_id` | bigint | yes | TEN-3 (the actor's; null when the event has no user or device, e.g. a failed sign-in with an unknown email or a nightly job) |
+| `id` | bigint, identity | no | AUD-1 |
+| `occurred_at` | timestamptz, default `now()` | no | AUD-1 |
+| `actor_user_id` | bigint | yes | AUD-1 (the tenant user; for support, the tenant's `support` user) |
+| `staff_user_id` | bigint | yes | PRM-4 (the Netrex staff member acting through a grant) |
+| `device_id` | bigint | yes | AUD-1 (online counter commands) |
+| `action` | text | no | AUD-1 (e.g. `sign_in`, `user.role`, `setting.discount_limit`, `document.purchase`, `approval`, `support.grant`, `support.page_view`) |
+| `outcome` | text, `CHECK IN ('done','refused')` | no | AUD-1 |
+| `reason` | text | yes | AUD-1 (the user's reason, or why it was refused) |
+| `subject_type`, `subject_id` | text | yes | AUD-1 (e.g. `user`/`12`, `document`/`345`, `tenant`/`1`) |
+| `before`, `after` | jsonb | yes | AUD-1 (the changed columns' old and new values, or references such as a document id; never a password or PIN) |
+
+- Primary key `(tenant_id, id)`; index `(tenant_id, occurred_at)`.
+- A `done` event is written in its command's transaction and rolls back with it. A `refused` event is written on a second connection (`pgsql_audit`, the same application role, its own transaction with `app.tenant_id` set), so it survives the command's rollback.
+- Device documents are not events; their inbox hashes are chained instead (AUD-1).
+
+### `audit_windows`
+
+Insert-only. One row per tenant per closed day (Q-185). Tenant-level, like `tenant_keys`.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `tenant_id` | bigint | no | TEN-3 |
+| `window_date` | date | no | Q-185 (a day in Asia/Karachi, `[00:00, next 00:00)`) |
+| `audit_count` | integer | no | AUD-1 |
+| `inbox_count` | integer | no | AUD-1 |
+| `previous_sha256` | bytea, `CHECK (length = 32)` | no | AUD-1 (32 zero bytes for a tenant's first window) |
+| `sha256` | bytea, `CHECK (length = 32)` | no | AUD-1 |
+| `closed_at` | timestamptz | no | AUD-1 |
+
+- Primary key `(tenant_id, window_date)`.
+- `sha256` = SHA-256 of `previous_sha256`, then the SHA-256 of each audit row's line in `id` order (rows with `occurred_at` in the window), then each `inbox.sha256` in `id` order (rows with `received_at` in the window). An audit row's line is the UTF-8 JSON array `[id, occurred_at, actor_user_id, staff_user_id, device_id, action, outcome, reason, subject_type, subject_id, before, after]`, with `occurred_at` as `YYYY-MM-DDTHH:MI:SS.US` UTC and `before`/`after` as PostgreSQL's `jsonb` text or null. This line is internal to the chain; it is not a document hash (TXN-2).
+- `audit:chain` (nightly, 02:15 Asia/Karachi) closes every day before today that has no window, oldest first, from the tenant's first audit or inbox row (or yesterday). Days with no rows are chained too. No lock is taken on writes.
+- `audit:verify` and the Audit page recompute every window and report the first that differs.
+
+### `tenants.audit_digest`
+
+text, `CHECK IN ('daily','weekly','off')`, default `'daily'` (Q-185). The owner sets it on the store screen (column `UPDATE` for the application role). After `audit:chain`, the digest email (each closed day's date, hash, counts and support sessions) goes to the tenant's enabled owners: daily for yesterday, or on Mondays for the last 7 days. Sending is an audit event `audit.digest_sent`.
+
+### `role_permissions`
+
+Tenant-level. The owner's choices per role (PRM-1, Q-186). A missing row means the default.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `tenant_id` | bigint | no | TEN-3 |
+| `role` | text, `CHECK IN ('manager','qp','cashier')` | no | PRM-1 (the owner always has every permission and is not stored) |
+| `permission` | text | no | PRM-1 (one of the list below) |
+| `allowed` | boolean | no | PRM-1 |
+| `updated_at` | timestamptz | no | AUD-1 |
+| `updated_by_user_id` | bigint | no | AUD-1 |
+
+- Primary key `(tenant_id, role, permission)`. The application role has `SELECT, INSERT` and column `UPDATE (allowed, updated_at, updated_by_user_id)`.
+- The permissions, with defaults (manager / qp / cashier):
+  - `approve_return_without_bill`, `void_bill`, `release_quarantine`: yes / no / no;
+  - `stock_and_purchases` (suppliers, invoices, quick-receives, counts, opening stock, stock screen, batch search, products, receipt lots): yes / no / no;
+  - `supplier_returns`, `supplier_payments`, `customers`, `promo_codes`, `reports` (including the reconciliation screen), `set_pins`, `devices`: yes / no / no;
+  - `run_reconciliation`: no / no / no.
+- Owner-only, and never in this table: store settings, users and roles, permissions, support access and the audit log.
+- The `support` role holds every permission in the list and none of the owner-only screens (PRM-4).
+
+### `staff_users`
+
+Global, not tenant-owned and without row-level security; read-only to the application role (used only to check a staff sign-in). Netrex staff (PRM-1, PRM-4, Q-187).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `id` | bigint, identity | no | PRM-4 |
+| `email` | text, unique | no | PRM-4 |
+| `name` | text | no | PRM-4 |
+| `password_hash` | text | no | PRM-4 |
+| `role` | text, `CHECK IN ('support','super_admin')` | no | PRM-1 |
+| `disabled_at` | timestamptz | yes | PRM-4 |
+| `created_at` | timestamptz | no | PRM-4 |
+
+- Created by `staff:create` and disabled by `staff:disable`, operator commands run as the owner role. Super admin has no business-data screens; it enters a store only through a grant, as support does.
+
+### `support_grants`
+
+Tenant-level. Access the owner gives Netrex staff (PRM-4, Q-187).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `tenant_id` | bigint | no | TEN-3 |
+| `id` | bigint, identity | no | PRM-4 |
+| `granted_by_user_id` | bigint | no | PRM-4 |
+| `granted_at` | timestamptz | no | PRM-4 |
+| `ends_at` | timestamptz | no | PRM-4 (`granted_at` plus 1 hour to 7 days) |
+| `allow_changes` | boolean | no | PRM-4 (false: read-only) |
+| `reason` | text | yes | PRM-4 |
+| `ended_at` | timestamptz | yes | PRM-4 (the owner ended it early) |
+| `ended_by_user_id` | bigint | yes | PRM-4 |
+
+- Primary key `(tenant_id, id)`. The application role has `SELECT, INSERT` and column `UPDATE (ended_at, ended_by_user_id)`, set once from null.
+- A grant is active while `ended_at` is null and `now() < ends_at`. Only the owner grants or ends one.
+- An enabled staff user signs in on the store's login page while a grant is active and acts as the tenant's `support` user. Each tenant has one such user (`users.role = 'support'`), created with the first grant, with an unusable password and no PIN. It cannot sign in itself, is hidden from the Users screen and is never sent to counters.
+- Each request checks the grant and ends the session once it is no longer active. Under a read-only grant the request's transaction is `READ ONLY`. Sign-ins and page views are audit events carrying `staff_user_id` (page views on the audit connection).
+- `users.role` gains `support`; `app.user_role` may be `support`.
 
 ## 20. Not in this contract
 
