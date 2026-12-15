@@ -1535,3 +1535,10 @@ Tests changed (replacing `test_AUD_1_digest_email_daily_weekly_or_off`, `test_AU
 - `test_AUD_1_activity_summary_daily_or_weekly_set_by_netrex`
 - `test_AUD_1_audit_trail_not_a_tenant_screen_netrex_reads_it_under_grant`
 - `test_PRM_4_support_activity_audited_owner_sees_grants_only`
+
+Result of the Q-188 changes: the tests above pass after fix 4 and fix 5. Fix 5 drops `/admin/audit-log` from the screens support is refused, because the page no longer exists for anyone. The changes in detail:
+- The activity summary counts sales and their net total; returns and exchanges, voids and cancellations; wrong PINs, failed sign-ins and other refusals; back-office stock documents; setting changes; users added and disabled; and support grants.
+- "Discounts above the limit" is not counted, because the counter refuses a discount above the store's limit, so none happens.
+- `tenant:activity-summary` is itself an audit event, `netrex.activity_summary`.
+
+Checks: server 432 tests, pint, `rules:check` and migration checksums pass. The dev database has migration 000032.
