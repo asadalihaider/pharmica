@@ -1153,7 +1153,7 @@ Owner tested on the dev server (2026-12-15). PR #18 opened for review.
 
 ### Slice 13b: Stock screen, batch search, shelf checks and returns to a distributor (STK-2, STK-4, RET-4; Q-173 to Q-176)
 
-Branch: `slice-13b-stock-returns`, base commit df57aa2 (main after PR #18). Built in the main session (Q-157). Open questions Q-177 to Q-180 are asked in one batch; the plan below assumes the recommended answer to each and changes if the owner chooses otherwise.
+Branch: `slice-13b-stock-returns`, base commit df57aa2 (main after PR #18). Built in the main session (Q-157). Questions Q-177 to Q-180 were answered by the owner on 2026-12-15, each with the recommended option (a), so the plan below stands. RET-4 gains the Q-179 note.
 
 #### Plan
 
