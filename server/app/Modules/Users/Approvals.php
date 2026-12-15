@@ -2,6 +2,7 @@
 
 namespace App\Modules\Users;
 
+use App\Modules\Audit\Audit;
 use App\Modules\Tenancy\TenantContext;
 use App\Modules\Users\Exceptions\ApprovalRefused;
 use Illuminate\Database\Connection;
@@ -18,7 +19,11 @@ final class Approvals
 {
     public const ACTIONS = ['return_without_bill', 'void_bill'];
 
-    public function __construct(private readonly ProfileLimits $limits) {}
+    public function __construct(
+        private readonly ProfileLimits $limits,
+        private readonly RolePermissions $permissions,
+        private readonly Audit $audit,
+    ) {}
 
     /**
      * The request body (sync-api.yaml ApprovalRequest), or null when it is not exactly that.
@@ -65,7 +70,11 @@ final class Approvals
     {
         $approverId = $request['approver_user_id'];
 
+        $audited = ['action' => $request['action'], 'started_by_user_id' => $request['started_by_user_id']];
+
         if (! $this->limits->allows($device->tenantId, $approverId, (int) $device->deviceId)) {
+            $this->audit->refused('approval', 'too_many_attempts', after: $audited);
+
             throw new ApprovalRefused(429, 'too_many_attempts', 'Too many wrong PINs. Wait a few minutes and try again.');
         }
 
@@ -77,13 +86,16 @@ final class Approvals
 
         if ($user === null || ! password_verify($request['pin'], (string) $user->pin_hash)) {
             $this->limits->wrongPin($device->tenantId, $approverId, (int) $device->deviceId);
+            $this->audit->refused('approval', 'wrong_pin', after: $audited, actorUserId: $user === null ? null : (int) $approverId);
 
             throw new ApprovalRefused(403, 'wrong_pin', 'The PIN does not match.');
         }
 
         $this->limits->rightPin($device->tenantId, $approverId);
 
-        if (! Permissions::allows($user->role, Permissions::FOR_ACTION[$request['action']])) {
+        if (! $this->permissions->roleAllows((string) $user->role, Permissions::FOR_ACTION[$request['action']])) {
+            $this->audit->refused('approval', 'not_permitted', after: $audited, actorUserId: (int) $approverId);
+
             throw new ApprovalRefused(403, 'not_permitted', 'This user may not approve this.');
         }
 
@@ -93,6 +105,7 @@ final class Approvals
              values (?, ?, ?, ?, ?, ?, ?, ?, now())',
             [$device->tenantId, $device->legalEntityId, $device->branchId, $id, $request['action'], $device->deviceId, $approverId, $request['started_by_user_id']],
         );
+        $this->audit->record('approval', 'approval', $id, after: $audited, actorUserId: (int) $approverId);
 
         return $id;
     }

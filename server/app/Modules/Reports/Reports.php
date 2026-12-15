@@ -4,6 +4,7 @@ namespace App\Modules\Reports;
 
 use App\Modules\Stock\ReceivingAccess;
 use App\Modules\Tenancy\Models\User;
+use App\Modules\Users\Permissions;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 
@@ -29,7 +30,7 @@ final class Reports
     /** The daily report for a business date (ACC-5). */
     public function daily(string $date, User $user): array
     {
-        $tenancy = $this->access->authorize($user, 'see reports');
+        $tenancy = $this->access->authorize($user, 'see reports', Permissions::REPORTS);
         $db = $this->db->connection();
         $day = $db->selectOne(
             'select closed_at, closed_by, open_shifts from business_days where tenant_id = ? and branch_id = ? and business_date = ?',
@@ -104,7 +105,7 @@ final class Reports
     /** Every return, exchange, void and cancellation in a range of business dates (Q-167). */
     public function returns(string $from, string $to, User $user): array
     {
-        $tenancy = $this->access->authorize($user, 'see reports');
+        $tenancy = $this->access->authorize($user, 'see reports', Permissions::REPORTS);
         $db = $this->db->connection();
         $documents = array_values(array_filter(
             $this->documents($db, $tenancy, 'd.business_date between ? and ?', [$from, $to]),
@@ -158,7 +159,7 @@ final class Reports
     /** Each customer's khata over a range of business dates: opening, given, received and closing. */
     public function khata(string $from, string $to, User $user): array
     {
-        $tenancy = $this->access->authorize($user, 'see reports');
+        $tenancy = $this->access->authorize($user, 'see reports', Permissions::REPORTS);
         $rows = array_map(fn ($r) => [
             'customer' => $r->name,
             'opening_paisa' => (int) $r->opening,
@@ -191,7 +192,7 @@ final class Reports
     /** What the store owes each distributor, with the last payment (ACC-1, Q-182). */
     public function dues(User $user): array
     {
-        $tenancy = $this->access->authorize($user, 'see reports');
+        $tenancy = $this->access->authorize($user, 'see reports', Permissions::REPORTS);
 
         return array_map(fn ($r) => [
             'supplier_id' => (int) $r->id,
@@ -214,7 +215,7 @@ final class Reports
     /** A distributor's statement: invoices, credits and payments, oldest first, with the running balance. */
     public function statement(int $supplierId, User $user): array
     {
-        $tenancy = $this->access->authorize($user, 'see reports');
+        $tenancy = $this->access->authorize($user, 'see reports', Permissions::REPORTS);
         $balance = 0;
 
         return array_map(function ($r) use (&$balance) {

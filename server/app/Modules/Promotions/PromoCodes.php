@@ -2,11 +2,13 @@
 
 namespace App\Modules\Promotions;
 
+use App\Modules\Audit\Audit;
 use App\Modules\Promotions\Exceptions\PromoCodeRefused;
 use App\Modules\Tenancy\Exceptions\MissingTenantContext;
-use App\Modules\Tenancy\Exceptions\TenantMismatch;
 use App\Modules\Tenancy\Models\User;
 use App\Modules\Tenancy\TenantTransaction;
+use App\Modules\Users\Permissions;
+use App\Modules\Users\RolePermissions;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -22,15 +24,13 @@ use Illuminate\Support\Facades\DB;
  */
 final class PromoCodes
 {
-    public const ROLES = ['owner', 'manager'];
-
     public const CODE_PATTERN = '/\A[A-Z0-9]{1,20}\z/';
 
     public function __construct(private readonly TenantTransaction $transaction) {}
 
     public static function allows(?User $user): bool
     {
-        return $user !== null && in_array($user->role, self::ROLES, true) && ! $user->isDisabled();
+        return app(RolePermissions::class)->allows($user, Permissions::PROMO_CODES);
     }
 
     /** What a person typed as a code: trimmed and upper-cased, as the counter does (Q-150). */
@@ -60,7 +60,7 @@ final class PromoCodes
 
         try {
             // A savepoint, so a concurrent create of the same code leaves the request's transaction usable.
-            return DB::transaction(fn (): int => (int) DB::selectOne(
+            $id = DB::transaction(fn (): int => (int) DB::selectOne(
                 'insert into promo_codes (tenant_id, legal_entity_id, branch_id, code, percent_off, cap_paisa, valid_from, valid_to, active, created_at, updated_at)
                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, now(), now()) returning id',
                 [(int) $by->tenant_id, (int) $by->legal_entity_id, (int) $by->branch_id, $code, $percentOff, $capPaisa, $validFrom, $validTo, $active],
@@ -68,6 +68,13 @@ final class PromoCodes
         } catch (UniqueConstraintViolationException) {
             throw new PromoCodeRefused('code', 'This store already has that code.');
         }
+
+        app(Audit::class)->record('promo_code.create', 'promo_code', $id, after: [
+            'code' => $code, 'percent_off' => $percentOff, 'cap_paisa' => $capPaisa,
+            'valid_from' => $validFrom, 'valid_to' => $validTo, 'active' => $active,
+        ]);
+
+        return $id;
     }
 
     /**
@@ -80,6 +87,7 @@ final class PromoCodes
     {
         $this->authorize($by);
         self::check($percentOff, $capPaisa, $validFrom, $validTo);
+        $before = DB::selectOne('select percent_off, cap_paisa, valid_from::text, valid_to::text, active from promo_codes where id = ?', [$id]);
 
         $changed = DB::update(
             'update promo_codes set percent_off = ?, cap_paisa = ?, valid_from = ?, valid_to = ?, active = ?, updated_at = now() where id = ?',
@@ -89,6 +97,10 @@ final class PromoCodes
         if ($changed !== 1) {
             throw new PromoCodeRefused('id', 'No such promo code in this store.');
         }
+
+        app(Audit::class)->record('promo_code.update', 'promo_code', $id, (array) $before, [
+            'percent_off' => $percentOff, 'cap_paisa' => $capPaisa, 'valid_from' => $validFrom, 'valid_to' => $validTo, 'active' => $active,
+        ]);
     }
 
     /** @throws PromoCodeRefused */
@@ -113,16 +125,10 @@ final class PromoCodes
     /** @throws AuthorizationException */
     private function authorize(User $by): void
     {
-        if (! self::allows($by)) {
-            throw new AuthorizationException('Only an owner or manager can change promo codes.');
-        }
-
-        $current = $this->transaction->current();
-        if ($current === null) {
+        if ($this->transaction->current() === null) {
             throw new MissingTenantContext('Promo code changes run inside a tenant transaction.');
         }
-        if ($current->tenantId !== (int) $by->tenant_id) {
-            throw new TenantMismatch;
-        }
+
+        app(RolePermissions::class)->authorize($by, Permissions::PROMO_CODES, 'change promo codes');
     }
 }

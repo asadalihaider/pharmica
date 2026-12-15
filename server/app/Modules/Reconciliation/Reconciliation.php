@@ -2,9 +2,10 @@
 
 namespace App\Modules\Reconciliation;
 
+use App\Modules\Audit\Audit;
 use App\Modules\Stock\ReceivingAccess;
 use App\Modules\Tenancy\Models\User;
-use Illuminate\Auth\Access\AuthorizationException;
+use App\Modules\Users\Permissions;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 
@@ -33,16 +34,15 @@ final class Reconciliation
         private readonly LedgerChecks $ledgers,
         private readonly StockValueReplay $stockValue,
         private readonly ReceivingAccess $access,
+        private readonly Audit $audit,
     ) {}
 
     /** A run the owner starts from the back office, now (Q-183). */
     public function runNow(User $by): void
     {
-        $this->access->authorize($by, 'run reconciliation');
-        if ($by->role !== 'owner') {
-            throw new AuthorizationException('Only the owner can run reconciliation now.');
-        }
+        $this->access->authorize($by, 'run reconciliation', Permissions::RUN_RECONCILIATION);
         $this->run('manual', $by);
+        $this->audit->record('reconciliation.run', 'branch', (int) $by->branch_id);
     }
 
     /**
@@ -52,7 +52,7 @@ final class Reconciliation
      */
     public function latest(User $user): ?array
     {
-        $tenancy = $this->access->authorize($user, 'see reconciliation');
+        $tenancy = $this->access->authorize($user, 'see reconciliation', Permissions::REPORTS);
         $db = $this->db->connection();
         $run = $db->selectOne(
             'select id, started_at, trigger, difference_count from reconciliation_runs where tenant_id = ? and branch_id = ? order by id desc limit 1',

@@ -2,11 +2,13 @@
 
 namespace App\Modules\Customers;
 
+use App\Modules\Audit\Audit;
 use App\Modules\Customers\Exceptions\CustomerRefused;
 use App\Modules\Tenancy\Exceptions\MissingTenantContext;
-use App\Modules\Tenancy\Exceptions\TenantMismatch;
 use App\Modules\Tenancy\Models\User;
 use App\Modules\Tenancy\TenantTransaction;
+use App\Modules\Users\Permissions;
+use App\Modules\Users\RolePermissions;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -20,15 +22,13 @@ use Illuminate\Support\Facades\DB;
  */
 final class CustomerAdmin
 {
-    public const ROLES = ['owner', 'manager'];
-
     public const MAX_NAME = 80;
 
     public function __construct(private readonly TenantTransaction $transaction) {}
 
     public static function allows(?User $user): bool
     {
-        return $user !== null && in_array($user->role, self::ROLES, true) && ! $user->isDisabled();
+        return app(RolePermissions::class)->allows($user, Permissions::CUSTOMERS);
     }
 
     /** A phone as stored: its digits only, null when it has none (Q-128). */
@@ -64,6 +64,11 @@ final class CustomerAdmin
             }
         }
 
+        $before = DB::selectOne('select name, phone, credit_limit_paisa from customers where id = ? and not is_suspense', [$id]);
+        if ($before === null) {
+            throw new CustomerRefused('id', 'No such customer in this store.');
+        }
+
         try {
             // A savepoint, so a concurrent change to the same phone leaves the request's transaction usable.
             $changed = DB::transaction(fn (): int => DB::update(
@@ -77,6 +82,11 @@ final class CustomerAdmin
         if ($changed !== 1) {
             throw new CustomerRefused('id', 'No such customer in this store.');
         }
+
+        app(Audit::class)->record('customer.update', 'customer', $id,
+            ['name' => $before->name, 'phone' => $before->phone, 'credit_limit_paisa' => (int) $before->credit_limit_paisa],
+            ['name' => $name, 'phone' => $digits, 'credit_limit_paisa' => $creditLimitPaisa],
+        );
     }
 
     /**
@@ -118,16 +128,10 @@ final class CustomerAdmin
     /** @throws AuthorizationException */
     private function authorize(User $by): void
     {
-        if (! self::allows($by)) {
-            throw new AuthorizationException('Only an owner or manager can change customers.');
-        }
-
-        $current = $this->transaction->current();
-        if ($current === null) {
+        if ($this->transaction->current() === null) {
             throw new MissingTenantContext('Customer changes run inside a tenant transaction.');
         }
-        if ($current->tenantId !== (int) $by->tenant_id) {
-            throw new TenantMismatch;
-        }
+
+        app(RolePermissions::class)->authorize($by, Permissions::CUSTOMERS, 'change customers');
     }
 }
