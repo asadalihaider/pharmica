@@ -2,6 +2,7 @@
 
 namespace App\Modules\Stock;
 
+use App\Modules\Ledger\SupplierLedger;
 use App\Modules\Stock\Data\PurchaseInvoiceData;
 use App\Modules\Stock\Data\PurchaseLineData;
 use App\Modules\Stock\Exceptions\ReceivingRefused;
@@ -30,6 +31,8 @@ use InvalidArgumentException;
  *   movement. A line that settles a quick-receive line replaces that line's live lots from its
  *   first rows, in the order entered, keeping their receipt time (a quick_receive_settled
  *   correction); the rest are new lots.
+ * - The supplier is owed what the invoice bills, Σ(billed packs x rate - discount + tax), whatever
+ *   the tax profile (ACC-1, Q-182).
  */
 final class PurchasePoster
 {
@@ -41,6 +44,7 @@ final class PurchasePoster
         private readonly StockLedger $stock,
         private readonly CostLedger $costs,
         private readonly ReceiptLots $lots,
+        private readonly SupplierLedger $suppliers,
     ) {}
 
     /** @return int the documents.id */
@@ -180,6 +184,12 @@ final class PurchasePoster
         foreach ($facts as [$productId, $category, $amount]) {
             $this->costs->fact($db, $tenancy, $document->id, null, $productId, $category, $amount);
         }
+
+        $billed = 0;
+        foreach ($lines as $r) {
+            $billed += CostLedger::multiply($r['line']->billedPacks, $r['line']->ratePaisa) - $r['line']->discountPaisa + $r['line']->taxPaisa;
+        }
+        $this->suppliers->record($db, $tenancy, $document, $invoice->supplierId, $billed);
 
         return $document->id;
     }

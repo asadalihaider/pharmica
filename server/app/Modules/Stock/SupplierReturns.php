@@ -2,6 +2,7 @@
 
 namespace App\Modules\Stock;
 
+use App\Modules\Ledger\SupplierLedger;
 use App\Modules\Stock\Data\SupplierReturnData;
 use App\Modules\Stock\Exceptions\ReturnRefused;
 use App\Modules\Tenancy\Models\User;
@@ -20,7 +21,8 @@ use InvalidArgumentException;
  *   cost held. No posting fact.
  * - credit: closes the line's open units with the credit note total; the units leave with_supplier
  *   and PURCHASE_RETURN_VARIANCE = cost held - (credit - tax) posts on the line, with the sales
- *   tax in the credit as a negative INPUT_TAX for a registered store.
+ *   tax in the credit as a negative INPUT_TAX for a registered store. The supplier is owed the
+ *   credit note amount less (ACC-1, Q-177, Q-182).
  * - cancel: puts some or all open units back where they came from at their share of the cost held;
  *   a quarantine lot goes back whole.
  */
@@ -35,6 +37,7 @@ final class SupplierReturns
         private readonly BackOfficeDocument $documents,
         private readonly StockLedger $stock,
         private readonly CostLedger $costs,
+        private readonly SupplierLedger $suppliers,
     ) {}
 
     /** @return int the documents.id of the supplier_return */
@@ -82,6 +85,7 @@ final class SupplierReturns
             if ($registered) {
                 $this->costs->fact($db, $tenancy, $document->id, $line->line_id, (int) $line->product_id, 'INPUT_TAX', -$taxPaisa);
             }
+            $this->suppliers->record($db, $tenancy, $document, (int) $line->supplier_id, -$creditPaisa);
 
             return (int) $document->id;
         });

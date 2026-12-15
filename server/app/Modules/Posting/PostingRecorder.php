@@ -3,6 +3,7 @@
 namespace App\Modules\Posting;
 
 use App\Modules\Posting\Exceptions\UndecodableDocument;
+use App\Modules\Reports\BusinessDays;
 use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Database\Connection;
@@ -11,13 +12,17 @@ use Illuminate\Database\Connection;
  * The steps every device document shares at stage 2, inside the caller's transaction
  * (TXN-1, TXN-5; envelope.md section 6): decode and check the clear-text envelope or send the
  * document to review, create its documents row, write its flags and set its posting status.
+ * A document whose business date has closed in its branch is flagged LATE_DOCUMENT (ACC-5, Q-181).
  */
 final class PostingRecorder
 {
     /** The clear-text transport fields that must match the decoded envelope (Q-003). */
     private const CLEAR_TEXT = ['doc_id', 'doc_type', 'schema_version', 'install_epoch', 'device_sequence'];
 
-    public function __construct(private readonly DocumentDecoder $decoder) {}
+    public function __construct(
+        private readonly DocumentDecoder $decoder,
+        private readonly BusinessDays $days,
+    ) {}
 
     /**
      * The decoded document, or null when it went to review as UNDECODABLE or ENVELOPE_MISMATCH.
@@ -69,6 +74,12 @@ final class PostingRecorder
      */
     public function finish(Connection $db, object $row, object $documentRow, array $flags): string
     {
+        $this->days->lockShared($db, (int) $row->tenant_id, (int) $row->branch_id);
+        $closedAt = $this->days->closedAt($db, (int) $row->tenant_id, (int) $row->branch_id, (string) $documentRow->business_date);
+        if ($closedAt !== null) {
+            $flags[] = [null, 'LATE_DOCUMENT', ['closed_at' => $closedAt]];
+        }
+
         foreach ($flags as [$lineId, $code, $details]) {
             $db->insert(
                 'insert into document_flags (tenant_id, legal_entity_id, branch_id, document_id, line_id, code, details)

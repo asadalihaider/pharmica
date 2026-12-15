@@ -1046,3 +1046,28 @@ Options (Claude). Recommended first.
 (b) Its seen quantity takes the newest share of on hand, so older lots may drop out and the price may rise.
 Answer (owner, 2026-12-15): (a).
 Status: answered 2026-12-15 by the owner.
+
+## Q-181 ACC-5, SYN-8, Q-071: when a business day closes (slice 14)
+Question (Claude, 2026-12-15): ACC-5 says daily reports close by business date and `LATE_DOCUMENT` marks a document whose business date "has already closed". Nothing closes a day yet, and a shift can stay open past midnight with its opening day's date (Q-071).
+Options (Claude). Recommended first.
+(a) The nightly job closes a business date for the branch once every shift that carries it has closed and its closing has posted, and at the latest on the second night after it (an open shift is then listed on the daily report). A document posted later with that date is flagged `LATE_DOCUMENT`. The daily report shows the day as at closing, and lists late documents below it with their own totals. New table `business_days` (branch, date, closed at, how).
+(b) The owner or manager closes each day with a button on the daily report, allowed once its shifts are closed.
+Answer (owner, 2026-12-15): (a).
+Status: answered 2026-12-15 by the owner.
+
+## Q-182 ACC-1, ACC-2, D9, Q-177: the distributor sub-ledger and payments to distributors (slice 14)
+Question (Claude, 2026-12-15): ACC-2 checks distributor balances against their documents and Q-177 builds the distributor sub-ledger here, but no balance is kept and payments to distributors are not recorded anywhere.
+Options (Claude). Recommended first.
+(a) An insert-only `supplier_entries` sub-ledger with a `supplier_balances` projection, written in the posting transaction: a purchase invoice adds what it bills, a distributor's credit takes off its credit note amount, and a new back-office document `supplier_payment` (amount, date, method cash, bank or cheque, reference) takes off what was paid. Quick-receives owe nothing until their invoice. Existing invoices and credits are back-filled by the migration. A Suppliers dues report and statement per supplier.
+(b) The same sub-ledger without payments for now (dues only fall by credits).
+(c) No sub-ledger: a dues report worked out from documents, and reconciliation leaves distributors out.
+Answer (owner, 2026-12-15): (a).
+Status: answered 2026-12-15 by the owner.
+
+## Q-183 ACC-2, STK-1, STK-3, Q-037: what the nightly stock value check compares (slice 14)
+Question (Claude, 2026-12-15): ACC-2 checks "stock value against movements". Receipts write no posting fact (flags.md §3), so the stored value (`product_costs`) can only be checked by working it out again from the documents.
+Options (Claude). Recommended first.
+(a) Per product, re-run the costing method (`docs/worked-examples/costing.md`) over its documents in posting order and compare value and rate with `product_costs`; compare quantities per state with movements (today's `stock:recompute`, folded in); compare each open quarantine and with-supplier lot with the stock it holds. Report only, never correct (Q-037).
+(b) Quantities per state only (as today), and value just listed on the stock report without a check.
+Answer (owner, 2026-12-15): (a).
+Status: answered 2026-12-15 by the owner.

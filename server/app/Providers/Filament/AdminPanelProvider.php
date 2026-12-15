@@ -3,6 +3,11 @@
 namespace App\Providers\Filament;
 
 use App\Filament\Pages\BatchSearch;
+use App\Filament\Pages\DailyReport;
+use App\Filament\Pages\DistributorDues;
+use App\Filament\Pages\KhataReport;
+use App\Filament\Pages\ReconciliationPage;
+use App\Filament\Pages\ReturnsReport;
 use App\Filament\Pages\Stock;
 use App\Filament\Pages\StoreSettings;
 use App\Filament\Resources\Customers\CustomerResource;
@@ -51,6 +56,11 @@ class AdminPanelProvider extends PanelProvider
                 StoreSettings::class, // owner only (Q-110)
                 Stock::class, // owner and manager (Q-174)
                 BatchSearch::class,
+                DailyReport::class,
+                ReturnsReport::class,
+                KhataReport::class,
+                DistributorDues::class,
+                ReconciliationPage::class,
             ])
             // Receiving, opening stock and counts, owner and manager only (STK-6, STK-7, STK-10, Q-093).
             ->resources([

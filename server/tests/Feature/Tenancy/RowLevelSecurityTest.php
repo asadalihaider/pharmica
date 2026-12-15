@@ -297,6 +297,39 @@ class RowLevelSecurityTest extends TestCase
              values (?, ?, ?, ?, 'old_stock_gone', now(), ?, pg_current_xact_id())",
             [...$tenancy, $product['product_id'], $userId],
         );
+
+        // Slice 14 (ACC-1, ACC-2, ACC-5; Q-181 to Q-183): a closed day, a payment to the
+        // distributor with its sub-ledger entry and balance, and a reconciliation run with a difference.
+        $db->insert(
+            "insert into business_days (tenant_id, legal_entity_id, branch_id, business_date, closed_at, closed_by, open_shifts)
+             values (?, ?, ?, current_date - 3, now(), 'all_shifts_closed', '[]')",
+            $tenancy,
+        );
+        $paymentDocument = $document('supplier_payment');
+        $db->insert(
+            "insert into supplier_payments (tenant_id, legal_entity_id, branch_id, document_id, supplier_id, amount_paisa, paid_on, method, reference, created_by_user_id)
+             values (?, ?, ?, ?, ?, 500, current_date, 'cash', null, ?)",
+            [...$tenancy, $paymentDocument, $supplierId, $userId],
+        );
+        $db->insert(
+            'insert into supplier_entries (tenant_id, legal_entity_id, branch_id, supplier_id, document_id, amount_paisa, occurred_at, business_date, posted_at)
+             values (?, ?, ?, ?, ?, -500, now(), current_date, now())',
+            [...$tenancy, $supplierId, $paymentDocument],
+        );
+        $db->insert(
+            'insert into supplier_balances (tenant_id, legal_entity_id, branch_id, supplier_id, balance_paisa) values (?, ?, ?, ?, -500)',
+            [...$tenancy, $supplierId],
+        );
+        $runId = $db->selectOne(
+            "insert into reconciliation_runs (tenant_id, legal_entity_id, branch_id, started_at, finished_at, trigger, difference_count)
+             values (?, ?, ?, now(), now(), 'nightly', 1) returning id",
+            $tenancy,
+        )->id;
+        $db->insert(
+            "insert into reconciliation_differences (tenant_id, legal_entity_id, branch_id, run_id, check_name, subject, expected, found, details)
+             values (?, ?, ?, ?, 'khata', 'customer 1', '0', '1', '{}')",
+            [...$tenancy, $runId],
+        );
     }
 
     /**

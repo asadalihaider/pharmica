@@ -1,6 +1,6 @@
 # Flag codes, review reasons and posting-fact categories (contract)
 
-Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-042, Q-055, Q-068, Q-080 and Q-081, and 2026-12-12 by Q-094, Q-095, Q-097 and Q-101. Changes need a questions.md entry. These lists are fixed: code that raises or stores a value not listed here is a contract violation. Adding a value needs a change to this file.
+Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-042, Q-055, Q-068, Q-080 and Q-081, 2026-12-12 by Q-094, Q-095, Q-097 and Q-101, and 2026-12-15 by Q-181. Changes need a questions.md entry. These lists are fixed: code that raises or stores a value not listed here is a contract violation. Adding a value needs a change to this file.
 
 Flags are stored in `document_flags` and posting facts in `posting_facts`, both referencing `documents`. Review reasons are stored in `document_postings.review_reason` (core-tables.md).
 
@@ -38,7 +38,7 @@ A flag never blocks posting. A flagged document posts and its `document_postings
 | `WEAK_APPROVAL` | A no-invoice return was approved offline with a manager's PIN; listed for the owner | return | document | RET-2 |
 | `SELF_APPROVAL` | The approver is the user who started the action (allowed when their role has the permission, Q-162); appears on the exception report | any approved action | document | PRM-2 (Q-162) |
 | `LATE_SHIFT_CLOSE` | A `shift_close` whose `closed_at` local date (Asia/Karachi) is later than the shift's business date; it still posts (Q-071, Q-081) | shift_close | document | SYN-8 (Q-071, Q-081) |
-| `LATE_DOCUMENT` | The document's business date is a day that has already closed | any document | document | ACC-5 |
+| `LATE_DOCUMENT` | The document's business date is a day that has already closed: the nightly job closed it once its shifts had closed, or two days after it (core-tables.md §19e, Q-181); it still posts and is listed below the closed day | any document | document | ACC-5 (Q-181) |
 | `LATE_REGISTER_ENTRY` | A controlled register entry arrived after later entries were numbered | sale (controlled line) | line | SAF-4 |
 | `REGISTER_DISCREPANCY` | A controlled sale posted with missing stock and a discrepancy entry was written | sale (controlled line) | line | SAF-4 |
 | `REGISTER_REISSUED` | After a server restore, register numbers were reassigned and the affected printout is marked "reissued" | sale (controlled line) | line | SAF-4 |

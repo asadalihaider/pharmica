@@ -1,6 +1,6 @@
 # Core tables (contract)
 
-Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051, Q-054, Q-055, Q-056, Q-063, Q-064, Q-065, Q-066 and Q-069; 2026-12-12 by Q-092 to Q-097 (slice 5a) and Q-098, Q-104 to Q-107 (slice 5b); 2026-12-14 by Q-128, Q-129, Q-131 and Q-147 (slice 10). Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
+Status: frozen 2026-12-11 (slice 1); amended 2026-12-11 by Q-046, Q-051, Q-054, Q-055, Q-056, Q-063, Q-064, Q-065, Q-066 and Q-069; 2026-12-12 by Q-092 to Q-097 (slice 5a) and Q-098, Q-104 to Q-107 (slice 5b); 2026-12-14 by Q-128, Q-129, Q-131 and Q-147 (slice 10); 2026-12-15 by Q-181 to Q-183 (slice 14). Changes need a questions.md entry. These are column contracts, not migrations. Migrations follow ENG-5 and run as the owner role (TEN-1).
 
 Conventions:
 
@@ -378,7 +378,7 @@ Insert-only. One row per posted document of any type, from a device or the back 
 |---|---|---|---|
 | tenancy columns | | no | TEN-3, ACC-1 |
 | `id` | bigint | no | TXN-5 |
-| `doc_type` | text, `CHECK IN ('sale','payout','shift_close','khata_payment','return','sale_void','sale_cancel','purchase','quick_receive','opening_stock','stock_count','quarantine_release','quarantine_write_off','supplier_return','supplier_return_credit','supplier_return_cancel')` | no | TXN-1 (later slices add their types; Q-063, Q-064, Q-158, Q-162; the `supplier_return` types are back-office documents, RET-4, slice 13b; `purchase`, `quick_receive`, `opening_stock` and `stock_count` are back-office documents, Q-093) |
+| `doc_type` | text, `CHECK IN ('sale','payout','shift_close','khata_payment','return','sale_void','sale_cancel','purchase','quick_receive','opening_stock','stock_count','quarantine_release','quarantine_write_off','supplier_return','supplier_return_credit','supplier_return_cancel','supplier_payment')` | no | TXN-1 (later slices add their types; Q-063, Q-064, Q-158, Q-162; the `supplier_return` types are back-office documents, RET-4, slice 13b; `supplier_payment` is a back-office document, Q-182, slice 14; `purchase`, `quick_receive`, `opening_stock` and `stock_count` are back-office documents, Q-093) |
 | `source` | text, `CHECK IN ('device','back_office')` | no | TXN-1 |
 | `inbox_id` | bigint | yes | TXN-1 (set for device documents) |
 | `created_by_user_id` | bigint | yes | AUD-1 (set for back-office documents) |
@@ -906,7 +906,98 @@ Primary key `(tenant_id, id)`. A `batch_seen` finds or creates the batch as rece
 - `batch_seen`: the batch is live from the sighting until the product's units sold since it (sale lines posted after `marked_at`, less returns, voids and cancellations posted after it) exceed the units seen plus the margin (the larger of 10 % of the units seen, rounded up, and `margin_pack_units`), or H is at or below 0. While live, its batch is not presumed gone and its MRP takes part in `lowest_mrp_paisa`. It takes no share of H (Q-180).
 - A mark changes the product's `shelf_mrps` and batches, which are re-sent.
 
+## 19e. Closed days, the distributor sub-ledger and reconciliation (slice 14)
+
+ACC-1, ACC-2, ACC-5, D9; Q-181 to Q-183.
+
+### `business_days`
+
+Insert-only. One row per business date closed in a branch (ACC-5, Q-181).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `business_date` | date | no | ACC-5 |
+| `closed_at` | timestamptz | no | ACC-5 |
+| `closed_by` | text, `CHECK IN ('all_shifts_closed','timeout')` | no | Q-181 |
+| `open_shifts` | jsonb | no | Q-181 (`[{device_id, shift_id}]` still open at a timeout; `[]` otherwise) |
+
+- Primary key `(tenant_id, branch_id, business_date)`.
+- The nightly job closes a business date D of a branch only while D is before today (Asia/Karachi), so back-office documents, which take today's date, never fall on a closed day:
+  - `all_shifts_closed`: every device with a posted document dated D has, as its last posted document dated D (highest install epoch, then device sequence), a `shift_close`;
+  - `timeout`: otherwise, once D is at least two days before today. `open_shifts` lists each such device's last shift dated D (the envelope's `shift_id`).
+- Days are closed oldest first; a day with no documents is not recorded.
+- A document is late when a `business_days` row exists for its branch and business date at posting. Stage 2 flags it `LATE_DOCUMENT` (`details` `{"closed_at": …}`), read in the posting transaction. Posting holds a shared advisory lock on the branch's days and closing an exclusive one, so a day never closes while one of its documents is posting.
+- A closed day's figures are its documents not flagged `LATE_DOCUMENT`; the flagged ones are its late documents.
+- Index `documents (tenant_id, branch_id, business_date)`.
+
+### `supplier_payments`
+
+Insert-only. A payment to a distributor recorded in the back office (Q-182); the document's `doc_type` is `supplier_payment`. Owner and manager only.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | ACC-1 |
+| `document_id` | bigint | no | TXN-5 |
+| `supplier_id` | bigint | no | ACC-1 |
+| `amount_paisa` | bigint, `CHECK (> 0)` | no | ACC-1 |
+| `paid_on` | date | no | ACC-5 (the date paid, not after today) |
+| `method` | text, `CHECK IN ('cash','bank','cheque')` | no | Q-182 |
+| `reference` | text | yes | Q-182 (cheque or transfer number) |
+| `created_by_user_id` | bigint | no | AUD-1 |
+
+Primary key `(tenant_id, id)`; unique `(tenant_id, document_id)`.
+
+### `supplier_entries`
+
+Insert-only. The distributor sub-ledger (ACC-1, D9, Q-177, Q-182), written in the posting transaction of its document (TXN-5).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | ACC-1 |
+| `supplier_id` | bigint | no | ACC-1 |
+| `document_id` | bigint | no | ACC-1, TXN-5 |
+| `amount_paisa` | bigint, `CHECK (<> 0)` | no | ACC-1 (signed: positive owed to the distributor, negative paid or credited) |
+| `occurred_at` | timestamptz | no | ACC-5 |
+| `business_date` | date | no | ACC-5 |
+| `posted_at` | timestamptz | no | ACC-5 |
+
+- Primary key `(tenant_id, id)`; index `(tenant_id, supplier_id, posted_at)`.
+- A `purchase` writes Σ over its lines of (billed packs × rate − discount + tax), the amount billed, whatever the tax profile. A `supplier_return_credit` writes −Σ of its settlements' `credit_paisa`. A `supplier_payment` writes −`amount_paisa`. A `quick_receive` writes nothing: its units are owed through the invoice that settles them. An amount of 0 writes no entry.
+- The slice 14 migration writes the entries of purchases and credits posted before it, with their documents' dates.
+
+### `supplier_balances`
+
+A projection of `supplier_entries` per supplier, updated in the same transaction as each entry and locked when posting (`INSERT … ON CONFLICT … DO UPDATE`), as `khata_balances`.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `supplier_id` | bigint | no | ACC-1 |
+| `balance_paisa` | bigint | no | ACC-1 (sum of the supplier's entries; positive is owed) |
+
+Primary key `(tenant_id, supplier_id)`.
+
+### `reconciliation_runs` and `reconciliation_differences`
+
+Insert-only. One run per branch each night, or when the owner runs it (ACC-2, Q-183). It reports only and never corrects (Q-037).
+
+`reconciliation_runs`: tenancy columns, `id`, `started_at`, `finished_at`, `trigger` (`CHECK IN ('nightly','manual')`), `started_by_user_id` (null when nightly), `difference_count` (integer). Primary key `(tenant_id, id)`.
+
+`reconciliation_differences`: tenancy columns, `id`, `run_id`, `check_name` (`CHECK IN ('stock_quantity','stock_value','lots','khata','distributor','shift_closing')`), `subject` (text, for example `product 12 saleable`), `expected` (text), `found` (text), `details` (jsonb). Primary key `(tenant_id, id)`; FK `(tenant_id, run_id)` → `reconciliation_runs`.
+
+The checks, per branch:
+
+- `stock_quantity`: each `stock_balances` row against the sum of its movements (STK-1).
+- `stock_value`: per product, the costing method (`docs/worked-examples/costing.md`) re-run in memory over its saleable movements, document by document in document order, with each document's own inputs (invoice and quick-receive lines, count lines, quarantine lot, return-line and reversal costs, count adjustments), against `product_costs` (row present, `counted`, `value_paisa`, `rate_amount_paisa`, `rate_units`). The trade price an uncounted product falls back to is not kept as it was; it reaches the cost row only through a first count of a product with no row yet, so such a count takes its value as posted: its `OPENING_BALANCE` fact plus the value recorded before it (receipt costs less `COGS` facts, as the count worked it out).
+- `lots`: per product, the units of lots in `quarantine` against the quarantine balance, and the open units of returns to a distributor against the `with_supplier` balance.
+- `khata`: each `khata_balances` row against the sum of its entries, and each sale's, return's, void's, cancellation's and khata payment's entries against the document (its `udhaar` tenders, or −`amount_paisa`).
+- `distributor`: each `supplier_balances` row against the sum of its entries, and each purchase's, credit's and payment's entry against the document.
+- `shift_closing`: each posted shift closing against its shift's posted documents: expected cash against the opening float plus the shift's `cash` tender entries; each method in `tender_totals` against the shift's sale and exchange tenders of that method (`udhaar` from the khata entries); each method in `khata_payment_totals` against the shift's khata payment tenders; `sale_count` against the shift's posted sales.
+
 ## 20. Not in this contract
 
 - Users, sessions and device tokens: slice 2 (TEN). `created_by_user_id` references the users table defined there.
-- Branch pack selling prices (`pack_prices` in `/sync/state`), distributor ledgers, prescribers, patients and recall records: their own slices.
+- Branch pack selling prices (`pack_prices` in `/sync/state`), prescribers, patients and recall records: their own slices.
