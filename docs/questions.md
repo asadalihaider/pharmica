@@ -1086,7 +1086,8 @@ Options (Claude). Recommended first.
 (a) Hourly windows, chained by a scheduled job a few minutes after each hour. A new minimal daily email to each enabled owner at 07:00 (Asia/Karachi) with the previous day's digest and counts, through Laravel's mailer (log on dev, real SMTP set by Netrex in production). The Audit page shows each window's hash, re-checks the chain on demand, and lists the digest per day.
 (b) As (a) but no email in this slice; the digest is shown only on the Audit page.
 (c) Daily windows instead of hourly.
-Status: open.
+Answer (owner, 2026-12-15): daily windows and the email, both set per tenant. Read by Claude as: the chain always closes one window per day, in the nightly job; the owner sets the digest email on the store screen to daily (default), weekly (each day's digest listed) or off. Emails go to the tenant's enabled owners.
+Status: answered 2026-12-15 by the owner.
 
 ## Q-186 PRM-1, PRM-2: permission settings per role (slice 15)
 Question (Claude, 2026-12-15): Q-170 puts "permission settings per role" in this slice. Today the permissions are fixed in code (`App\Modules\Users\Permissions`, core-tables §19b) and many screens check `owner` or `manager` directly.
