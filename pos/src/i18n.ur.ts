@@ -360,4 +360,7 @@ export const UR: Record<string, string> = {
   "Cash khata payments": "کھاتے کی نقد ادائیگیاں",
   // Counter messages (LOC-2; slice 11, Q-158)
   "Check the PIN and enter it again.": "PIN چیک کر کے دوبارہ درج کریں۔",
+  // A shift left open over several days (SYN-8, Q-159)
+  "This shift opened on {date}. Close it and open today's shift.": "یہ شفٹ {date} کو کھلی تھی۔ اسے بند کریں اور آج کی شفٹ کھولیں۔",
+  "Go to Shift": "شفٹ پر جائیں",
 };
