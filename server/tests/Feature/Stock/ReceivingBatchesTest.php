@@ -174,10 +174,11 @@ class ReceivingBatchesTest extends TestCase
         ];
         $n = 0;
         foreach ($cases as $code => $rows) {
-            $refusal = $this->refused(fn () => $this->receive($rows, number: 'W-'.++$n));
+            $number = 'W-'.++$n;
+            $refusal = $this->refused(fn () => $this->receive($rows, number: $number));
             $this->assertSame('warnings_unchecked', $refusal->reason, $code);
             $this->assertContains($code, $refusal->details, $code);
-            $this->receive($rows, number: 'W-'.$n, checked: true);
+            $this->receive($rows, number: $number, checked: true);
         }
 
         // Not a warning: six months and more, five years and less.

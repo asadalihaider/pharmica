@@ -97,7 +97,7 @@ class ShelfEstimateTest extends TestCase
     /** @return array<string, bool> presumed_gone by batch number */
     private function gone(TestResponse $response): array
     {
-        return collect($response->json('changes.batches'))->mapWithKeys(fn ($b) => [$b['number'] => $b['presumed_gone']])->sort()->all();
+        return collect($response->json('changes.batches'))->mapWithKeys(fn ($b) => [$b['number'] => $b['presumed_gone']])->sortKeys()->all();
     }
 
     public function test_STK_2_on_hand_allocated_to_newest_lots_with_margin(): void
@@ -200,6 +200,8 @@ class ShelfEstimateTest extends TestCase
     {
         $this->counted($this->acme, $this->brufen['product_id'], 0, 0);
         $this->receiveBatch($this->brufen, 30, 'T', 100);
+        // Some sold, so the old stock's margin no longer reaches.
+        $this->setOnHand($this->brufen, 250);
         $first = $this->pull($this->device);
         $this->assertSame([100, false], $this->shelf($first, $this->brufen), 'a mistyped MRP');
 
