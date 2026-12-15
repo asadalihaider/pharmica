@@ -1265,4 +1265,4 @@ All tests in the list pass. Tests first: "Slice 13b tests", then one fix. Fix 1 
 
 Checks: server 371 tests, pint, `rules:check` (35 required rules have tests) and migration checksums pass. The shell and POS are unchanged since slice 13a (135 cargo tests, 85 Vitest tests). The dev database has migration 000028.
 
-Owner testing on the dev server: pending. The PR opens after it.
+Owner tested on the dev server (2026-12-15). PR opened for review.
