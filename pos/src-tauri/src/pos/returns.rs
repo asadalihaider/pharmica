@@ -14,6 +14,7 @@ use super::{
     record_own_bill, sale_line_json, tender_json, tenders_for, CompletedSale, CustomerInput,
     Identity, Pos, SaleInput, SaleLineInput, Saved, MAX_MONEY, MAX_QUANTITY,
 };
+use crate::clock;
 use crate::journal;
 use crate::printer::{self, ReceiptLine, RefundSlip};
 use crate::Error;
@@ -990,6 +991,15 @@ impl Pos {
         }
     }
 
+    /// How many days after a sale a return is accepted: the store's setting, default 90 (RET-1,
+    /// Q-163).
+    pub fn return_window_days(&self) -> Result<i64, Error> {
+        Ok(self
+            .meta_i64("return_window_days")?
+            .unwrap_or(super::BILL_DAYS)
+            .clamp(1, super::BILL_DAYS))
+    }
+
     fn offline_refund_cap(&self) -> Result<i64, Error> {
         Ok(self
             .meta_i64("offline_refund_cap_paisa")?
@@ -1014,13 +1024,16 @@ impl Pos {
     fn bill_state(&self, receipt_number: &str) -> Result<Option<BillState>, Error> {
         let wanted = receipt_number.trim().to_uppercase();
         let own_device = self.identity()?.map(|i| i.device_id).unwrap_or(0);
+        // Bills older than the store's return window are not found (RET-1, Q-163).
+        let cutoff_ms =
+            clock::unix_seconds(self.clock.wall()) * 1000 - self.return_window_days()? * 86_400_000;
         let row = self
             .db
             .conn
             .query_row(
                 "SELECT device_id, doc_id, receipt_number, occurred_at, customer_id, total_paisa, udhaar_paisa, voided
-                 FROM bills WHERE upper(receipt_number) = ?1",
-                params![wanted],
+                 FROM bills WHERE upper(receipt_number) = ?1 AND occurred_at_ms >= ?2",
+                params![wanted, cutoff_ms],
                 |r| {
                     Ok((
                         r.get::<_, i64>(0)?,
