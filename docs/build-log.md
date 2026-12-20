@@ -29,7 +29,7 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: none. The remaining slices are in docs/slices.md and the owner picks the next one (users, permissions and audit). Order after it (Q-170): the prescription module. From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: none. The remaining slices and the pilot gates are listed in docs/slices.md; the owner picks the next one. The prescription module is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
