@@ -1124,13 +1124,19 @@ Rule changes this needs: AUD-1 (the weekly fingerprint email for all; the premiu
 Status: answered 2026-12-15 by the owner. To be built on its own branch after PR #21 is merged, rules first.
 
 ## Q-189 SYN-5, REC-3: server-side records lost in a restore window (slice 17)
-Question (outside review, 2026-12-20, raised by the owner): after a point-in-time restore the server loses up to about two minutes (REC-3). SYN-5 covers bills the counters hold, and REC-3's restore report covers back-office entries, but not server-side records that counters then rely on:
+Question (outside review, 2026-12-20, raised by the owner): a restore loses the server's records from a window: about two minutes on the pgBackRest path (REC-3), up to 24 hours if the nightly dump is the fallback. SYN-5 covers bills the counters hold, and REC-3's restore report covers back-office entries, but not server-side records that counters then rely on:
 - records that vanish: a device enrolled, a user, a product activation or a customer created in the window. Bills that name them reach a server that never heard of them;
 - changes that silently undo: a device revoked, a PIN disabled, a support grant ended or a billing status changed in the window are reversed by the restore. Revocations are a security matter.
 Options (Claude, from the review). Recommended first.
 (a) After a `server_epoch` change, stage 2 parks a bill that names an unknown device, user, customer or product in the review queue and never rejects it. An unknown device is not trusted automatically: the store owner re-approves it with a new enrolment code bound to it, and the device keeps its key pair and sequence so its earlier bills still verify (a contract change: today each install generates a new key, core-tables §devices). The restore report lists the lost time window, every unknown device, user, customer and product that arrived, and the runbook has an explicit step "redo every revocation made in the window" (devices, PINs, users, support grants, billing status), taken from the audit fingerprints and the staff's own records.
 (b) As (a), but unknown devices are trusted automatically if their signature checks against the key they send.
-Status: open, for the owner.
+Answer (owner, 2026-12-20, taking the outside reviewer's recommendation): (a), with these changes; (b) is refused, because a device whose key the server has lost can only be checked against the key it presents, which proves it holds a key, not that it was ever enrolled, and a device revoked inside the window would be trusted again.
+1. Unknown device: the server does not store its bills, in the review queue or anywhere else, because it cannot verify them. It answers "unknown device, re-enrol" and logs only the attempt (device ID, claimed store, time) for the restore report. After a `server_epoch` change the counter treats that answer as "re-enrolment needed", not as a fatal error: it keeps every bill and keeps selling. Once the owner re-approves it with a new enrolment code bound to it, keeping its key pair and sequence, it re-sends everything it holds (SYN-5). It cannot renew its lease until re-approved, so the report shows each unknown device's lease deadline.
+2. Known device, lost record: a bill from a known device that names a user, product or customer lost in the window is authentic. Stage 2 parks it in the review queue and never rejects it. The owner clears it by re-creating the record with its original ID, so the server and the counter's copy agree again.
+3. Reused IDs: server IDs come from identity sequences (`GENERATED ALWAYS AS IDENTITY`), which a restore rewinds, so a record created after the restore could take an ID a counter holds for a lost record and a bill would post against the wrong one with no error. The restore script advances every sequence by a large margin before the app reopens, and the drill tests it.
+4. Window length: the rules do not state "about two minutes". The answer holds for a window of any length; the restore report states the actual window, the unknown-device attempts and their lease deadlines, and the runbook has the explicit step "redo every revocation made in the window" (devices, PINs, users, support grants, billing status).
+Rule changes this needs: SYN-5 (unknown device after an epoch change), REC-3 (window of any length, the report's contents, sequences advanced), REC-4 (the drill covers both restore paths and the sequence check).
+Status: answered 2026-12-20 by the owner. Built in slice 17, rules first.
 
 ## Q-190 STK-2, SAF-1: is a batch pick mandatory before the expiry block (slice 22a)
 Question (outside review, 2026-12-20): SAF-1 blocks a batch confirmed expired or recalled, but STK-2 lets a loose sale take the open pack's batch, or charge the lowest MRP, without a scan. If the cashier skips the pick, an expired strip can still be sold.
@@ -1138,25 +1144,38 @@ Options (Claude). Recommended first.
 (a) The counter asks for a scan or pick only when the product may have an expired or recalled batch on hand (one not yet presumed or confirmed gone, STK-2). Otherwise it keeps today's flow. The prompt cannot be skipped; "not in this list" records the sale with a flag for the owner's review.
 (b) A scan or pick for every medicine line.
 (c) Keep the pick optional; a skipped pick warns and flags the sale.
-Status: open, for the owner.
+Answer (owner, 2026-12-20, taking the outside reviewer's recommendation): (a), with a different trigger. (b) is refused: most packs carry no scannable batch, so a pick on every line becomes "tap the first batch", slower sales and batch data that looks reliable but is not.
+1. Trigger: the counter asks whenever the product has a received batch that is expired or within the store's margin of expiry and has not been confirmed gone by a shelf check, a return to the distributor or a write-off. The estimated batch quantity (STK-2) is ignored. The owner sets the margin.
+2. Expiry date: a pack that prints only month and year expires at the end of that month (already how `batches.expiry` is stored, Q-175).
+3. Receipt: lines sold after this question print their batch and expiry, so a wrong pick is visible to the customer.
+4. Known blind spot, stated in the rule: opening stock entered without batches never triggers the question, so the block does not cover it.
+Rule changes this needs: SAF-1 and STK-2.
+Status: answered 2026-12-20 by the owner. Built in slice 22a, rules first.
 
 ## Q-191 REC-5: three more alerts (slice 16)
 Question (outside review, 2026-12-20): add to REC-5's alerts: (1) the nightly reconciliation (ACC-2) found a difference, such as stock against movements or khata against its entries; (2) a counter whose lease ends within 3 days (SYN-4); (3) an external uptime check from outside the hosting provider. The reviewer approves all three; this changes REC-5, so it needs the owner.
 Options (Claude). Recommended first.
 (a) Add all three to REC-5.
 (b) Leave REC-5 as written.
-Status: open, for the owner.
+Answer (owner, 2026-12-20, approving the outside reviewer's recommendation): (a), all three, with these details:
+1. Reconciliation: alert on product quantity and khata balances, which are hard rules; batch estimates are left out.
+2. Leases: the lease is at most 14 days (SYN-4), so 3 days' warning leaves time to sync. The store sees the warning too, not only Netrex.
+3. Uptime: the check runs outside the hosting provider and alerts through a channel that does not depend on the app server.
+Rule change this needs: REC-5.
+Status: answered 2026-12-20 by the owner. Built in slice 16, rules first.
 
 ## Q-192 ENG-1: a `not_yet` rule with no home fails the check (slice 21)
 Question (outside review, 2026-12-20): `rules:check` only enforces rules marked `required`. Six rules (TXN-3, TXN-4, STK-5, STK-8, STK-9, ACC-3) sat at `not_yet` through 15 slices because no slice was planned for them. RX-3 is `not_yet` too, although it is deferred (D5; `deferred.md` lists QP duty tracking).
 Options (Claude). Recommended first.
 (a) Every `not_yet` entry in `registry.yml` carries a comment naming either its slice in `docs/slices.md` (`# slice 22b`) or `# deferred`. A new status `deferred` replaces `not_yet` for rules in `deferred.md` (RX-3, REC-6, ACC-6). `rules:check` fails on a `not_yet` rule whose named slice is not in `docs/slices.md`, or that names none. Built in slice 21.
 (b) The same check as a pilot-gate checklist item, not in CI.
-Status: open, for the owner.
+Answer (owner, 2026-12-20, taking the outside reviewer's recommendation): (a), in CI. A manual checklist is how the six rules were missed.
+Status: answered 2026-12-20 by the owner. Built in slice 21.
 
 ## Q-193 PRM-4, AUD-1: staff identity on Netrex operator commands (slice 21)
 Question (outside review, 2026-12-20): until the super admin panel (slice 23), Netrex works through artisan commands, which have no signed-in user. `audit:trail` already requires `--staff`, but `tenants:create`, `tenants:paid-through`, `tenant:activity-summary`, `devices:enrolment-code`, `catalog:import` and `users:set-pin` do not, so their audit entries name no person. Support grants are not affected: the store owner opens them (Q-187).
 Options (Claude). Recommended first.
 (a) Every operator command that changes a tenant requires `--staff=<email>` of an enabled staff user and writes the same audit entry, with `staff_user_id`, that the panel will write. The existing commands change in slice 21; slices 18 (linking queue) and 20 (billing status) build theirs that way.
 (b) Leave the existing commands as they are; only new commands require it.
-Status: open, for the owner.
+Answer (owner, 2026-12-20, taking the outside reviewer's recommendation): (a), with one addition: the `--staff` name is self-declared, so it is checked against enabled `staff_users` and the server login (the operating-system user running the command) is recorded with it in the audit entry. Each operator has their own login to the server.
+Status: answered 2026-12-20 by the owner. Built in slice 21.
