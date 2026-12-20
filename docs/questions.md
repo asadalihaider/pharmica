@@ -1122,3 +1122,41 @@ Answer (owner, 2026-12-15, agreeing to Claude's counter-proposal):
 6. Support activity shown to the owner: the grants only (when, which staff member, how long, whether changes were allowed, when it ended). The owner sees no page views and no changes. Everything support does under a grant stays in the audit trail and its fingerprints, for Netrex to investigate, and is shown to a tenant only when the tenant raises a dispute (owner, 2026-12-15, revising Claude's proposal that changes be listed).
 Rule changes this needs: AUD-1 (the weekly fingerprint email for all; the premium summary) and PRM-4 ("shown to the owner" means the grants; super admin reads the audit trail only under a grant).
 Status: answered 2026-12-15 by the owner. To be built on its own branch after PR #21 is merged, rules first.
+
+## Q-189 SYN-5, REC-3: server-side records lost in a restore window (slice 17)
+Question (outside review, 2026-12-20, raised by the owner): after a point-in-time restore the server loses up to about two minutes (REC-3). SYN-5 covers bills the counters hold, and REC-3's restore report covers back-office entries, but not server-side records that counters then rely on:
+- records that vanish: a device enrolled, a user, a product activation or a customer created in the window. Bills that name them reach a server that never heard of them;
+- changes that silently undo: a device revoked, a PIN disabled, a support grant ended or a billing status changed in the window are reversed by the restore. Revocations are a security matter.
+Options (Claude, from the review). Recommended first.
+(a) After a `server_epoch` change, stage 2 parks a bill that names an unknown device, user, customer or product in the review queue and never rejects it. An unknown device is not trusted automatically: the store owner re-approves it with a new enrolment code bound to it, and the device keeps its key pair and sequence so its earlier bills still verify (a contract change: today each install generates a new key, core-tables §devices). The restore report lists the lost time window, every unknown device, user, customer and product that arrived, and the runbook has an explicit step "redo every revocation made in the window" (devices, PINs, users, support grants, billing status), taken from the audit fingerprints and the staff's own records.
+(b) As (a), but unknown devices are trusted automatically if their signature checks against the key they send.
+Status: open, for the owner.
+
+## Q-190 STK-2, SAF-1: is a batch pick mandatory before the expiry block (slice 22a)
+Question (outside review, 2026-12-20): SAF-1 blocks a batch confirmed expired or recalled, but STK-2 lets a loose sale take the open pack's batch, or charge the lowest MRP, without a scan. If the cashier skips the pick, an expired strip can still be sold.
+Options (Claude). Recommended first.
+(a) The counter asks for a scan or pick only when the product may have an expired or recalled batch on hand (one not yet presumed or confirmed gone, STK-2). Otherwise it keeps today's flow. The prompt cannot be skipped; "not in this list" records the sale with a flag for the owner's review.
+(b) A scan or pick for every medicine line.
+(c) Keep the pick optional; a skipped pick warns and flags the sale.
+Status: open, for the owner.
+
+## Q-191 REC-5: three more alerts (slice 16)
+Question (outside review, 2026-12-20): add to REC-5's alerts: (1) the nightly reconciliation (ACC-2) found a difference, such as stock against movements or khata against its entries; (2) a counter whose lease ends within 3 days (SYN-4); (3) an external uptime check from outside the hosting provider. The reviewer approves all three; this changes REC-5, so it needs the owner.
+Options (Claude). Recommended first.
+(a) Add all three to REC-5.
+(b) Leave REC-5 as written.
+Status: open, for the owner.
+
+## Q-192 ENG-1: a `not_yet` rule with no home fails the check (slice 21)
+Question (outside review, 2026-12-20): `rules:check` only enforces rules marked `required`. Six rules (TXN-3, TXN-4, STK-5, STK-8, STK-9, ACC-3) sat at `not_yet` through 15 slices because no slice was planned for them. RX-3 is `not_yet` too, although it is deferred (D5; `deferred.md` lists QP duty tracking).
+Options (Claude). Recommended first.
+(a) Every `not_yet` entry in `registry.yml` carries a comment naming either its slice in `docs/slices.md` (`# slice 22b`) or `# deferred`. A new status `deferred` replaces `not_yet` for rules in `deferred.md` (RX-3, REC-6, ACC-6). `rules:check` fails on a `not_yet` rule whose named slice is not in `docs/slices.md`, or that names none. Built in slice 21.
+(b) The same check as a pilot-gate checklist item, not in CI.
+Status: open, for the owner.
+
+## Q-193 PRM-4, AUD-1: staff identity on Netrex operator commands (slice 21)
+Question (outside review, 2026-12-20): until the super admin panel (slice 23), Netrex works through artisan commands, which have no signed-in user. `audit:trail` already requires `--staff`, but `tenants:create`, `tenants:paid-through`, `tenant:activity-summary`, `devices:enrolment-code`, `catalog:import` and `users:set-pin` do not, so their audit entries name no person. Support grants are not affected: the store owner opens them (Q-187).
+Options (Claude). Recommended first.
+(a) Every operator command that changes a tenant requires `--staff=<email>` of an enabled staff user and writes the same audit entry, with `staff_user_id`, that the panel will write. The existing commands change in slice 21; slices 18 (linking queue) and 20 (billing status) build theirs that way.
+(b) Leave the existing commands as they are; only new commands require it.
+Status: open, for the owner.
