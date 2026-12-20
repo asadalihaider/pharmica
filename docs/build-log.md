@@ -29,7 +29,7 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: none. Next is slice 21, then 22a, 16, 17, 18 and 20, with 19 in parallel (order agreed 2026-12-20 after an outside review; docs/slices.md). Open questions Q-189 to Q-193 come first. The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: none. Next is slice 21, then 22a, 16, 17, 18 and 20, with 19 in parallel (order agreed 2026-12-20 after an outside review; docs/slices.md). Q-189 to Q-193 are answered (owner, 2026-12-20); each slice changes its rules first. The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
