@@ -1,6 +1,6 @@
 # Build slices (in order)
 
-Each slice: fresh Claude Code session, plan mode, approve the test list, implement, review the diff in a second fresh session against `docs/rules` and `docs/deferred.md`, read money and stock code yourself, commit.
+Each slice: fresh Claude Code session, plan mode, approve the test list, implement, review the diff in a second fresh session against `docs/rules` and `docs/deferred.md`, read money, stock, tenancy, signature-verification and migration code yourself, commit.
 
 | # | Slice | Rules in scope |
 |---|---|---|
@@ -14,7 +14,7 @@ Each slice: fresh Claude Code session, plan mode, approve the test list, impleme
 | 7 | Offline hardening: lease, clocks, epochs, journal drive, update rings | SYN-2 (journal and database key backup; Q-047, Q-048), SYN-4, SYN-7, SYN-8, SYN-9 |
 | 8 | Store setup for the online MVP (Q-099): back-office screens for the store, users and roles, PINs, device enrolment codes, product activation with trade prices; CSV catalog import; a runbook for running on a Mac with Laravel Herd | TEN, STK-7 (activation) |
 
-Slices 2–7 are the first pilot scope.
+Slices 1 to 8 were the first build scope. What still blocks the pilot is in the "Blocks pilot" column of the remaining slices below.
 
 ### Built after slice 8 (state in `docs/build-log.md`)
 
@@ -29,30 +29,34 @@ Slices 2–7 are the first pilot scope.
 | 14 | Reports and reconciliation (Q-167, Q-177, Q-181 to Q-183) | ACC-2, ACC-5, ACC-1 |
 | 15 | Users, permissions and audit (Q-184 to Q-188) | AUD-1, PRM-1, PRM-4 |
 
-### Remaining slices (listed 2026-12-20; the owner picks the order)
+### Remaining slices (order agreed 2026-12-20 after an outside review)
 
-The numbers are names, not a fixed order. Each slice still starts with its own plan, contracts and question batch.
+The numbers are names; the Order column is the build order. Each slice still starts with its own plan, contracts and question batch. "Blocks pilot" means no pharmacy uses the product until the slice is merged. Slice 19 runs in parallel with the others: it waits on a contracted pharmacist and catalog data, which take calendar time, not code.
 
-| # | Slice | Rules in scope |
-|---|---|---|
-| 16 | Production server, backups and monitoring: one app server (Laravel, Redis, Horizon) and one database server; pgBackRest WAL push to object storage in a second location (`archive_timeout = 60`); a nightly encrypted dump to a second provider; alerts for database health, WAL archive age, backup failures, queue and inbox backlog, review-queue growth, disk, failed jobs and counters unsynced for more than 24 hours; a deploy and operations runbook | REC-1, REC-2, REC-3, REC-5 |
-| 17 | Restore drill: a scripted, timed full restore with its runbook. Counters keep selling and re-send unacknowledged bills; register numbers are reissued in posting order (SAF-4, once it exists). It must pass before any pharmacy depends on the product, then monthly. Target 4 hours, signed by the business owner | REC-3, REC-4 |
-| 18 | Catalog linking and provisional items: each pilot store's active products are linked to the global catalog before go-live; new products from purchase entry go to a linking queue with a same-day target | CAT-3 |
-| 19 | Medicine classification: a contracted pharmacist verifies each medicine concept's classification per rule version (medicinal or not, capture level, controlled register, licence restrictions, QP supervision). Rule versions: Punjab Drugs Rules 2007, and the 2026 draft as an unverified, configurable version | CAT-2, RX-2 |
-| 20 | Unpaid stores: online, an unpaid store is read-only for new documents but can always sync pending bills and export its data. The offline lease is already built (SYN-4, slice 7) | PRM-6 |
-| 21 | Rule coverage: rule-ID tests, and any fixes they show, for behaviour that has no tests named by rule yet | TXN-3, TXN-4, STK-5, STK-8, STK-9, ACC-3 |
-| 22a | Prescription module, part 1: batch scan or pick at the counter; recall records on the web; blocking expired and recalled batches at the sale, with a warning for other listed batches; offline sales made before the counter knew are kept and flagged (Q-173: recalls follow batch scanning). On hold by the owner (2026-12-20) | SAF-1, RX-5 (recalls), STK-2 |
-| 22b | Prescription module, part 2: capture level per classification inside the sale (none, acknowledgement, prescription reference, full record), offline too; prescription records on the web, readable only by QP, manager and owner and enforced by RLS; private photos and patient data, every access logged. Needs slice 19's classifications. On hold | RX-1, RX-4, SAF-5, PRM-3, PRM-5 |
-| 22c | Prescription module, part 3: the controlled register (Schedule B/D), written in the movement's transaction; numbers in posting order; late entries marked; web register and printouts. Needs 22a's batches. On hold | SAF-4, PRM-3, RX-5 (retention) |
-| 23 | Super admin panel: Filament screens for Netrex staff, including a tenant's audit trail read only under an active support grant (Q-188). After pilots | PRM-4, AUD-1 |
-| 24 | Substitute suggestions by salt, a QP confirms, never automatic. Needs salt data in the catalog. After pilots | SAF-3 |
+| Order | # | Slice | Blocks pilot | Rules in scope |
+|---|---|---|---|---|
+| 1 | 21 | Rule coverage: rule-ID tests, and any fixes they show, for behaviour with no rule-named tests yet. Replay tests: the same documents delivered shuffled, duplicated and delayed give the same final stock and khata balances. The registry check fails on a `not_yet` rule with no slice or deferral (Q-192). Staff identity on Netrex operator commands (Q-193). The stale registry entries for RET-4 and STK-4 (built in 13b) become `required` | yes | TXN-3, TXN-4, STK-5, STK-8, STK-9, ACC-3, ENG-1 |
+| 2 | 22a | Batch pick and expiry block: batch scan or pick at the counter, when Q-190 says it is required; blocking batches confirmed expired, with a warning for other listed batches; expiry checks use the later of the PC clock and the last server time; offline sales made before the counter knew are kept and flagged. Recalls are slice 25 | yes | SAF-1 (expiry), STK-2 |
+| 3 | 16 | Production server, backups and monitoring: one app server (Laravel, Redis, Horizon) and one database server; pgBackRest WAL push to object storage in a second location (`archive_timeout = 60`); a nightly encrypted dump to a second provider; alerts for database health, WAL archive age, backup failures, queue and inbox backlog, review-queue growth, disk, failed jobs and counters unsynced for more than 24 hours, plus the alerts in Q-191 if the owner approves (reconciliation differences, leases ending within 3 days, an external uptime check); a deploy and operations runbook | yes | REC-1, REC-2, REC-3, REC-5 |
+| 4 | 17 | Restore drill: a scripted, timed full restore with its runbook, from pgBackRest and, separately, from the nightly dump. Cases: counters keep selling, and after the `server_epoch` change re-send every bill they hold, acknowledged ones included (SYN-5); records created or changed on the server inside the lost window (Q-189): unknown devices, users, customers and products, and revocations undone by the restore, which the runbook redoes explicitly; the restore report lists the lost window, so the owner can re-enter back-office work, and any unknown devices. Register numbers are reissued in posting order once SAF-4 exists. It must pass before any pharmacy depends on the product, then monthly. Target 4 hours, signed by the business owner | yes | REC-3, REC-4, SYN-5 |
+| 5 | 18 | Catalog linking and provisional items: each pilot store's active products are linked to the global catalog before go-live; new products from purchase entry go to a linking queue with a same-day target, worked by Netrex staff through operator commands that require a staff identity (Q-193). The owner names who staffs the queue | yes | CAT-3 |
+| 6 | 20 | Unpaid stores: online, an unpaid store is read-only for new documents but can always sync pending bills and export its data; Netrex sets billing status by an operator command with a staff identity. The offline lease is already built (SYN-4, slice 7). Before the first invoice is due | before first invoice | PRM-6 |
+| parallel | 19 | Medicine classification: a contracted pharmacist verifies each medicine concept's classification per rule version (medicinal or not, capture level, controlled register, licence restrictions, QP supervision). Rule versions: Punjab Drugs Rules 2007, and the 2026 draft as an unverified, configurable version. Punjab only: confirm every pilot store is in Punjab | no | CAT-2, RX-2 |
+| after pilots | 25 | Recalls: recall records on the web; blocking recalled batches at the sale, with a warning for other listed batches (Q-173: recalls follow batch scanning) | no | SAF-1 (recalls), RX-5 (recalls) |
+| on hold | 22b | Prescription module, part 2: capture level per classification inside the sale (none, acknowledgement, prescription reference, full record), offline too; prescription records on the web, readable only by QP, manager and owner and enforced by RLS; private photos and patient data, every access logged. Needs slice 19's classifications | no | RX-1, RX-4, SAF-5, PRM-3, PRM-5 |
+| on hold | 22c | Prescription module, part 3: the controlled register (Schedule B/D), written in the movement's transaction; numbers in posting order; late entries marked; web register and printouts. Needs 22a's batches | no | SAF-4, PRM-3, RX-5 (retention) |
+| after pilots | 23 | Super admin panel: Filament screens for Netrex staff, including a tenant's audit trail read only under an active support grant (Q-188). Reads a tenant as its support user under a grant, never through a role that bypasses RLS | no | PRM-4, AUD-1 |
+| after pilots | 24 | Substitute suggestions by salt, a QP confirms, never automatic. Needs salt data in the catalog | no | SAF-3 |
 
-### Pilot gates (checks and sign-offs, not slices)
+### Pilot gates (checks, sign-offs and owner actions, not slices)
 
-- Manual acceptance on a real Windows 10 or 11 PC for the slices marked "manual acceptance pending" in the build log: silent printing, cash drawer, install and update.
-- ENG-2: accountant sign-off of the worked examples. Claude acts as the accountant for the online MVP.
-- ENG-3: 200 timed five-item sales on the minimum supported PC, under 20 seconds at p95, online and offline.
-- ENG-4: a load test at twice the peak measured in discovery, with pass and fail limits written down first.
+- Windows, now rather than late, on real pilot hardware: silent printing, cash drawer, install and update (the slices marked "manual acceptance pending" in the build log); Urdu on the thermal printer, which may have to print as an image; confirm from discovery that no pilot PC runs Windows 7 or 8 (D1); code signing for the installer, so SmartScreen and antivirus do not warn (SYN-9).
+- ENG-2: accountant sign-off of the worked examples (`costing.md` and the two tax profiles). Claude acts as the accountant for the online MVP; book a real accountant before the first real purchase is entered, because re-costing is free while there is no history.
+- ENG-3: 200 timed five-item sales on the minimum supported PC, under 20 seconds at p95, online and offline, run on a typical low-end shop PC with a hard disk.
+- ENG-4: a load test at twice the peak measured in discovery, plus the reconnect storm after an outage, when every counter sends its backlog at once; pass and fail limits written down first.
+- REC-4: the owner signs the 4-hour restore target knowing that counters keep selling but back-office work stops during a restore.
+- Catalog: start the pharmacist contract and the catalog and salt data now (slices 18, 19, 22b, 24 depend on them).
+- Pilot stores are told in writing to keep their paper prescription and controlled-drug registers (D7, SAF-4); while 22b and 22c are on hold, the paper registers are the only ones.
 - Open questions marked "pending owner review" or "open" in `docs/questions.md`, reviewed by the owner.
 
 ### Later, not slices yet
