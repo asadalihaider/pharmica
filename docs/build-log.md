@@ -25,11 +25,11 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 13a | Batches at receiving and the counter's shelf MRP | merged (asadalihaider/pharmica#18) | |
 | 13b | Stock screen, batch search, shelf checks and returns to a distributor | merged (asadalihaider/pharmica#19) | 2a254bc |
 | 14 | Reports and reconciliation | merged (asadalihaider/pharmica#20) | 16fae9c |
-| 15 | Users, permissions and audit | PR #21 open for review | |
+| 15 | Users, permissions and audit | merged (asadalihaider/pharmica#21) | df91716 |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 15 (users, permissions and audit). Order after it (Q-170): the prescription module. From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: none. The remaining slices are in docs/slices.md and the owner picks the next one (users, permissions and audit). Order after it (Q-170): the prescription module. From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
