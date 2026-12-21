@@ -8,6 +8,7 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 use InvalidArgumentException;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
@@ -19,6 +20,17 @@ use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 class ListProducts extends ListRecords
 {
     protected static string $resource = ProductResource::class;
+
+    /** How many of the store's active products Netrex has still to link (CAT-3, Q-216). */
+    public function getSubheading(): ?string
+    {
+        $count = (int) DB::selectOne(
+            'select count(distinct tp.product_id) as n from tenant_products tp join products p on p.id = tp.product_id
+             where tp.activated_at is not null and p.concept_id is null and not p.is_suspense',
+        )->n;
+
+        return $count === 0 ? null : "{$count} active products not yet linked: they sell flagged until Netrex links them.";
+    }
 
     protected function getHeaderActions(): array
     {

@@ -54,6 +54,9 @@ class ProductResource extends Resource
                     )),
                 TextColumn::make('activation')->label('In this branch')
                     ->state(fn (Product $record) => self::activation((int) $record->getKey())),
+                // CAT-3 (Q-216): Netrex links each product to its medicine concept before go-live.
+                TextColumn::make('linked')->label('Linked')
+                    ->state(fn (Product $record) => $record->concept_id === null ? 'Not yet linked' : 'linked'),
                 TextColumn::make('counter')->label('On counter')
                     ->state(fn (Product $record) => self::pinned((int) $record->getKey()) ? 'shown' : ''),
             ])
