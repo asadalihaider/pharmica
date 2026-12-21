@@ -1,0 +1,141 @@
+<?php
+
+namespace Tests\Feature\Monitoring;
+
+use App\Modules\Monitoring\Mail\MonitorAlert;
+use App\Modules\Monitoring\Monitor;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Mail;
+use Tests\Support\CostingFixtures;
+use Tests\Support\MonitoringFixtures;
+use Tests\Support\StoreSetupFixtures;
+use Tests\TestCase;
+
+/**
+ * `monitor:check`, scheduled every 5 minutes (REC-5; Q-206): one email to MONITOR_ALERT_EMAIL per
+ * run that has news. A failure is sent when it starts, again every 6 hours while it lasts, and once
+ * as cleared when it ends. The store's owners and managers see a banner on every back-office page
+ * for each counter whose lease ends within 3 days (Q-191 item 2, Q-206).
+ */
+class MonitorCommandTest extends TestCase
+{
+    use CostingFixtures;
+    use MonitoringFixtures;
+    use StoreSetupFixtures;
+
+    /** @var array<string, string> */
+    private array $now = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config()->set('monitoring.alert_email', 'ops@netrex.example');
+        Mail::fake();
+
+        $this->mock(Monitor::class, fn ($mock) => $mock->shouldReceive('failures')->andReturnUsing(fn () => $this->now));
+    }
+
+    private function check(): void
+    {
+        $this->artisan('monitor:check')->assertSuccessful();
+    }
+
+    /** @return list<MonitorAlert> */
+    private function sent(): array
+    {
+        return Mail::sent(MonitorAlert::class)->all();
+    }
+
+    public function test_REC_5_schedule_runs_every_5_minutes(): void
+    {
+        $this->artisan('schedule:list')->expectsOutputToContain('*/5 * * * *  php artisan monitor:check');
+    }
+
+    public function test_REC_5_alert_sent_once_when_check_starts_failing(): void
+    {
+        $this->check();
+        $this->assertCount(0, $this->sent(), 'nothing failing, nothing sent');
+
+        $this->now = ['inbox_backlog:1' => 'Acme Pharmacy: 3 documents pending for more than 10 minutes'];
+        $this->check();
+        $this->check();
+        $this->travel(5)->hours();
+        $this->check();
+
+        $sent = $this->sent();
+        $this->assertCount(1, $sent);
+        $this->assertTrue($sent[0]->hasTo('ops@netrex.example'));
+        $this->assertSame(['inbox_backlog:1' => 'Acme Pharmacy: 3 documents pending for more than 10 minutes'], $sent[0]->started);
+        $this->assertSame([], $sent[0]->cleared);
+    }
+
+    public function test_REC_5_alert_repeats_after_6_hours(): void
+    {
+        $this->now = ['disk:db1' => 'db1: disk 85 % used'];
+        $this->check();
+        $this->travel(6)->hours();
+        $this->travel(1)->minutes();
+
+        $this->now['wal_archive'] = 'WAL archive: last segment 9 minutes ago';
+        $this->check();
+
+        $sent = $this->sent();
+        $this->assertCount(2, $sent);
+        $this->assertSame(['wal_archive'], array_keys($sent[1]->started));
+        $this->assertSame(['disk:db1'], array_keys($sent[1]->ongoing), 'repeated after 6 hours');
+    }
+
+    public function test_REC_5_cleared_email_sent_once(): void
+    {
+        $this->now = ['disk:db1' => 'db1: disk 85 % used', 'queue_backlog' => '600 jobs waiting'];
+        $this->check();
+
+        unset($this->now['disk:db1']);
+        $this->check();
+        $this->check();
+
+        $sent = $this->sent();
+        $this->assertCount(2, $sent);
+        $this->assertSame(['disk:db1'], array_keys($sent[1]->cleared));
+        $this->assertSame([], $sent[1]->started);
+        $this->assertSame([], $sent[1]->ongoing, 'queue_backlog is not 6 hours old yet');
+
+        $this->now = ['disk:db1' => 'db1: disk 90 % used'];
+        $this->check();
+        $this->assertSame(['disk:db1'], array_keys($this->sent()[2]->started), 'failing again starts anew');
+        $this->assertSame(['queue_backlog'], array_keys($this->sent()[2]->cleared));
+    }
+
+    public function test_REC_5_store_sees_leases_ending_soon(): void
+    {
+        $acme = $this->makeTenant('acme');
+        $owner = $this->makeUser($acme, 'owner');
+        $manager = $this->makeUser($acme, 'manager');
+        $w1 = $this->makeDevice($acme, 'W1');
+        $w2 = $this->makeDevice($acme, 'W2');
+        $this->syncedAt($acme, $w1, CarbonImmutable::now()->subDays(12));
+        $this->syncedAt($acme, $w2, CarbonImmutable::now()->subHour());
+
+        foreach ([$owner, $manager] as $user) {
+            $text = $this->pageText($acme, $user, '/admin');
+            $this->assertStringContainsString('Counter W1: its licence lease ends on', $text);
+            $this->assertStringContainsString('Sync it soon', $text);
+            $this->assertStringNotContainsString('Counter W2', $text);
+        }
+
+        $other = $this->makeTenant('other');
+        $otherOwner = $this->makeUser($other, 'owner');
+        $this->assertStringNotContainsString('licence lease ends', $this->pageText($other, $otherOwner, '/admin'), 'another store sees nothing');
+    }
+
+    public function test_REC_5_lease_notice_hidden_from_cashier(): void
+    {
+        $acme = $this->makeTenant('acme');
+        $cashier = $this->makeUser($acme, 'cashier');
+        $w1 = $this->makeDevice($acme, 'W1');
+        $this->syncedAt($acme, $w1, CarbonImmutable::now()->subDays(12));
+
+        $this->assertStringNotContainsString('licence lease ends', $this->pageText($acme, $cashier, '/admin'));
+    }
+}
