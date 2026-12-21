@@ -34,7 +34,13 @@ use serde_json::{json, Value};
 use support::*;
 
 /// A sync-api.yaml BatchItem of the test product (largest pack 10).
-fn batch(batch_id: i64, expiry: &str, mrp: i64, presumed_gone: bool, confirmed_gone: bool) -> Value {
+fn batch(
+    batch_id: i64,
+    expiry: &str,
+    mrp: i64,
+    presumed_gone: bool,
+    confirmed_gone: bool,
+) -> Value {
     json!({
         "batch_id": batch_id,
         "product_id": PRODUCT_ID,
@@ -93,7 +99,11 @@ fn assert_refused(rig: &mut Rig, sale: &SaleInput, expired: bool, why: &str) {
         }
         (other, _) => panic!("{why}: expected a refusal, got {other:?}"),
     }
-    assert_eq!(rig.pos().held_documents().unwrap().len(), before, "{why}: nothing saved");
+    assert_eq!(
+        rig.pos().held_documents().unwrap().len(),
+        before,
+        "{why}: nothing saved"
+    );
 }
 
 #[test]
@@ -106,7 +116,8 @@ fn test_SAF_1_state_applies_margin_and_confirmed_gone() {
     rig.pos().sync().unwrap();
     assert!(asks(&mut rig), "within a 90-day margin");
 
-    rig.server.with(|s| s.changes["batches"] = json!([batch(1, "2027-01-31", 1000, false, true)]));
+    rig.server
+        .with(|s| s.changes["batches"] = json!([batch(1, "2027-01-31", 1000, false, true)]));
     rig.pos().sync().unwrap();
     assert!(!asks(&mut rig), "confirmed gone: no question");
 }
@@ -116,7 +127,12 @@ fn test_SAF_1_sale_refused_without_batch_when_question_applies() {
     // No margin sent: 90 days by default.
     let mut rig = rig_with(vec![batch(1, "2026-12-31", 1000, false, false)], None);
     assert!(asks(&mut rig));
-    assert_refused(&mut rig, &sale_with(5, None), false, "the question cannot be skipped");
+    assert_refused(
+        &mut rig,
+        &sale_with(5, None),
+        false,
+        "the question cannot be skipped",
+    );
 }
 
 #[test]
@@ -129,7 +145,10 @@ fn test_SAF_1_no_question_for_confirmed_gone_or_beyond_margin() {
         Some(90),
     );
     assert!(!asks(&mut rig));
-    let done = rig.pos().complete_sale(&sale_with(5, None)).expect("sells as before");
+    let done = rig
+        .pos()
+        .complete_sale(&sale_with(5, None))
+        .expect("sells as before");
     let line = first_line(&mut rig, &done.doc_id);
     assert_eq!(line["batch_source"], "unconfirmed");
     assert!(line.get("batch").is_none());
@@ -139,7 +158,12 @@ fn test_SAF_1_no_question_for_confirmed_gone_or_beyond_margin() {
 fn test_SAF_1_presumed_gone_batch_still_asks() {
     let mut rig = rig_with(vec![batch(1, "2026-12-31", 1000, true, false)], Some(90));
     assert!(asks(&mut rig), "the estimate is ignored (Q-190)");
-    assert_refused(&mut rig, &sale_with(5, None), false, "presumed gone still asks");
+    assert_refused(
+        &mut rig,
+        &sale_with(5, None),
+        false,
+        "presumed gone still asks",
+    );
 }
 
 #[test]
@@ -151,10 +175,21 @@ fn test_SAF_1_picked_expired_batch_blocked() {
         ],
         Some(90),
     );
-    assert_refused(&mut rig, &sale_with(5, Some(LineBatch::Picked { batch_id: 1 })), true, "expired yesterday");
     assert_refused(
         &mut rig,
-        &sale_with(5, Some(LineBatch::Scanned { number: "ZZ".into(), expiry: "2026-11-30".into() })),
+        &sale_with(5, Some(LineBatch::Picked { batch_id: 1 })),
+        true,
+        "expired yesterday",
+    );
+    assert_refused(
+        &mut rig,
+        &sale_with(
+            5,
+            Some(LineBatch::Scanned {
+                number: "ZZ".into(),
+                expiry: "2026-11-30".into(),
+            }),
+        ),
         true,
         "a scanned batch past its printed expiry",
     );
@@ -172,15 +207,27 @@ fn test_SAF_1_expiry_uses_later_of_pc_clock_and_server_time() {
         ],
         Some(90),
     );
-    rig.pos().complete_sale(&sale_with(5, Some(LineBatch::Picked { batch_id: 2 }))).expect("opens the shift");
+    rig.pos()
+        .complete_sale(&sale_with(5, Some(LineBatch::Picked { batch_id: 2 })))
+        .expect("opens the shift");
 
     // The PC clock is 30 days behind: by it batch 1 has not expired; by the server time it has.
     rig.clock().set_skew(-30 * 86_400);
-    assert_refused(&mut rig, &sale_with(5, Some(LineBatch::Picked { batch_id: 1 })), true, "PC clock behind");
+    assert_refused(
+        &mut rig,
+        &sale_with(5, Some(LineBatch::Picked { batch_id: 1 })),
+        true,
+        "PC clock behind",
+    );
 
     // The PC clock is 40 days ahead: batch 2 (2026-12-31) has expired by it.
     rig.clock().set_skew(40 * 86_400);
-    assert_refused(&mut rig, &sale_with(5, Some(LineBatch::Picked { batch_id: 2 })), true, "PC clock ahead");
+    assert_refused(
+        &mut rig,
+        &sale_with(5, Some(LineBatch::Picked { batch_id: 2 })),
+        true,
+        "PC clock ahead",
+    );
 }
 
 #[test]
@@ -211,7 +258,8 @@ fn test_STK_2_picked_batch_priced_at_its_mrp_and_sent() {
 
     assert!(
         matches!(
-            rig.pos().complete_sale(&sale_with(5, Some(LineBatch::Picked { batch_id: 999 }))),
+            rig.pos()
+                .complete_sale(&sale_with(5, Some(LineBatch::Picked { batch_id: 999 }))),
             Err(Error::Invalid(_))
         ),
         "a batch the counter does not have for this product"
@@ -223,7 +271,13 @@ fn test_STK_2_scanned_batch_known_and_unknown() {
     let mut rig = rig_with(vec![batch(1, "2027-06-30", 1200, false, false)], Some(90));
     let known = rig
         .pos()
-        .complete_sale(&sale_with(5, Some(LineBatch::Scanned { number: "B1".into(), expiry: "2027-06-30".into() })))
+        .complete_sale(&sale_with(
+            5,
+            Some(LineBatch::Scanned {
+                number: "B1".into(),
+                expiry: "2027-06-30".into(),
+            }),
+        ))
         .expect("scanned known");
     let line = first_line(&mut rig, &known.doc_id);
     assert_eq!(line["batch"], json!({ "batch_id": 1 }));
@@ -232,12 +286,24 @@ fn test_STK_2_scanned_batch_known_and_unknown() {
 
     let unknown = rig
         .pos()
-        .complete_sale(&sale_with(5, Some(LineBatch::Scanned { number: "N77".into(), expiry: "2028-01-31".into() })))
+        .complete_sale(&sale_with(
+            5,
+            Some(LineBatch::Scanned {
+                number: "N77".into(),
+                expiry: "2028-01-31".into(),
+            }),
+        ))
         .expect("scanned unknown");
     let line = first_line(&mut rig, &unknown.doc_id);
-    assert_eq!(line["batch"], json!({ "number": "N77", "expiry": "2028-01-31" }));
+    assert_eq!(
+        line["batch"],
+        json!({ "number": "N77", "expiry": "2028-01-31" })
+    );
     assert_eq!(line["batch_source"], "scanned");
-    assert_eq!(line["pack_mrp_paisa"], 1000, "no known MRP: priced as unconfirmed");
+    assert_eq!(
+        line["pack_mrp_paisa"], 1000,
+        "no known MRP: priced as unconfirmed"
+    );
 }
 
 #[test]
@@ -254,7 +320,15 @@ fn test_SAF_1_pick_list_soonest_first_with_marks() {
     let list = rig.pos().batches_for_pick(PRODUCT_ID).unwrap();
     let rows: Vec<(i64, &str, i64, bool, bool)> = list
         .iter()
-        .map(|b| (b.batch_id, b.expiry.as_str(), b.printed_mrp_paisa, b.expired, b.expiring))
+        .map(|b| {
+            (
+                b.batch_id,
+                b.expiry.as_str(),
+                b.printed_mrp_paisa,
+                b.expired,
+                b.expiring,
+            )
+        })
         .collect();
     assert_eq!(
         rows,
@@ -278,7 +352,9 @@ fn test_SAF_1_receipt_prints_batch_and_expiry() {
     let text = String::from_utf8_lossy(printed.last().expect("a receipt"));
     assert!(text.contains("Batch B1 Exp 03/2027"), "printed: {text}");
 
-    rig.pos().complete_sale(&sale_with(5, Some(LineBatch::NotListed))).unwrap();
+    rig.pos()
+        .complete_sale(&sale_with(5, Some(LineBatch::NotListed)))
+        .unwrap();
     let printed = rig.printer.printed();
     let text = String::from_utf8_lossy(printed.last().unwrap());
     assert!(!text.contains("Batch"), "no batch, no batch line: {text}");
