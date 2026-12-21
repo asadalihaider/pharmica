@@ -47,6 +47,12 @@ final class StaffAccounts
         }
     }
 
+    /** Whether any staff account exists; the first is made without a super admin (Q-197). */
+    public function any(): bool
+    {
+        return (bool) DB::connection(self::CONNECTION)->selectOne('select exists (select 1 from staff_users) as found')->found;
+    }
+
     /** @throws InvalidArgumentException no such staff account */
     public function disable(string $email): void
     {
