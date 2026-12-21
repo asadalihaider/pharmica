@@ -1880,4 +1880,66 @@ Branch: `slice-18-catalog-linking`, base commit 3cf238a (main after PR #26). Bui
 
 #### Plan
 
-Waiting on the owner's answers to Q-211 to Q-217; the plan and test list follow them.
+Q-211 to Q-217 answered (a) by the owner, 2026-12-21. The owner staffs the queue for the pilot (Q-217).
+
+Contracts first: core-tables.md gains `catalog_link_queue` and the functions `add_store_product`, `queue_provisional_item`, `link_due_at` and `overdue_link_queue`; flags.md gives the details of `UNLINKED_PRODUCT`, `PROVISIONAL_ITEM` and `PROVISIONAL_NAME_ONLY`. Registry: CAT-3 `required`.
+
+Server:
+- **Migration `000036`:** `catalog_link_queue` (global, no grant to the app role; rows of kind `product` or `provisional`), the four functions (`SECURITY DEFINER`, owner role, fixed `search_path`), and a backfill of the catalog's unlinked products as `import` rows.
+- **Posting** (`SalePoster`): `UNLINKED_PRODUCT` on a line of a product with no concept; `PROVISIONAL_ITEM` on every provisional line, plus `PROVISIONAL_NAME_ONLY` with no scan code; details carry the item, quantity, MRP and any catalog product its scan code now matches. Stock still moves against the suspense product. Each provisional item is queued through `queue_provisional_item`.
+- **Operator commands** (`App\Modules\Catalog`, all `--staff`): `concepts:create`, `catalog:link`, `catalog:link-provisional`, `catalog:queue`, `catalog:unlinked --tenant`. `catalog:import` queues its new products.
+- **Monitor:** a `LinkQueue` check alerts when a queue row is past its due time.
+- **Back office:** "New product (not in the catalog)" on the supplier invoice and quick-receive forms (owners and managers) through `add_store_product`; the Products page shows "Not yet linked" and a count of active unlinked products; a "New items sold" page for owners and managers (managers: own branch); one line in the owner's daily digest.
+
+Counter: "Sell as a new item" when a scan finds no pack, and "Item not in the catalog" for name only; the shell builds the provisional line (`pack_units` 1, at the MRP entered, no discount share), caps name-only lines at 5 per shift, refuses a scan code it knows and keeps provisional lines out of returns.
+
+#### Test list
+
+Server (`tests/Feature/Catalog/LinkingTest.php`):
+- `test_CAT_3_concept_create_and_link_need_staff`
+- `test_CAT_3_link_sets_concept_and_closes_queue_row`
+- `test_CAT_3_relink_is_logged_with_before_and_after`
+- `test_CAT_3_suspense_product_cannot_be_linked`
+- `test_CAT_3_catalog_import_queues_new_products`
+- `test_CAT_3_queue_lists_oldest_first_with_due_times`
+- `test_CAT_3_due_same_day_or_noon_next_day_after_18`
+- `test_CAT_3_unlinked_lists_store_active_unlinked_products`
+- `test_CAT_3_app_role_cannot_read_or_write_link_queue`
+
+Server (`tests/Feature/Catalog/StoreProductTest.php`):
+- `test_CAT_3_purchase_entry_adds_unlinked_product_to_catalog_and_queue`
+- `test_CAT_3_purchase_entry_refuses_gtin_already_in_catalog`
+- `test_CAT_3_new_product_received_on_the_invoice_line`
+- `test_CAT_3_cashier_cannot_add_new_product`
+- `test_CAT_3_products_page_shows_not_yet_linked_count`
+
+Server (`tests/Feature/Catalog/ProvisionalPostingTest.php`):
+- `test_CAT_3_unlinked_product_line_flagged`
+- `test_CAT_3_linked_product_line_not_flagged`
+- `test_CAT_3_provisional_scan_line_flagged_against_suspense`
+- `test_CAT_3_provisional_name_only_line_flagged_twice`
+- `test_CAT_3_provisional_scan_matching_catalog_still_posts_as_sent`
+- `test_CAT_3_provisional_item_queued_once_per_scan_code`
+- `test_CAT_3_link_provisional_closes_row_and_changes_no_posting`
+
+Server (`tests/Feature/Catalog/NewItemsSoldTest.php`):
+- `test_CAT_3_new_items_page_lists_provisional_lines_by_day`
+- `test_CAT_3_manager_sees_own_branch_new_items_only`
+- `test_CAT_3_cashier_cannot_open_new_items_page`
+- `test_CAT_3_digest_counts_yesterdays_name_only_items`
+
+Server (`tests/Feature/Monitoring/MonitorChecksTest.php`):
+- `test_REC_5_link_queue_overdue_alerts`
+
+Counter (cargo, `pos.rs` tests):
+- `test_cat_3_provisional_scan_line_sent_as_provisional`
+- `test_cat_3_known_scan_code_refused_as_provisional`
+- `test_cat_3_name_only_capped_at_5_per_shift`
+- `test_cat_3_provisional_line_takes_no_discount`
+- `test_cat_3_provisional_line_not_returnable`
+
+Counter (vitest, `src/Provisional.test.tsx`):
+- `test_CAT_3_unknown_scan_offers_sell_as_new_item`
+- `test_CAT_3_item_not_in_catalog_needs_a_name`
+- `test_CAT_3_known_scan_adds_the_product`
+- `test_CAT_3_cap_refusal_shown`
