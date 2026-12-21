@@ -1280,3 +1280,12 @@ Answer (owner, 2026-12-21): (a).
 Status: answered 2026-12-21 by the owner. Built in slice 22a.
 
 Also for the owner before batch tracking: Q-062 (which packs are "current" for the MRP proration). Answer (owner, 2026-12-21): keep it as built (every pack row; it can only lower a price).
+
+## Q-205 REC-1, REC-2, REC-5: slice 16 before the VPS is bought
+Question (owner, 2026-12-21): there is no VPS yet. Can slice 16 be built and tested on the owner's cPanel hosting, and moved to the VPS later, with the load tests run again there?
+Options (Claude). Recommended first.
+(a) Not on cPanel: shared hosting gives no PostgreSQL 18 with our owner and app roles (TEN, RLS), no always-running Redis and Horizon, and no access pgBackRest needs, so a test there proves nothing about slice 16. Split it instead. Slice 16a, now, built and tested on the Mac: the REC-5 alert checks with the Q-191 additions, backup and restore scripts tested against the local PostgreSQL, and the deploy and operations runbook. Slice 16b, once the VPS is bought: provisioning the app and database servers, WAL push and the nightly encrypted dump to object storage at two providers, and the uptime check from outside the host. Slices 18 and 20 go between them. The restore drill (17), ENG-3 and ENG-4 run on the VPS.
+(b) Build and test slice 16 on cPanel, and move it to the VPS later.
+(c) Wait for the VPS before any of slice 16.
+Answer (owner, 2026-12-21): (a). The VPS purchase now sets the pilot date, since 16b and 17 both block the pilot.
+Status: answered 2026-12-21 by the owner. Order in `docs/slices.md`.
