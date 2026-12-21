@@ -1,0 +1,7 @@
+# WAL archiving for PharmicaPro (REC-2). Include from postgresql.conf; replace @PGBACKREST_CONFIG@.
+# archive_timeout = 60 forces a segment switch every minute when anything was written, so a quiet
+# database still ships its WAL at least once a minute.
+wal_level = replica
+archive_mode = on
+archive_timeout = 60
+archive_command = 'pgbackrest --config=@PGBACKREST_CONFIG@ --stanza=pharmica archive-push %p'

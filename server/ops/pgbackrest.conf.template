@@ -1,0 +1,21 @@
+# pgBackRest for PharmicaPro (REC-2). Rendered by hand or by the tests: replace each @NAME@.
+# On the VPS (slice 16b) repo1 becomes the object storage in a second location (repo1-type=s3).
+[global]
+repo1-path=@REPO_PATH@
+repo1-cipher-type=aes-256-cbc
+repo1-cipher-pass=@REPO_CIPHER_PASS@
+repo1-retention-full=2
+compress-type=zst
+start-fast=y
+archive-async=y
+spool-path=@SPOOL_PATH@
+lock-path=@LOCK_PATH@
+log-path=@LOG_PATH@
+log-level-console=warn
+log-level-file=info
+
+[pharmica]
+pg1-path=@PG_DATA@
+pg1-port=@PG_PORT@
+pg1-socket-path=@PG_SOCKET@
+pg1-user=postgres
