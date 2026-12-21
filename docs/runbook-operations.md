@@ -34,6 +34,7 @@ There is no standby (D3, REC-6). A lost database server is restored from the bac
 | `MAIL_MAILER` and the `MAIL_*` settings | A working mailer. Send a test alert after setting it (section 5.4). |
 | `MONITOR_WAL_REQUIRED` | `true` in production; `false` on the Mac. |
 | `MONITOR_BACKUPS_REQUIRED` | `true` in production; `false` on the Mac. |
+| `MONITOR_CACHE_STORE` | `file` (the default). The monitor keeps what it has sent there, not in Redis, so it still alerts when Redis is down. |
 | Other `MONITOR_*` | Leave at their defaults (Q-207); see `server/config/monitoring.php`. |
 
 ### 2.2 Background processes
@@ -118,7 +119,7 @@ The store sees one alert itself: owners and managers get a banner on every back-
 | `dump` | No successful nightly dump in 26 hours, or the last one failed | Run `backup-dump.sh` by hand and read its output; disk space in `DUMP_DIR`; the public key in the `postgres` user's keyring. |
 | `host:<host>` | The host has not reported for 15 minutes | Is the server up? Is its cron running `report-host.sh`? Is `STATUS_URL` right? |
 | `disk:<host>` | A watched volume is over 80 % full | Find what grew (`du`); old dumps, WAL spool, logs. Do not delete WAL from `pg_wal` by hand. |
-| `queue_backlog` | More than 500 jobs waiting | Is the queue worker running? `php artisan queue:work` logs; Redis memory. |
+| `queue_backlog` | More than 500 jobs waiting, or the queue cannot be read | Is the queue worker running? `php artisan queue:work` logs; Redis memory. "Cannot read the queue" means Redis is down: `systemctl status redis-server`. Sessions and the back office need it too. |
 | `failed_jobs` | A job failed since the last check | `php artisan queue:failed`; read the exception; retry with `queue:retry <id>` once fixed. |
 | `inbox_backlog:<store>` | A document has been pending for over 10 minutes | Queue worker and scheduler (`inbox:sweep`) running? The `failed_jobs` alert usually comes with it. |
 | `review_growth:<store>` | 10 or more of the store's documents went to review in 24 hours | Look at the review reasons (`document_postings.review_reason`); often one counter or one catalog gap. Tell the store. |

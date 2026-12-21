@@ -1852,7 +1852,7 @@ Manual acceptance pending: none on Windows beyond the banner; the real object st
 
 #### Result
 
-Built 2026-12-21. Server suite 510 passed; `composer test:ops` 6 passed (about 90 seconds, throwaway cluster on port 54329); POS vitest 94 passed; Pint, `rules:check` (49 required rules, REC-5 now required) and migration checksums clean; `tsc` clean. Rust untouched.
+Built 2026-12-21. Server suite 512 passed; `composer test:ops` 6 passed (about 90 seconds, throwaway cluster on port 54329); POS vitest 94 passed; Pint, `rules:check` (49 required rules, REC-5 now required) and migration checksums clean; `tsc` clean. Rust untouched.
 
 - REC-5 changed first (Q-191). REC-2 stays `not_yet # slice 16b`: the off-site copies are 16b.
 - Migration `000035` `host_status` (Q-210); `App\Modules\Monitoring` (checks `DatabaseHealth`, `WalArchive`, `Hosts`, `Queues`, `Stores`; `Monitor`; `monitor:check` every 5 minutes; `MonitorAlert` email); `LeaseIssuer::expiresAt` shared with `LeaseWarnings`.
@@ -1860,7 +1860,8 @@ Built 2026-12-21. Server suite 510 passed; `composer test:ops` 6 passed (about 9
 - `server/ops`: templates, `backup-full.sh`, `backup-dump.sh` (GnuPG to the Netrex public key), `restore-pitr.sh`, `restore-dump.sh`, `report-host.sh`. `composer test` now runs `--testsuite=Feature`; `composer test:ops` runs the `Ops` suite.
 - `docs/runbook-operations.md`: deploy, keys, backups, cron, alerts and first response, both restores, testing on the Mac.
 - Found while testing: PostgreSQL's checkpointer starts during startup recovery and sleeps a full `checkpoint_timeout` before it honours `archive_timeout`, so the first forced WAL switch after a restart can take up to 5 minutes. Documented in the runbook; the test cluster uses `checkpoint_timeout = 30s`.
-- Test fixes: fix 1 (fixtures), fix 2 (ops helper, gpg agent, first checkpoint), fix 3 (`host_status` as a global table in the RLS test; branch scope).
+- Test fixes: fix 1 (fixtures), fix 2 (ops helper, gpg agent, first checkpoint), fix 3 (`host_status` as a global table in the RLS test; branch scope), fix 4 (Redis down).
+- Owner's dev test found `monitor:check` crashing with Redis stopped: its state was in the app cache (Redis). It now uses its own file store (`MONITOR_CACHE_STORE`), and an unreadable queue is a `queue_backlog` alert.
 
 Manual acceptance pending: the counter's "Sync soon" banner on Windows (with the slice 7 lease checks). For 16b: object storage repository, dump copy to the second provider, the outside uptime check, real email delivery from the VPS.
 
