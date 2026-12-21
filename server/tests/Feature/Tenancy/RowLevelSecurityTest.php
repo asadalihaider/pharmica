@@ -21,6 +21,7 @@ class RowLevelSecurityTest extends TestCase
         'concepts', 'products', 'packs', // global catalog, read-only to the app role (core-tables.md section 3)
         'rule_versions', 'concept_classifications', // global, read-only to the app role (core-tables.md section 3, Q-055, Q-057)
         'staff_users', // Netrex staff, global, read-only to the app role (core-tables.md section 19f, Q-187)
+        'host_status', // one row per server, global, read-only to the app role (core-tables.md section 19g, Q-210)
     ];
 
     public function test_TEN_1_app_role_is_not_owner_superuser_or_bypassrls(): void

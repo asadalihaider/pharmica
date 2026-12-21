@@ -14,8 +14,8 @@ use Illuminate\Support\Facades\Log;
 /**
  * The nightly job (ACC-2, ACC-5; Q-037, Q-181, Q-183): for each tenant, in its own tenant
  * transaction, close the business days that are due (Asia/Karachi), then reconcile. Each difference
- * is logged at error level and the command fails when there is any; nothing is corrected. The alert
- * channel comes with the REC slice.
+ * is logged at error level and the command fails when there is any; nothing is corrected.
+ * `monitor:check` alerts on product-quantity and khata differences of the latest run (REC-5, Q-191).
  */
 final class ReconcileNightly extends Command
 {

@@ -27,11 +27,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 14 | Reports and reconciliation | merged (asadalihaider/pharmica#20) | 16fae9c |
 | 15 | Users, permissions and audit | merged (asadalihaider/pharmica#21) | df91716 |
 | 21 | Rule coverage | merged (asadalihaider/pharmica#24) | ed9bbf0 |
-| 22a | Batch pick and expiry block | tested by the owner on the dev server; PR open, waiting for review and merge | |
+| 22a | Batch pick and expiry block | merged (asadalihaider/pharmica#25) | 50d2efd |
+| 16a | Monitoring, backup scripts and runbook | tested by the owner on the dev server; PR open, waiting for review and merge | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 22a (branch `slice-22a-batch-pick-expiry`, base ed9bbf0; tested by the owner on the dev server 2026-12-21; PR open, waiting for the owner's review and merge). Then 16a, 18 and 20; 16b and 17 once the VPS is bought (Q-205, 2026-12-21); 19 in parallel (docs/slices.md). Q-189 to Q-193 are answered (owner, 2026-12-20); each slice changes its rules first. The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 16a (branch `slice-16a-monitoring-backups`, base 50d2efd; tested by the owner on the dev server 2026-12-21; PR open, waiting for the owner's review and merge). Then 18 and 20; 16b and 17 once the VPS is bought (Q-205, 2026-12-21); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -1774,3 +1775,93 @@ Notes:
 For the owner on the dev server: switch on "Batches at receiving", receive a product with a batch expiring within the margin, then on the counter add it (the pick opens; an expired batch cannot be chosen; "Not in this list" sells and the web review list shows `BATCH_NOT_CONFIRMED`), and set the margin on the Store screen.
 
 Manual acceptance pending (Windows): a real DataMatrix scanner sends the group separator; batch and expiry print legibly on the thermal receipt.
+
+### Slice 16a: Monitoring, backup scripts and runbook (REC-2, REC-5; Q-191, Q-205 to Q-210)
+
+Branch: `slice-16a-monitoring-backups`, base commit 50d2efd (main after PR #25). Built in the main session (Q-157). Built and tested on the Mac; nothing here needs the VPS (Q-205).
+
+#### What the survey found
+
+- `reconcile:nightly` logs each difference at error level and stores it in `reconciliation_differences`; its comment says "the alert channel comes with the REC slice".
+- The lease is not stored: `LeaseIssuer` issues the earlier of now + 14 days and paid-through + grace at every sync, so a counter's lease end is `devices.last_synced_at` + 14 days, capped by the paid-through date.
+- The counter already shows a banner once its lease has lapsed, and holds `lease_expires_at`.
+- Review queue: `document_postings.status = 'review'`. Inbox backlog: `status = 'pending'`.
+- Failed jobs go to the file failer (no `failed_jobs` table). Horizon is not installed; the queue is Redis.
+- No pgBackRest, GnuPG, `pg_dump` on the PATH; PostgreSQL 18 binaries are in `/opt/homebrew/opt/postgresql@18/bin`.
+- Prescription files do not exist yet (22b, 22c on hold), so REC-2's off-site file copy waits for them.
+
+#### Plan (Q-206 to Q-210 answered (a), owner 2026-12-21)
+
+Rules first: REC-5 gains the Q-191 alerts (reconciliation differences in product quantity and khata; leases ending within 3 days, shown to the store too; the uptime check outside the hosting provider, which is built in 16b). Registry: REC-5 `required`; REC-2 stays `not_yet # slice 16b`.
+
+Server (`App\Modules\Monitoring`):
+- **Migration `000035`:** `host_status` (core-tables.md 19g; Q-210), written by the owner role, read by the app role.
+- **Checks**, one class each, returning ok or a failure with a message: `DatabaseHealth`, `WalArchiveAge`, `BackupFreshness` and `HostReports` (from `host_status`), `QueueBacklog`, `InboxBacklog`, `ReviewQueueGrowth`, `DiskUsage` (from `host_status`), `FailedJobs`, `UnsyncedCounters`, `ReconciliationDifferences`, `LeasesEndingSoon`. Store-level checks run per tenant through `TenantTransaction`. Limits in `config/monitoring.php` (Q-207).
+- **`monitor:check`**, scheduled every 5 minutes: runs the checks, emails `MONITOR_ALERT_EMAIL` when a check starts failing, every 6 hours while it fails, and once when it clears; state in the cache (Q-206).
+- **`LeaseWarnings`** (Sync): counters of the store whose lease ends within 3 days; a notice on Store settings for owners and managers.
+
+Counter: a "Sync soon" banner when its lease ends within 3 days (Q-206).
+
+Ops scripts (`server/ops/`): `pgbackrest.conf` template (`archive_timeout = 60`, repository cipher), `backup-full.sh`, `backup-dump.sh` (custom-format dump, GnuPG to a public key), `report-host.sh` (disk and `pgbackrest info` into `host_status`); the backup scripts record their result in `host_status`, `restore-pitr.sh`, `restore-dump.sh` (Q-208). `composer test:ops` runs them against a throwaway cluster (Q-209).
+
+Runbook: `docs/runbook-operations.md`: deploy, schedules, alert meanings and first response, backup and restore steps, key handling.
+
+#### Test list
+
+Server (PHPUnit, `tests/Feature/Monitoring/MonitorChecksTest.php`):
+- `test_REC_5_database_health_fails_when_a_role_cannot_connect`
+- `test_REC_5_wal_archive_age_over_limit_alerts`
+- `test_REC_5_backup_older_than_26_hours_alerts`
+- `test_REC_5_failed_backup_run_alerts`
+- `test_REC_5_queue_backlog_over_limit_alerts`
+- `test_REC_5_inbox_pending_over_10_minutes_alerts`
+- `test_REC_5_review_queue_growth_alerts`
+- `test_REC_5_disk_over_80_percent_alerts`
+- `test_REC_5_host_not_reporting_for_15_minutes_alerts`
+- `test_REC_5_app_role_cannot_write_host_status`
+- `test_REC_5_failed_job_alerts`
+- `test_REC_5_counter_unsynced_over_24_hours_alerts`
+- `test_REC_5_revoked_counter_or_lapsed_store_not_alerted`
+- `test_REC_5_nothing_fails_on_a_healthy_system`, `test_REC_5_wal_archive_failure_count_rising_alerts`, `test_REC_5_no_backup_reported_alerts_when_required` (added while writing)
+- `test_REC_5_reconciliation_quantity_or_khata_difference_alerts`
+- `test_REC_5_reconciliation_value_or_lots_difference_not_alerted`
+- `test_REC_5_lease_ending_within_3_days_alerts`
+- `test_REC_5_lease_capped_by_paid_through_date`
+
+Server (`tests/Feature/Monitoring/MonitorCommandTest.php`):
+- `test_REC_5_alert_sent_once_when_check_starts_failing`
+- `test_REC_5_alert_repeats_after_6_hours`
+- `test_REC_5_cleared_email_sent_once`
+- `test_REC_5_store_sees_leases_ending_soon`
+- `test_REC_5_lease_notice_hidden_from_cashier`
+- `test_REC_5_schedule_runs_every_5_minutes`, `test_REC_5_manager_sees_only_own_branch_leases` (added while writing and in fix 3)
+
+Ops (PHPUnit, `tests/Ops/BackupScriptsTest.php`, `composer test:ops`, Mac only):
+- `test_REC_2_archive_timeout_ships_a_segment_on_a_quiet_database`
+- `test_REC_2_full_backup_then_point_in_time_restore`
+- `test_REC_2_encrypted_dump_round_trip`
+- `test_REC_2_dump_unreadable_without_private_key`
+- `test_REC_5_report_host_records_disk_and_backup_times`
+- `test_REC_5_failed_backup_recorded_in_host_status`
+
+Counter (vitest, `src/StatusBanners.test.tsx`):
+- `test_REC_5_counter_shows_sync_soon_within_3_days`
+- `test_REC_5_no_sync_soon_banner_beyond_3_days`
+
+Manual acceptance pending: none on Windows beyond the banner; the real object storage and the outside uptime check are 16b.
+
+#### Result
+
+Built 2026-12-21. Server suite 513 passed; `composer test:ops` 6 passed (about 90 seconds, throwaway cluster on port 54329); POS vitest 94 passed; Pint, `rules:check` (49 required rules, REC-5 now required) and migration checksums clean; `tsc` clean. Rust untouched.
+
+- REC-5 changed first (Q-191). REC-2 stays `not_yet # slice 16b`: the off-site copies are 16b.
+- Migration `000035` `host_status` (Q-210); `App\Modules\Monitoring` (checks `DatabaseHealth`, `WalArchive`, `Hosts`, `Queues`, `Stores`; `Monitor`; `monitor:check` every 5 minutes; `MonitorAlert` email); `LeaseIssuer::expiresAt` shared with `LeaseWarnings`.
+- Lease warning for the store: a banner on every back-office page for owners and managers (Store settings is owner-only, noted under Q-206), branch-scoped like the device screen; the counter shows "Sync soon" 3 days ahead, with Urdu text.
+- `server/ops`: templates, `backup-full.sh`, `backup-dump.sh` (GnuPG to the Netrex public key), `restore-pitr.sh`, `restore-dump.sh`, `report-host.sh`. `composer test` now runs `--testsuite=Feature`; `composer test:ops` runs the `Ops` suite.
+- `docs/runbook-operations.md`: deploy, keys, backups, cron, alerts and first response, both restores, testing on the Mac.
+- Found while testing: PostgreSQL's checkpointer starts during startup recovery and sleeps a full `checkpoint_timeout` before it honours `archive_timeout`, so the first forced WAL switch after a restart can take up to 5 minutes. Documented in the runbook; the test cluster uses `checkpoint_timeout = 30s`.
+- Test fixes: fix 1 (fixtures), fix 2 (ops helper, gpg agent, first checkpoint), fix 3 (`host_status` as a global table in the RLS test; branch scope), fix 4 (Redis down), fix 5 (no alert email set).
+- Owner's dev test (2026-12-21): `monitor:check` found a real unsynced counter; the lease banner showed for the owner and the manager. It also found `monitor:check` crashing with Redis stopped: its state was in the app cache (Redis). It now uses its own file store (`MONITOR_CACHE_STORE`), and an unreadable queue is a `queue_backlog` alert.
+
+Manual acceptance pending: the counter's "Sync soon" banner on Windows (with the slice 7 lease checks). For 16b: object storage repository, dump copy to the second provider, the outside uptime check, real email delivery from the VPS.
+

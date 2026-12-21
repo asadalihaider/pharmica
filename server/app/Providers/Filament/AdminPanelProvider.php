@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\LeaseNotice;
 use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\BatchSearch;
 use App\Filament\Pages\DailyReport;
@@ -35,6 +36,7 @@ use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\View\PanelsRenderHook;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -98,6 +100,8 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->authMiddleware([
                 Authenticate::class,
-            ]);
+            ])
+            // Counters whose licence lease ends within 3 days, for owners and managers (REC-5, Q-191, Q-206).
+            ->renderHook(PanelsRenderHook::CONTENT_START, fn () => app(LeaseNotice::class)->render());
     }
 }

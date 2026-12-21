@@ -81,3 +81,31 @@ describe("StatusBanners", () => {
     expect(api.completeSale).toHaveBeenCalledTimes(1);
   });
 });
+
+// REC-5 (slice 16a; Q-191 item 2, Q-206): the counter warns when its own lease ends within 3 days,
+// from the lease_expires_at it already holds, so the cashier syncs before sales stop. The banner
+// has data-testid="lease-soon-banner", names the date and asks for a sync; a `now` prop (ms) fixes
+// the clock for the test.
+describe("Lease ending soon (slice 16a)", () => {
+  const now = Date.parse("2026-12-21T10:00:00+05:00");
+
+  it("test_REC_5_counter_shows_sync_soon_within_3_days", () => {
+    render(<StatusBanners status={{ ...okStatus, lease_expires_at: "2026-12-23T18:00:00+05:00" }} now={now} />);
+    const banner = screen.getByTestId("lease-soon-banner");
+    expect(banner.textContent).toMatch(/sync/i);
+    expect(banner.textContent).toContain("23 Dec 2026");
+  });
+
+  it("test_REC_5_no_sync_soon_banner_beyond_3_days", () => {
+    const { rerender } = render(<StatusBanners status={{ ...okStatus, lease_expires_at: "2026-12-24T10:30:00+05:00" }} now={now} />);
+    expect(screen.queryByTestId("lease-soon-banner")).toBeNull();
+
+    rerender(<StatusBanners status={{ ...okStatus, lease_expires_at: null }} now={now} />);
+    expect(screen.queryByTestId("lease-soon-banner")).toBeNull();
+
+    // A lapsed lease shows only the lapsed banner.
+    rerender(<StatusBanners status={{ ...okStatus, lease_expires_at: "2026-12-21T09:00:00+05:00", lease_lapsed: true }} now={now} />);
+    expect(screen.queryByTestId("lease-soon-banner")).toBeNull();
+    expect(screen.getByTestId("lease-banner")).toBeTruthy();
+  });
+});

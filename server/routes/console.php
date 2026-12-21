@@ -22,3 +22,7 @@ Schedule::command('reconcile:nightly')->dailyAt('02:30')->timezone('Asia/Karachi
 
 // Quick-receives with no matching invoice 48 hours after receipt are flagged once each (STK-6, Q-095).
 Schedule::command('stock:flag-unmatched-quick-receives')->hourly()->withoutOverlapping();
+
+// Every 5 minutes: the REC-5 checks; Netrex operations get an email when a failure starts, every
+// 6 hours while it lasts, and when it clears (Q-191, Q-206, Q-207, Q-210).
+Schedule::command('monitor:check')->everyFiveMinutes()->withoutOverlapping();
