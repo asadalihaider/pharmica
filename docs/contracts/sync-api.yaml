@@ -562,7 +562,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/ServerMeta"
         - type: object
-          required: [cursor, full, changes, posted_through, recovery_public_key, lease_public_key, lease, max_discount_percent, store_name, offline_refund_cap_paisa, return_window_days, branch_code, sell_through]
+          required: [cursor, full, changes, posted_through, recovery_public_key, lease_public_key, lease, max_discount_percent, store_name, offline_refund_cap_paisa, return_window_days, branch_code, sell_through, expiry_margin_days]
           properties:
             offline_refund_cap_paisa:
               type: integer
@@ -584,6 +584,12 @@ components:
               type: boolean
               description: The store's sell-through switch (`tenants.sell_through`, default false); sent on every response, full or incremental. While false, the counter online refuses a line that takes a counted product below zero saleable stock unless a manager approves a `stock_override` (STK-5, Q-194).
               x-rule: [STK-5]
+            expiry_margin_days:
+              type: integer
+              minimum: 0
+              maximum: 365
+              description: The store's expiry margin in days (`tenants.expiry_margin_days`, default 90); sent on every response, full or incremental. The counter asks for a batch scan or pick for a product with a batch, not confirmed gone, whose expiry is on or before the trusted date plus this margin (SAF-1, Q-190, Q-200).
+              x-rule: [SAF-1]
             max_discount_percent:
               type: integer
               minimum: 0
@@ -916,7 +922,7 @@ components:
 
     BatchItem:
       type: object
-      required: [batch_id, product_id, number, expiry, printed_mrp_paisa, presumed_gone, recalled]
+      required: [batch_id, product_id, number, expiry, printed_mrp_paisa, presumed_gone, confirmed_gone, recalled]
       description: Used for batch pick, the lowest-MRP rule, and expiry and recall warnings.
       properties:
         batch_id:
@@ -941,6 +947,15 @@ components:
           type: boolean
           description: None of the batch's receipt lots is reached by the estimate (core-tables.md section 19c, Q-174).
           x-rule: [STK-2]
+        confirmed_gone:
+          type: boolean
+          description: |
+            A known fact, not the estimate (Q-201): a shelf check marked the batch gone at or after its
+            latest receipt lot and its latest sighting, or returns to distributors from saleable stock that
+            name it, less cancelled units, cover every unit of its live receipt lots. A write-off counts once
+            a document writes off saleable stock by batch. The counter's expiry question skips these batches
+            and no others (SAF-1, Q-190).
+          x-rule: [STK-2, SAF-1]
         recalled:
           type: boolean
           x-rule: [SAF-1, RX-5]
