@@ -90,9 +90,14 @@ export type CustomerSummary = {
 /** A discount for the whole bill; the shell spreads it over the lines (Q-127). */
 export type BillDiscount = { kind: "amount"; amount_paisa: number } | { kind: "percent"; percent: number };
 
+/** An item not in the catalog, sold at the MRP entered per piece (CAT-3, Q-214). */
+export type ProvisionalDraftLine = { scan_code?: string; name?: string; mrp_paisa: number; quantity_base_units: number };
+
 export type SaleDraft = {
   cashier_user_id?: number;
   lines: { pack_id: number; quantity_base_units: number; batch?: LineBatch }[];
+  /** Items not in the catalog, sent after the catalog lines (CAT-3, Q-214). */
+  provisional_lines?: ProvisionalDraftLine[];
   tenders?: Tender[];
   customer?: CustomerRef;
   bill_discount?: BillDiscount;
@@ -235,6 +240,22 @@ type Product = { id: number; name: string; form: string | null; packs: CatalogPa
 
 /** A bill line: one product, and its batch when the counter asked (SAF-1). */
 type Line = { productId: number; unitKey: string; quantity: string; batch?: LineBatch; batchLabel?: string };
+
+/** An item not in the catalog on the bill (CAT-3, Q-214). */
+type ItemLine = { id: number; scanCode: string | null; name: string; mrpPaisa: number; quantity: number };
+
+/** The "New item" dialog: a barcode no pack has, or a name typed (CAT-3, Q-214). */
+type NewItem = { scanCode: string | null; name: string; mrp: string; quantity: string; error: string | null };
+
+/** A barcode typed or scanned into the search box: 8 to 14 digits (EAN-8 to GTIN-14). */
+const BARCODE = /^[0-9]{8,14}$/;
+
+/** Rupees with at most two decimals, as paisa; null when not a price. */
+function rupeesToPaisa(text: string): number | null {
+  const m = /^([0-9]{1,9})(?:\.([0-9]{1,2}))?$/.exec(text.trim());
+  if (m === null) return null;
+  return Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
+}
 
 /** "12/2026" from "2026-12-31". */
 function expiryMonth(expiry: string): string {
@@ -476,6 +497,8 @@ export function SaleScreen({
   const [packs, setPacks] = useState<CatalogPack[]>([]);
   const [query, setQuery] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
+  const [items, setItems] = useState<ItemLine[]>([]);
+  const [newItem, setNewItem] = useState<NewItem | null>(null);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [overrideOpen, setOverrideOpen] = useState(false);
@@ -595,6 +618,10 @@ export function SaleScreen({
     return { line, product, unit, quantity, base, amount };
   });
   const subtotal = priced.reduce((sum, l) => sum + l.amount, 0n);
+  // Items not in the catalog sell at their MRP: no share of the discount or promo (CAT-3, Q-214).
+  const itemsTotal = items.reduce((sum, i) => sum + BigInt(i.mrpPaisa) * BigInt(i.quantity), 0n);
+  const empty = lines.length === 0 && items.length === 0;
+  const lineCount = lines.length + items.length;
 
   // The bill discount, typed once in whole rupees or whole percent (Q-127).
   const typedDiscount = discount.trim() === "" ? 0 : wholeNumber(discount);
@@ -609,7 +636,7 @@ export function SaleScreen({
   const promoShown = promo === null ? 0n : promoPaisa(promo, subtotal - discountShown);
   // An exchange's credit comes off the bill; a negative total is paid back in cash (Q-162).
   const credit = exchange === null ? 0n : BigInt(exchange.credit_paisa);
-  const total = subtotal - discountShown - promoShown - credit;
+  const total = subtotal - discountShown - promoShown + itemsTotal - credit;
 
   const splitTotal = splits.reduce((sum, s) => sum + BigInt(wholeNumber(s.amount) ?? 0) * 100n, 0n);
   const firstAmount = total - splitTotal;
@@ -628,6 +655,7 @@ export function SaleScreen({
   /** Empties the bill for the next customer: lines, payments, discount and customer. */
   function resetBill() {
     setLines([]);
+    setItems([]);
     setMethod("cash");
     setWallet("jazzcash");
     setReference("");
@@ -663,6 +691,7 @@ export function SaleScreen({
   /** The design's Clear: the lines and the discount go; the customer and payment stay. */
   function clearBill() {
     setLines([]);
+    setItems([]);
     setDiscount("");
     clearPromo();
     setSplits([]);
@@ -729,7 +758,10 @@ export function SaleScreen({
     if (scan !== null) {
       const product = products.find((p) => p.packs.some((k) => k.gtin === scan.gtin));
       setQuery("");
-      if (!product) return;
+      if (!product) {
+        openNewItem(scan.gtin);
+        return;
+      }
       if (scan.batch === null || scan.expiry === null) {
         void chooseProduct(product);
         return;
@@ -741,12 +773,41 @@ export function SaleScreen({
       addProduct(product, { kind: "scanned", number: scan.batch, expiry: scan.expiry }, t("Batch {number} · Exp {month}", { number: scan.batch, month: expiryMonth(scan.expiry) }));
       return;
     }
-    const hit = products.find((p) => p.packs.some((k) => k.gtin === q)) ?? (shown.length === 1 ? shown[0] : undefined);
+    const exact = products.find((p) => p.packs.some((k) => k.gtin === q));
+    // A barcode no pack has is an item not in the catalog; a known one is always its product (CAT-3).
+    if (exact === undefined && BARCODE.test(q)) {
+      setQuery("");
+      openNewItem(q);
+      return;
+    }
+    const hit = exact ?? (shown.length === 1 ? shown[0] : undefined);
     if (hit) {
       void chooseProduct(hit);
       setQuery("");
     }
   }
+
+  /** Opens "New item" for a barcode no pack has, or with none for an item typed by name (CAT-3). */
+  function openNewItem(scanCode: string | null) {
+    if (toast?.kind === "error") setToast(null);
+    setNewItem({ scanCode, name: "", mrp: "", quantity: "1", error: null });
+  }
+
+  function addNewItem() {
+    if (newItem === null) return;
+    const name = newItem.name.trim();
+    const mrp = rupeesToPaisa(newItem.mrp);
+    const quantity = wholeNumber(newItem.quantity, 1_000_000);
+    const refuse = (error: string) => setNewItem({ ...newItem, error });
+    if (newItem.scanCode === null && name === "") return refuse(t("Type the item's name, or scan its barcode."));
+    if (mrp === null) return refuse(t("Enter the MRP printed on the item, in rupees."));
+    if (quantity === null || quantity < 1) return refuse(t("Enter a whole quantity of 1 or more."));
+    setItems((current) => [...current, { id: (current[current.length - 1]?.id ?? 0) + 1, scanCode: newItem.scanCode, name, mrpPaisa: mrp, quantity }]);
+    setNewItem(null);
+  }
+
+  const closeNewItem = () => setNewItem(null);
+  useEscape(newItem !== null, closeNewItem);
 
   function chooseCustomer(chosen: CustomerSummary, name: string | null = null) {
     setCustomer(chosen);
@@ -902,6 +963,14 @@ export function SaleScreen({
     const draft: SaleDraft = {
       lines: priced.map((l) => ({ pack_id: l.unit!.pack.pack_id, quantity_base_units: l.base!, ...(l.line.batch ? { batch: l.line.batch } : {}) })),
     };
+    if (items.length > 0) {
+      draft.provisional_lines = items.map((i) => ({
+        ...(i.scanCode !== null ? { scan_code: i.scanCode } : {}),
+        ...(i.name !== "" ? { name: i.name } : {}),
+        mrp_paisa: i.mrpPaisa,
+        quantity_base_units: i.quantity,
+      }));
+    }
     if (tenders.length > 0) draft.tenders = tenders;
     if (billDiscount) draft.bill_discount = billDiscount;
     if (cashierUserId !== undefined) draft.cashier_user_id = cashierUserId;
@@ -922,7 +991,7 @@ export function SaleScreen({
   }
 
   async function complete(stockOverrideApprovalId?: string) {
-    if (lines.length === 0 || saving || leaseLapsed) return;
+    if (empty || saving || leaseLapsed) return;
     setToast(null);
     const draft = buildDraft();
     if ("refused" in draft) {
@@ -955,6 +1024,9 @@ export function SaleScreen({
       } else if (message(e).includes("expired_batch")) {
         // The shell's trusted date says the batch has expired: never sold (SAF-1).
         setToast({ kind: "error", text: t("A batch on this bill has expired. Remove it and pick another.") });
+      } else if (message(e).includes("name_only_cap")) {
+        // At most 5 items by name a shift (CAT-3, Q-214).
+        setToast({ kind: "error", text: t("No more items by name this shift. Scan the item's barcode, or remove it.") });
       } else if (message(e).includes("batch_required")) {
         setToast({ kind: "error", text: t("Choose the batch for every medicine the counter asks about.") });
       } else {
@@ -989,7 +1061,7 @@ export function SaleScreen({
   const short = receivedPaisa !== null && change < 0n;
   // Still to pay: the cash still to collect. Change: what goes back to the customer (Q-154).
   const stillToPay =
-    lines.length === 0
+    empty
       ? 0n
       : hasSplits
         ? method === "cash" && firstAmount > 0n
@@ -1004,7 +1076,7 @@ export function SaleScreen({
           : 0n;
   const changeDue = change > 0n ? change : 0n;
   const blocked = method === "credit" && customer === null;
-  const ready = lines.length > 0 && !short && !blocked && !leaseLapsed;
+  const ready = !empty && !short && !blocked && !leaseLapsed;
   const methodName = method === "transfer" ? (WALLETS.find((w) => w.value === wallet)?.label ?? "") : method === "credit" ? t("khata") : t(METHODS.find((m) => m.value === method)?.label ?? "");
   const customerTag = customer?.phone ? `${t("CUSTOMER")} · ${phoneLabel(customer.phone)}` : t("CUSTOMER");
   const customerShown = customer ? (billName ?? customer.name) : t("Walk-in");
@@ -1077,6 +1149,9 @@ export function SaleScreen({
             />
             <span style={{ fontSize: 12, fontWeight: 500, color: "#6B7187", background: "#F3F4F8", borderRadius: 6, padding: "4px 8px" }}>F2</span>
           </div>
+          <button type="button" onClick={() => openNewItem(null)} style={{ height: 50, padding: "0 14px", borderRadius: 12, border: "1px solid #E3E6EF", background: "#FFFFFF", fontSize: 13, fontWeight: 500, color: "#1E2235", whiteSpace: "nowrap" }}>
+            {t("Item not in the catalog")}
+          </button>
         </div>
         <div style={{ flex: 1, minHeight: 0, overflow: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gridAutoRows: 132, gap: 12, alignContent: "start" }}>
           {shown.map((p) => {
@@ -1138,7 +1213,7 @@ export function SaleScreen({
         )}
         <div style={{ display: "flex", alignItems: "baseline", gap: 8, padding: "18px 18px 10px" }}>
           <span style={{ fontSize: 16, fontWeight: 600 }}>{t("Current bill")}</span>
-          <span style={{ fontSize: 13, color: "#8A90A6" }}>{lines.length === 1 ? t("1 item") : t("{n} items", { n: lines.length })}</span>
+          <span style={{ fontSize: 13, color: "#8A90A6" }}>{lineCount === 1 ? t("1 item") : t("{n} items", { n: lineCount })}</span>
           <div style={{ flex: 1 }} />
           <button type="button" onClick={clearBill} style={{ border: 0, background: "transparent", padding: "4px 0", fontSize: 13, fontWeight: 500, color: "#D6334F" }}>
             {t("Clear")}
@@ -1199,7 +1274,29 @@ export function SaleScreen({
               </div>
             );
           })}
-          {lines.length === 0 && (
+          {items.map((item) => {
+            const label = item.name !== "" ? item.name : (item.scanCode ?? "");
+            return (
+              <div key={`item:${item.id}`} role="group" aria-label={label} style={{ borderBottom: "1px solid #F0F1F6", padding: "10px 0", display: "flex", flexDirection: "column", gap: 5 }}>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
+                  <span style={{ fontSize: 14, fontWeight: 600 }} data-testid="line-amount" data-paisa={String(item.mrpPaisa * item.quantity)}>
+                    {rupees(BigInt(item.mrpPaisa) * BigInt(item.quantity))}
+                  </span>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: "#B4541A", background: "#FFF1E6", borderRadius: 6, padding: "2px 6px" }}>{t("Not in catalog")}</span>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 11, color: "#8A90A6" }}>
+                    {item.quantity} × {rupees(BigInt(item.mrpPaisa))}
+                  </span>
+                  <button type="button" aria-label={t("Remove")} onClick={() => setItems((current) => current.filter((i) => i !== item))} style={{ border: 0, background: "transparent", fontSize: 12, color: "#D6334F" }}>
+                    {t("Remove")}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          {empty && (
             <div style={{ padding: "50px 10px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
               <span style={{ fontSize: 15, fontWeight: 500 }}>{t("No medicines yet")}</span>
               <span style={{ fontSize: 13, color: "#8A90A6" }}>{t("Scan a barcode or tap a medicine on the left.")}</span>
@@ -1449,12 +1546,12 @@ export function SaleScreen({
           <button
             type="button"
             onClick={() => void complete()}
-            disabled={saving || lines.length === 0 || leaseLapsed}
+            disabled={saving || empty || leaseLapsed}
             style={{ width: "100%", height: 54, padding: "0 20px", display: "flex", alignItems: "center", justifyContent: "space-between", borderRadius: 14, border: 0, background: ready && !saving ? "#6D4AFF" : "#C2B6F5", color: "#FFFFFF", fontSize: 17, fontWeight: 600, boxShadow: ready && !saving ? "0 8px 18px rgba(109,74,255,.35)" : "none" }}
           >
             <span>{saving ? t("Saving…") : t("Pay")}</span>
             <span data-testid="sale-total" data-paisa={String(total)}>
-              {lines.length > 0 ? rupees(total) : ""}
+              {!empty ? rupees(total) : ""}
             </span>
           </button>
         </div>
@@ -1501,6 +1598,51 @@ export function SaleScreen({
               </button>
               <button type="button" onClick={() => pickBatch(null)} style={{ border: "1px solid #ECEEF4", borderRadius: 10, background: "#FFFFFF", padding: "8px 12px", fontSize: 14, fontWeight: 500 }}>
                 {t("Not in this list")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {newItem !== null && (
+        // An item not in the catalog (CAT-3, Q-214): sold at the MRP entered, linked later by the back office.
+        <div style={{ position: "fixed", inset: 0, zIndex: 40, background: "rgba(30,34,53,.40)", display: "flex", alignItems: "center", justifyContent: "center" }} {...backdropClose(closeNewItem)}>
+          <div role="dialog" aria-label={t("New item")} style={modalCard}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+              <span style={{ fontSize: 18, fontWeight: 600 }}>{t("New item")}</span>
+              <span style={{ fontSize: 13, color: "#6B7187" }}>{t("This item is not in the catalog. It is sold at the MRP you enter, with no discount, and cannot be returned on this bill.")}</span>
+            </div>
+            {newItem.scanCode !== null && (
+              <div style={{ display: "flex", gap: 8, fontSize: 14 }}>
+                <span style={{ color: "#6B7187" }}>{t("Barcode")}</span>
+                <span style={{ fontWeight: 600 }}>{newItem.scanCode}</span>
+              </div>
+            )}
+            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, color: "#6B7187" }}>
+              {newItem.scanCode === null ? t("Name") : t("Name (optional)")}
+              <input value={newItem.name} maxLength={120} onChange={(e) => setNewItem({ ...newItem, name: e.target.value, error: null })} style={{ ...box, color: "#1E2235", fontSize: 14 }} />
+            </label>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, color: "#6B7187" }}>
+                {t("MRP per piece (Rs)")}
+                <input inputMode="decimal" value={newItem.mrp} onChange={(e) => setNewItem({ ...newItem, mrp: e.target.value.replace(/[^0-9.]/g, ""), error: null })} style={{ ...box, color: "#1E2235", fontSize: 14 }} />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, color: "#6B7187" }}>
+                {t("Quantity")}
+                <input inputMode="numeric" value={newItem.quantity} onChange={(e) => setNewItem({ ...newItem, quantity: e.target.value.replace(/\D/g, ""), error: null })} style={{ ...box, color: "#1E2235", fontSize: 14 }} />
+              </label>
+            </div>
+            {newItem.error !== null && (
+              <span role="alert" style={{ fontSize: 13, color: "#D6334F" }}>
+                {newItem.error}
+              </span>
+            )}
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <button type="button" onClick={closeNewItem} style={{ border: 0, background: "transparent", padding: "8px 12px", fontSize: 14, color: "#6B7187" }}>
+                {t("Cancel")}
+              </button>
+              <button type="button" onClick={addNewItem} style={{ border: 0, borderRadius: 10, background: "#6D4AFF", color: "#FFFFFF", padding: "8px 14px", fontSize: 14, fontWeight: 600 }}>
+                {t("Add to bill")}
               </button>
             </div>
           </div>
