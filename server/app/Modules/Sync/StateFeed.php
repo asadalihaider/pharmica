@@ -48,7 +48,7 @@ final class StateFeed
     /**
      * Must run inside the device's tenant transaction.
      *
-     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>, recovery_public_key: string, lease_public_key: string, max_discount_percent: int, store_name: string, offline_refund_cap_paisa: int, return_window_days: int, branch_code: string, lease: array{bytes: string, signature: string}}
+     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>, recovery_public_key: string, lease_public_key: string, max_discount_percent: int, store_name: string, offline_refund_cap_paisa: int, return_window_days: int, branch_code: string, sell_through: bool, lease: array{bytes: string, signature: string}}
      */
     public function pull(TenantContext $device, ?string $cursor): array
     {
@@ -83,6 +83,8 @@ final class StateFeed
             'return_window_days' => (int) DB::selectOne('select return_window_days from tenants where id = ?', [$device->tenantId])->return_window_days,
             // The branch part of receipt numbers, renamed by the owner (SYN-3, Q-164).
             'branch_code' => (string) DB::selectOne('select code from branches where id = ?', [$device->branchId])->code,
+            // Whether an online counter may sell a counted product beyond stock (STK-5, Q-194).
+            'sell_through' => (bool) DB::selectOne('select sell_through from tenants where id = ?', [$device->tenantId])->sell_through,
             'lease' => $this->leases->issue($device),
         ];
     }
@@ -205,15 +207,20 @@ final class StateFeed
 
     private function stock(int $branchId, ?string $cursor): array
     {
-        [$where, $bindings] = $this->since($cursor, 'and');
+        // A balance is re-sent when it or its product's counted state changed (STK-5, STK-7).
+        $where = $cursor === null ? '' : 'and (s.change_xid >= ?::xid8 or c.change_xid >= ?::xid8)';
+        $bindings = $cursor === null ? [] : [$cursor, $cursor];
 
         return array_map(fn (object $s) => [
             'product_id' => (int) $s->product_id,
             'stock_state' => (string) $s->stock_state,
             'quantity_base_units' => (int) $s->quantity_base_units,
+            'counted' => (bool) $s->counted,
         ], DB::select(
-            "select product_id, stock_state, quantity_base_units
-             from stock_balances where branch_id = ? {$where} order by product_id, stock_state",
+            "select s.product_id, s.stock_state, s.quantity_base_units, coalesce(c.counted, false) as counted
+             from stock_balances s
+             left join product_costs c on c.tenant_id = s.tenant_id and c.branch_id = s.branch_id and c.product_id = s.product_id
+             where s.branch_id = ? {$where} order by s.product_id, s.stock_state",
             [$branchId, ...$bindings],
         ));
     }
