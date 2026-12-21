@@ -158,3 +158,11 @@ Write down when each step starts and ends: REC-3's restore report states the los
 ## 7. Testing the scripts on the Mac
 
 `cd server && composer test:ops` starts a throwaway PostgreSQL 18 cluster on port 54329 with archiving to a local encrypted repository, then tests a quiet database shipping WAL, a full backup and point-in-time restore, the encrypted dump round trip, that the dump cannot be read without the private key, and the host reports (Q-209). It needs `brew install pgbackrest gnupg` and takes about 2 minutes. `OPS_KEEP=1` keeps the cluster's directory for debugging.
+
+## 8. Billing and unpaid stores (PRM-6)
+
+- Record a payment: `php artisan tenants:paid-through <slug> <YYYY-MM-DD> --staff=<email>`. Leases and the web follow it at once.
+- From the day after the paid-through date, the store's owners and managers see "Payment due" with the day the store becomes read-only: the paid-through date plus `LICENCE_GRACE_DAYS` (7) plus one, Asia/Karachi.
+- From then the store is unpaid: back-office entries (invoices, quick-receive, counts, opening stock, distributor returns and payments, quarantine) are refused; users, products, customers and settings stay editable; counters refuse new sales at their next sync, but every pending bill still syncs and posts. The owner can always download their data from Setup > Export data.
+- To lift it, record the payment with a later date; counters sell again at their next sync.
+- To make a store unpaid at once, set a paid-through date more than the grace days in the past.
