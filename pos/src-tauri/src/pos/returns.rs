@@ -34,7 +34,7 @@ const NO_BILL_REASONS: [&str; 5] = [
 ];
 
 /// Actions an approval can be asked for (sync-api.yaml ApprovalRequest, Q-162).
-const APPROVAL_ACTIONS: [&str; 2] = ["return_without_bill", "void_bill"];
+const APPROVAL_ACTIONS: [&str; 3] = ["return_without_bill", "void_bill", "stock_override"];
 
 /// A reason or note is 1 to 200 characters (return, sale_void and sale_cancel schemas).
 const MAX_REASON_CHARS: usize = 200;

@@ -70,6 +70,11 @@ pub enum Error {
     ClockConfirmationNeeded {
         device_time: String,
     },
+    /// Online, with the store's sell-through off and no manager override, the sale would take
+    /// these counted products' saleable stock below zero (STK-5, Q-194). Nothing is saved.
+    NotEnoughStock {
+        product_ids: Vec<i64>,
+    },
 }
 
 impl fmt::Display for Error {
@@ -94,6 +99,15 @@ impl fmt::Display for Error {
             Error::ClockConfirmationNeeded { device_time } => write!(
                 f,
                 "the PC clock looks wrong ({device_time}): confirm today's date to open the shift"
+            ),
+            Error::NotEnoughStock { product_ids } => write!(
+                f,
+                "not_enough_stock: {}",
+                product_ids
+                    .iter()
+                    .map(i64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",")
             ),
         }
     }
