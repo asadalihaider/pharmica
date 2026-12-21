@@ -1296,14 +1296,16 @@ Options (Claude). Recommended first.
 (a) A `monitor:check` command, scheduled every 5 minutes, runs every check and emails a Netrex operations address (`MONITOR_ALERT_EMAIL`) through the app's mailer. A check that starts failing alerts once, repeats every 6 hours while it fails, and sends one "cleared" email; that state is kept in the Redis cache, so no new table. The run also writes each failure to the log at error level. `reconcile:nightly` keeps its log lines and the monitor reads the latest run's differences. The store's lease warning (Q-191 item 2) shows in two places: a banner on the counter when its own lease ends within 3 days ("Sync soon: the licence lease ends on …"), using the expiry it already holds, and a notice on the back office's Store settings page for owners and managers listing each counter whose lease ends within 3 days.
 (b) As (a), with the store's lease warning in the back office only.
 (c) As (a), with alerts kept in a new `monitor_alerts` table and shown on a back-office page instead of the cache.
-Status: open.
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner. Built in slice 16a.
 
 ## Q-207 REC-5: alert thresholds
 Question (Claude, slice 16a, 2026-12-21): REC-5 gives only "more than 24 hours" for counters. The other limits need numbers.
 Options (Claude). Recommended first.
 (a) Database health: the app and owner roles each connect and answer `select 1` within 5 seconds. WAL archive age: the last archived segment is more than 5 minutes old, or the archiver's failure count rose (with `archive_timeout = 60` a healthy server archives every minute); off on the Mac unless `MONITOR_WAL_REQUIRED=true`. Backup failures: no successful pgBackRest backup in the last 26 hours, or no successful nightly dump in the last 26 hours, or the last run of either failed. Queue backlog: more than 500 jobs waiting on the default queue. Inbox backlog: any document pending for more than 10 minutes (the sweeper runs every minute). Review-queue growth: per store, 10 or more documents went to review in the last 24 hours. Disk: more than 80 % used on the database data volume or the app's storage volume. Failed jobs: any job failed since the last check. Counters unsynced: an enrolled counter of an active store not synced for more than 24 hours. Reconciliation: the latest nightly run has a `stock_quantity` or `khata` difference (Q-191 item 1). Leases: a counter's lease ends within 3 days, computed as the server would issue it (the earlier of its last sync plus 14 days and the paid-through date plus grace). All limits are config values with these defaults.
 (b) As (a), with review-queue growth meaning any document in review for more than 3 days instead.
-Status: open.
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner. Built in slice 16a.
 
 ## Q-208 REC-2: tools for the backups
 Question (Claude, slice 16a, 2026-12-21): REC-2 names pgBackRest but not how the nightly dump is encrypted. Neither tool is on the Mac yet.
@@ -1311,11 +1313,13 @@ Options (Claude). Recommended first.
 (a) The nightly dump is `pg_dump --format=custom` piped through GnuPG to a Netrex public key: the server holds only the public key, so a stolen server or bucket cannot read old dumps, and the private key is kept offline by Netrex for restores. GnuPG ships with Ubuntu, so the VPS needs nothing extra. pgBackRest encrypts its own repository (`repo1-cipher-type=aes-256-cbc`). On the Mac: `brew install pgbackrest gnupg`.
 (b) As (a), with `age` instead of GnuPG (smaller, but an extra package on the VPS).
 (c) Symmetric `openssl enc` with a passphrase stored on the server.
-Status: open.
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner. Built in slice 16a.
 
 ## Q-209 REC-2, ENG-1: how the backup scripts are tested
 Question (Claude, slice 16a, 2026-12-21): the scripts change PostgreSQL's archive settings, which the shared Homebrew server and the CI `postgres:18.7` container should not get.
 Options (Claude). Recommended first.
 (a) The tests (PHPUnit, `tests/Ops`, named by rule ID, for example `test_REC_2_restore_reaches_a_point_in_time`) start a throwaway PostgreSQL 18 cluster with `initdb` in a temporary directory on port 54329, configured as production will be (`archive_mode = on`, `archive_timeout = 60`, pgBackRest `archive-push`), with a local-directory repository standing in for object storage. They take a backup, write rows, restore to a point in time and to the end, and round-trip the encrypted dump. They run with `composer test:ops`, on the Mac only, and skip when pgBackRest is missing, so `composer test` and CI stay as they are. REC-2 stays `not_yet # slice 16b` in the registry, since the off-site copies are 16b; REC-5 becomes `required`.
 (b) As (a), and a CI job installs PostgreSQL 18 and pgBackRest from the PostgreSQL apt repository and runs `composer test:ops` too.
-Status: open.
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner. Built in slice 16a.

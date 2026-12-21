@@ -28,11 +28,11 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 15 | Users, permissions and audit | merged (asadalihaider/pharmica#21) | df91716 |
 | 21 | Rule coverage | merged (asadalihaider/pharmica#24) | ed9bbf0 |
 | 22a | Batch pick and expiry block | merged (asadalihaider/pharmica#25) | 50d2efd |
-| 16a | Monitoring, backup scripts and runbook | planning; Q-206 to Q-209 open | |
+| 16a | Monitoring, backup scripts and runbook | building; Q-206 to Q-209 answered (a) | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 16a (branch `slice-16a-monitoring-backups`, base 50d2efd; plan written, Q-206 to Q-209 waiting for the owner). Then 18 and 20; 16b and 17 once the VPS is bought (Q-205, 2026-12-21); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 16a (branch `slice-16a-monitoring-backups`, base 50d2efd; Q-206 to Q-209 answered by the owner with option (a)). Then 18 and 20; 16b and 17 once the VPS is bought (Q-205, 2026-12-21); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -1790,7 +1790,7 @@ Branch: `slice-16a-monitoring-backups`, base commit 50d2efd (main after PR #25).
 - No pgBackRest, GnuPG, `pg_dump` on the PATH; PostgreSQL 18 binaries are in `/opt/homebrew/opt/postgresql@18/bin`.
 - Prescription files do not exist yet (22b, 22c on hold), so REC-2's off-site file copy waits for them.
 
-#### Plan (pending Q-206 to Q-209; recommended options assumed)
+#### Plan (Q-206 to Q-209 answered (a), owner 2026-12-21)
 
 Rules first: REC-5 gains the Q-191 alerts (reconciliation differences in product quantity and khata; leases ending within 3 days, shown to the store too; the uptime check outside the hosting provider, which is built in 16b). Registry: REC-5 `required`; REC-2 stays `not_yet # slice 16b`.
 
