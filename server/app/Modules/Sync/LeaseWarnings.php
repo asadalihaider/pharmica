@@ -15,15 +15,31 @@ use Illuminate\Support\Facades\DB;
 final class LeaseWarnings
 {
     /**
-     * Enrolled counters, with the instant their lease ends (null until they first sync).
+     * Enrolled counters, with the instant their lease ends (null until they first sync); only those
+     * of $branchIds when given.
      *
+     * @param  list<int>|null  $branchIds
      * @return list<array{device_id: int, code: string, last_synced_at: ?CarbonImmutable, registered_at: CarbonImmutable, lease_ends_at: ?CarbonImmutable}>
      */
-    public function counters(): array
+    public function counters(?array $branchIds = null): array
     {
         $paidThrough = $this->paidThrough();
 
-        return array_map(function (object $row) use ($paidThrough) {
+        $rows = DB::select(
+            'select d.id, d.branch_id, d.code, d.last_synced_at, e.registered_at
+               from devices d
+               join device_epochs e on e.tenant_id = d.tenant_id and e.device_id = d.id and e.install_epoch = d.current_install_epoch
+              where exists (select 1 from device_tokens t
+                             where t.tenant_id = d.tenant_id and t.device_id = d.id
+                               and t.install_epoch = d.current_install_epoch and t.revoked_at is null)
+              order by d.code',
+        );
+
+        if ($branchIds !== null) {
+            $rows = array_filter($rows, fn (object $row) => in_array((int) $row->branch_id, $branchIds, true));
+        }
+
+        return array_values(array_map(function (object $row) use ($paidThrough) {
             $synced = $row->last_synced_at === null ? null : CarbonImmutable::parse($row->last_synced_at);
 
             return [
@@ -33,30 +49,24 @@ final class LeaseWarnings
                 'registered_at' => CarbonImmutable::parse($row->registered_at),
                 'lease_ends_at' => $synced === null ? null : LeaseIssuer::expiresAt($synced, $paidThrough),
             ];
-        }, DB::select(
-            'select d.id, d.code, d.last_synced_at, e.registered_at
-               from devices d
-               join device_epochs e on e.tenant_id = d.tenant_id and e.device_id = d.id and e.install_epoch = d.current_install_epoch
-              where exists (select 1 from device_tokens t
-                             where t.tenant_id = d.tenant_id and t.device_id = d.id
-                               and t.install_epoch = d.current_install_epoch and t.revoked_at is null)
-              order by d.code',
-        ));
+        }, $rows));
     }
 
     /**
-     * Counters whose lease ends after now and within the warning days (default 3).
+     * Counters whose lease ends after now and within the warning days (default 3); only those of
+     * $branchIds when given.
      *
+     * @param  list<int>|null  $branchIds
      * @return list<array{device_id: int, code: string, lease_ends_at: CarbonImmutable}>
      */
-    public function endingSoon(): array
+    public function endingSoon(?array $branchIds = null): array
     {
         $now = CarbonImmutable::now();
         $limit = $now->addDays((int) config('monitoring.lease_warning_days'));
 
         return array_values(array_map(
             fn (array $c) => ['device_id' => $c['device_id'], 'code' => $c['code'], 'lease_ends_at' => $c['lease_ends_at']],
-            array_filter($this->counters(), fn (array $c) => $c['lease_ends_at'] !== null
+            array_filter($this->counters($branchIds), fn (array $c) => $c['lease_ends_at'] !== null
                 && $c['lease_ends_at']->greaterThan($now) && $c['lease_ends_at']->lessThanOrEqualTo($limit)),
         ));
     }

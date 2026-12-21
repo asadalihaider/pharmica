@@ -2,6 +2,7 @@
 
 namespace App\Filament;
 
+use App\Modules\Devices\DeviceScreen;
 use App\Modules\Sync\LeaseWarnings;
 use App\Modules\Tenancy\Models\User;
 use Filament\Facades\Filament;
@@ -17,7 +18,7 @@ final class LeaseNotice
 {
     private const ROLES = ['owner', 'manager'];
 
-    public function __construct(private readonly LeaseWarnings $leases) {}
+    public function __construct(private readonly LeaseWarnings $leases, private readonly DeviceScreen $devices) {}
 
     public function render(): ?View
     {
@@ -27,7 +28,8 @@ final class LeaseNotice
             return null;
         }
 
-        $counters = $this->leases->endingSoon();
+        // The same branches as the device screen: the owner every branch, a manager their own (Q-117).
+        $counters = $this->leases->endingSoon($this->devices->branchScope($user));
 
         return $counters === [] ? null : view('filament.lease-notice', ['counters' => $counters]);
     }
