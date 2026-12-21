@@ -143,7 +143,7 @@ class CounterProductsTest extends TestCase
         $this->fixture()->update('update products set concept_id = ? where id = ?', [$this->makeConcept('tablet'), $tablet['product_id']]);
         $syrup = $this->makeProduct('Brufen syrup');
         $this->fixture()->update('update products set concept_id = ? where id = ?', [$this->makeConcept('syrup'), $syrup['product_id']]);
-        $unlinked = $this->makeProduct('Unlinked cream');
+        $unlinked = $this->makeProduct('Unlinked cream', linked: false);
 
         $device = $this->makeDevice($this->acme, 'W1');
         $full = $this->state($device)->assertOk();

@@ -170,8 +170,19 @@ gtin,brand_name,manufacturer,registration_number,pack_units,reference_mrp_paisa,
   (Rs 300.50 is `30050`); `pack_units` is the number of base units in the pack.
 - A line whose GTIN is already in the catalog is skipped, so importing a file again changes
   nothing. A bad line is reported as `line N: …` and not imported; the other lines are.
-- Imported products are unlinked: they sell flagged `UNLINKED_PRODUCT` until the catalog slice
-  links them to verified concepts (CAT-3).
+- Imported products are unlinked and go to the linking queue: they sell flagged
+  `UNLINKED_PRODUCT` until they are linked to a concept (CAT-3). Linking (all need `--staff`):
+
+```sh
+php artisan catalog:queue --staff=you@netrex.pk                       # oldest first, with due times
+php artisan concepts:create "amoxicillin, clavulanic acid" "500mg/125mg" tablet --staff=you@netrex.pk
+php artisan catalog:link <product id> <concept id> --staff=you@netrex.pk
+php artisan catalog:link-provisional <queue row> <product id> --staff=you@netrex.pk
+php artisan catalog:unlinked --tenant=city-care --staff=you@netrex.pk  # the store's active unlinked products
+```
+
+  Items sold at the counter that are not in the catalog join the queue as `provisional` rows;
+  the store sees them on Reports > New items sold.
 
 ## 10. First login and store setup
 

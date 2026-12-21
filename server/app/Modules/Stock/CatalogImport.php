@@ -16,7 +16,7 @@ use InvalidArgumentException;
  * manufacturer and registration number (an empty registration matches only an empty one) are packs
  * of one product: the product already in the catalog with those details, whose details are left as
  * they are (Q-120), or else one new product. New products are added unlinked (concept_id null:
- * sold flagged UNLINKED_PRODUCT until the catalog slice links them) and not suspense. A line whose GTIN already belongs to a pack is
+ * sold flagged UNLINKED_PRODUCT until linked) and not suspense, and join the linking queue (CAT-3, Q-213). A line whose GTIN already belongs to a pack is
  * skipped and changes nothing, so a file imports idempotently. A bad line (including a GTIN
  * repeated from an earlier good line of the same file) is reported and not imported; the other
  * lines are.
@@ -106,6 +106,14 @@ final class CatalogImport
                     [$first['brand_name'], $first['manufacturer'], $first['registration_number']],
                 )->id;
                 $products += $existing === null ? 1 : 0;
+
+                // A new product joins the linking queue (CAT-3, Q-213).
+                if ($existing === null) {
+                    $db->insert(
+                        "insert into catalog_link_queue (kind, source, product_id, requested_at, due_at) values ('product', 'import', ?, now(), link_due_at(now()))",
+                        [$productId],
+                    );
+                }
 
                 foreach ($group as $row) {
                     $db->insert(

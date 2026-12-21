@@ -3,6 +3,7 @@
 namespace App\Modules\Audit;
 
 use App\Mail\AuditDigest;
+use App\Modules\Catalog\NewItemsSold;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -29,7 +30,7 @@ final class AuditDigests
      * Read inside the tenant's transaction, after the windows are closed.
      *
      * @param  list<array{date: string}>  $closed  the windows closed by this run
-     * @return array{store_name: string, emails: list<string>, days: list<array{date: string, hash: string}>, activity: array<string, int>|null}|null
+     * @return array{store_name: string, emails: list<string>, days: list<array{date: string, hash: string}>, activity: array<string, int>|null, name_only_items: int}|null
      */
     public function due(int $tenantId, string $today, array $closed): ?array
     {
@@ -66,6 +67,8 @@ final class AuditDigests
             'emails' => $emails,
             'days' => $days,
             'activity' => $withActivity ? $this->activity($from, $yesterday) : null,
+            // Listed for the owner (CAT-3, Q-215): name-only provisional items sold on these days.
+            'name_only_items' => app(NewItemsSold::class)->nameOnlyCount($from, $yesterday),
         ];
     }
 
@@ -73,7 +76,7 @@ final class AuditDigests
     public function send(array $digest): void
     {
         foreach ($digest['emails'] as $email) {
-            Mail::to($email)->send(new AuditDigest($digest['store_name'], $digest['days'], $digest['activity']));
+            Mail::to($email)->send(new AuditDigest($digest['store_name'], $digest['days'], $digest['activity'], $digest['name_only_items'] ?? 0));
         }
     }
 

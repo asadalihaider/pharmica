@@ -1332,3 +1332,66 @@ Options (Claude). Recommended first.
 (b) No table: the database server runs its own cron script that emails alerts directly through a mail relay installed on it (msmtp), with its own repeat and clear logic.
 Answer (owner, 2026-12-21): (a).
 Status: answered 2026-12-21 by the owner. Built in slice 16a.
+
+## Q-211 CAT-3, CAT-2: what "linked" means before slice 19, and how Netrex links
+Question (Claude, slice 18, 2026-12-21): a product is linked when `products.concept_id` is set. Concepts and their classifications are verified by the contracted pharmacist in slice 19, which has not started, and no concept exists yet. Linking also has no command: the only catalog command is `catalog:import`.
+Options (Claude). Recommended first.
+(a) Slice 18 gives Netrex staff operator commands, each with `--staff` (Q-193): `concepts:create` (ingredients, strength, form; prints the new ID; refuses an exact duplicate), `catalog:link {product} {concept}` (sets `concept_id`; refused for the suspense product; relinking to another concept is allowed and audited with before and after) and `catalog:queue` (lists the linking queue, oldest first, with due times). A linked product stops getting `UNLINKED_PRODUCT` at once. Until slice 19 classifies its concept, it still sells as `acknowledgement` and not controlled (Q-055), so linking changes no counter behaviour today. Concepts are created by Netrex staff from the pack label, not verified; slice 19's pharmacist verifies them.
+(b) As (a), plus a CSV `catalog:link-import` (gtin, ingredients, strength, form) for loading a pilot store's catalog in bulk.
+(c) Do not link anything until slice 19's verified concepts exist; slice 18 builds only the queue and provisional items.
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner. Built in slice 18.
+
+## Q-212 CAT-3, STK-6: a new product at purchase entry
+Question (Claude, slice 18, 2026-12-21): today a supplier invoice or quick-receive can only pick a product already in the global catalog, and the app role cannot write `products` or `packs`. CAT-3 says new products from purchase entry go to a linking queue and sell, unlinked, in the meantime.
+Options (Claude). Recommended first.
+(a) The supplier invoice and quick-receive forms get "New product (not in the catalog)": brand name, manufacturer, pack units, pack name, GTIN (optional), reference MRP. A `SECURITY DEFINER` function owned by the owner role adds it to the global catalog as an unlinked product with one pack, and adds it to the linking queue, naming the store, branch and user. A GTIN already in the catalog is refused with "this GTIN is already <brand>", so the user picks it instead. The product is then received on that line like any other and syncs to every counter. Owners and managers only (the users who receive stock).
+(b) As (a), but the new product is visible only to the requesting store until Netrex approves it into the global catalog (needs a store-owned catalog table and changes to `/sync/state`).
+(c) The store only requests a product; it cannot be received until Netrex adds it with `catalog:import`.
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner. Built in slice 18.
+
+## Q-213 CAT-3: the linking queue and its same-day target
+Question (Claude, slice 18, 2026-12-21): the queue needs storage and a due time.
+Options (Claude). Recommended first.
+(a) A new global table `catalog_link_queue` (one row per product: `product_id`, `source` `purchase_entry` or `import`, `tenant_id` and `branch_id` and `user_id` that asked (null for an import), `requested_at`, `due_at`, `linked_at`, `linked_by_staff_user_id`). Rows come from Q-212 and from `catalog:import`'s new unlinked products. `due_at` is 23:59 Asia/Karachi on the day requested, or noon the next day for a request after 18:00. `catalog:link` closes the row. A new `monitor:check` check alerts when any row is past `due_at` (REC-5 email, Q-206). The store sees no queue screen; its product list shows "Not yet linked".
+(b) As (a), without the monitor alert; Netrex reads `catalog:queue`.
+(c) No table: the queue is `select … from products where concept_id is null`, with no due time.
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner. Built in slice 18.
+
+## Q-214 CAT-3: selling a provisional item at the counter
+Question (Claude, slice 18, 2026-12-21): the sale contract has had `provisional_item` (scan or name, client_uuid) since slice 3, and the server posts it against the suspense product, but the counter cannot make one, and no `PROVISIONAL_*` flag is raised. The cap has no number.
+Options (Claude). Recommended first.
+(a) When a scan finds no pack, the counter offers "Sell as a new item": name (optional), MRP per piece and quantity, sold with `pack_units` 1 at the MRP entered (no price below or above it, no discount), capture level `acknowledgement` as for an unlinked product (Q-055). A button "Item not in the catalog" does the same with a name and no scan: name-only, capped at 5 lines per shift per counter; the sixth is refused with the reason, offline too. A scan that matches a pack the counter knows always adds that product (built since slice 9). Posting raises `PROVISIONAL_ITEM` on every provisional line and also `PROVISIONAL_NAME_ONLY` on a name-only line. A provisional line whose scan code matches a catalog pack when it posts (the counter had not synced it) still posts against the suspense product, as sent, flagged `PROVISIONAL_ITEM` with the matching product in the flag's details: posted documents are never changed. Returns of a provisional line are refused at the counter (no stock to return to).
+(b) As (a), with a cap of 3 name-only lines per shift.
+(c) As (a), with the cap per business day per branch instead of per shift (needs the counter to know other counters' lines).
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner. Built in slice 18.
+Note (Claude, slice 18): the counter sends a provisional line with rx `capture_level` `none`, as it sends every line until slice 22b builds rx capture, not `acknowledgement`. The cap is per shift, and a shift is one counter's.
+
+## Q-215 CAT-3: "listed for the owner daily", and linking a provisional item later
+Question (Claude, slice 18, 2026-12-21): CAT-3 lists name-only items for the owner daily and links provisional items later. Q-040 already traces each provisional line through `source_line_id` and the inbox's raw bytes.
+Options (Claude). Recommended first.
+(a) A back-office page "New items sold" for owners and managers (managers see their own branch): one row per provisional line by business day, today first, with bill number, counter, cashier, scan code or name, MRP, quantity, and a "name only" badge, read from the flags and the inbox bytes. The owner's daily audit digest email (slice 15) gains one line: "N name-only items sold yesterday", with the page's link. Provisional items also go to the linking queue as a second kind of row (`source` `provisional`, with the scan code or name and the first sale's store), so Netrex adds the product with `catalog:import` or the store adds it at purchase entry, then closes the row with `catalog:link-provisional {row} {product}`. Linking records the product against the item; it never changes posted sales or moves suspense stock.
+(b) As (a), with no digest line: the page only.
+(c) The page only, and provisional items are never queued for Netrex.
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner. Built in slice 18.
+Note (Claude, slice 18): the audit digest is weekly by default (slice 15), so its line counts the name-only items sold over the digest's days: "Items sold by name only, not in the catalog: N". The page lists the latest 200 provisional lines, newest first, with no date filter.
+
+## Q-216 CAT-3: "linked before go-live" for each pilot store
+Question (Claude, slice 18, 2026-12-21): there is no go-live flag or date in the system; STK-7 uses "go-live" for the first sale or receipt.
+Options (Claude). Recommended first.
+(a) No go-live switch. A command `catalog:unlinked --tenant=<slug>` lists the store's activated products with no concept (with `--staff`), and the pilot gate in `slices.md` says it must print nothing before the store's first sale. The owner's Products page shows a count "N active products not yet linked".
+(b) A `tenants.went_live_at` set by an operator command that refuses while any activated product is unlinked.
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner. Built in slice 18.
+
+## Q-217 CAT-3: who staffs the queue
+Question (slices.md, slice 18): "The owner names who staffs the queue." The commands need an enabled `staff_users` row (`staff:create`), and the overdue alert goes to `MONITOR_ALERT_EMAIL`.
+Options (Claude).
+(a) The owner (as Netrex staff) for the pilot, with the overdue alert to `MONITOR_ALERT_EMAIL`.
+(b) A named Netrex staff member (give the name and email; they get their own server login, Q-193).
+Answer (owner, 2026-12-21): (a), the owner staffs the queue for the pilot.
+Status: answered 2026-12-21 by the owner.

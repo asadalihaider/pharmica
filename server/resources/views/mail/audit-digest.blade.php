@@ -17,6 +17,9 @@ Netrex support access given: {{ $activity['support_grants'] }}
 Data fingerprints for {{ $storeName }}
 
 @endif
+Items sold by name only, not in the catalog: {{ $nameOnlyItems }}@if ($nameOnlyItems > 0) (see New items sold in the back office)@endif
+
+
 Each line below is one day's fingerprint of your store's records. Keep this email.
 If those records were ever changed later, the fingerprint worked out again would not match the one here.
 

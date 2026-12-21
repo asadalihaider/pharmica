@@ -1865,3 +1865,96 @@ Built 2026-12-21. Server suite 513 passed; `composer test:ops` 6 passed (about 9
 
 Manual acceptance pending: the counter's "Sync soon" banner on Windows (with the slice 7 lease checks). For 16b: object storage repository, dump copy to the second provider, the outside uptime check, real email delivery from the VPS.
 
+
+### Slice 18: Catalog linking and provisional items (CAT-3; Q-211 to Q-217)
+
+Branch: `slice-18-catalog-linking`, base commit 3cf238a (main after PR #26). Built in the main session (Q-157).
+
+#### What the survey found
+
+- Linking means `products.concept_id` set. No concept exists yet, and nothing creates one: verified concepts are slice 19. `catalog:import` adds every product unlinked.
+- `UNLINKED_PRODUCT`, `PROVISIONAL_ITEM` and `PROVISIONAL_NAME_ONLY` are in the flag check constraint but never raised. `SalePoster::productFor` posts a provisional line against the suspense product with no flag (Q-038, Q-040).
+- The counter cannot sell a provisional item: a scan that finds no pack does nothing.
+- Purchase entry (supplier invoice, quick-receive) only picks products already in the catalog; the app role cannot write `products` or `packs`.
+- No go-live flag exists. Operator commands use `RunsAsStaff` (`--staff`, Q-193, Q-197). The owner's daily audit digest exists (slice 15).
+
+#### Plan
+
+Q-211 to Q-217 answered (a) by the owner, 2026-12-21. The owner staffs the queue for the pilot (Q-217).
+
+Contracts first: core-tables.md gains `catalog_link_queue` and the functions `add_store_product`, `queue_provisional_item`, `link_due_at` and `overdue_link_queue`; flags.md gives the details of `UNLINKED_PRODUCT`, `PROVISIONAL_ITEM` and `PROVISIONAL_NAME_ONLY`. Registry: CAT-3 `required`.
+
+Server:
+- **Migration `000036`:** `catalog_link_queue` (global, no grant to the app role; rows of kind `product` or `provisional`), the four functions (`SECURITY DEFINER`, owner role, fixed `search_path`), and a backfill of the catalog's unlinked products as `import` rows.
+- **Posting** (`SalePoster`): `UNLINKED_PRODUCT` on a line of a product with no concept; `PROVISIONAL_ITEM` on every provisional line, plus `PROVISIONAL_NAME_ONLY` with no scan code; details carry the item, quantity, MRP and any catalog product its scan code now matches. Stock still moves against the suspense product. Each provisional item is queued through `queue_provisional_item`.
+- **Operator commands** (`App\Modules\Catalog`, all `--staff`): `concepts:create`, `catalog:link`, `catalog:link-provisional`, `catalog:queue`, `catalog:unlinked --tenant`. `catalog:import` queues its new products.
+- **Monitor:** a `LinkQueue` check alerts when a queue row is past its due time.
+- **Back office:** "New product (not in the catalog)" on the supplier invoice and quick-receive forms (owners and managers) through `add_store_product`; the Products page shows "Not yet linked" and a count of active unlinked products; a "New items sold" page for owners and managers (managers: own branch); one line in the owner's daily digest.
+
+Counter: "Sell as a new item" when a scan finds no pack, and "Item not in the catalog" for name only; the shell builds the provisional line (`pack_units` 1, at the MRP entered, no discount share), caps name-only lines at 5 per shift, refuses a scan code it knows and keeps provisional lines out of returns.
+
+#### Test list
+
+Server (`tests/Feature/Catalog/LinkingTest.php`):
+- `test_CAT_3_concept_create_and_link_need_staff`
+- `test_CAT_3_link_sets_concept_and_closes_queue_row`
+- `test_CAT_3_relink_is_logged_with_before_and_after`
+- `test_CAT_3_suspense_product_cannot_be_linked`
+- `test_CAT_3_catalog_import_queues_new_products`
+- `test_CAT_3_queue_lists_oldest_first_with_due_times`
+- `test_CAT_3_due_same_day_or_noon_next_day_after_18`
+- `test_CAT_3_unlinked_lists_store_active_unlinked_products`
+- `test_CAT_3_app_role_cannot_read_or_write_link_queue`
+
+Server (`tests/Feature/Catalog/StoreProductTest.php`):
+- `test_CAT_3_purchase_entry_adds_unlinked_product_to_catalog_and_queue`
+- `test_CAT_3_purchase_entry_refuses_gtin_already_in_catalog`
+- `test_CAT_3_new_product_received_on_the_invoice_line`
+- `test_CAT_3_cashier_cannot_add_new_product`
+- `test_CAT_3_products_page_shows_not_yet_linked_count`
+
+Server (`tests/Feature/Catalog/ProvisionalPostingTest.php`):
+- `test_CAT_3_unlinked_product_line_flagged`
+- `test_CAT_3_linked_product_line_not_flagged`
+- `test_CAT_3_provisional_scan_line_flagged_against_suspense`
+- `test_CAT_3_provisional_name_only_line_flagged_twice`
+- `test_CAT_3_provisional_scan_matching_catalog_still_posts_as_sent`
+- `test_CAT_3_provisional_item_queued_once_per_scan_code`
+- `test_CAT_3_link_provisional_closes_row_and_changes_no_posting`
+
+Server (`tests/Feature/Catalog/NewItemsSoldTest.php`):
+- `test_CAT_3_new_items_page_lists_provisional_lines_by_day`
+- `test_CAT_3_manager_sees_own_branch_new_items_only`
+- `test_CAT_3_cashier_cannot_open_new_items_page`
+- `test_CAT_3_digest_counts_yesterdays_name_only_items`
+
+Server (`tests/Feature/Monitoring/MonitorChecksTest.php`):
+- `test_REC_5_link_queue_overdue_alerts`
+
+Counter (cargo, `tests/provisional.rs`):
+- `test_CAT_3_provisional_scan_line_sent_as_provisional`
+- `test_CAT_3_known_scan_code_refused_as_provisional`
+- `test_CAT_3_name_only_capped_at_5_per_shift`
+- `test_CAT_3_provisional_line_takes_no_discount`
+- `test_CAT_3_provisional_line_not_returnable`
+
+Counter (vitest, `src/Provisional.test.tsx`):
+- `test_CAT_3_unknown_scan_offers_sell_as_new_item`
+- `test_CAT_3_item_not_in_catalog_needs_a_name`
+- `test_CAT_3_known_scan_adds_the_product`
+- `test_CAT_3_cap_refusal_shown`
+
+#### Result
+
+Built 2026-12-21. Server suite 539 passed; POS vitest 98 passed; cargo tests all pass; Pint, `rules:check` (50 required rules, CAT-3 now required), migration checksums, `tsc`, `cargo fmt` and `clippy -D warnings` clean.
+
+- Migration `000036` `catalog_link_queue` with `link_due_at`, `add_store_product`, `queue_provisional_item` and `overdue_link_queue`; the requester columns are `requested_tenant_id`, `requested_branch_id` and `requested_user_id` because the table is global (a `tenant_id` column makes the tests treat it as tenant-owned).
+- `App\Modules\Catalog`: `Linking`, `StoreProducts`, `NewItemsSold`, commands `concepts:create`, `catalog:link`, `catalog:link-provisional`, `catalog:queue`, `catalog:unlinked --tenant` (all `--staff`). `catalog:import` queues its new products. `SalePoster` raises the three flags and queues provisional items. Monitor check `link_queue`.
+- Back office: "New product (not in the catalog)" on the supplier invoice and quick-receive pages; Products shows "Not yet linked" and the count; "New items sold" page under Reports; the digest line.
+- Counter: SQLite schema 12 (`shifts.name_only_count`); `SaleInput.provisional_lines`, sent after the catalog lines with no discount share, kept out of `bill_lines` (not returnable) and local stock; a known GTIN is refused; the 6th name-only item in a shift is refused (`name_only_cap`). Sale screen: "New item" dialog on an unknown barcode, an "Item not in the catalog" button, a "Not in catalog" badge on the line, Urdu text.
+- Notes added under Q-214 (rx capture level `none` until 22b) and Q-215 (the digest is weekly by default).
+- Test fixes: fix 1 (jsonb key order; timezone of monitor times), fix 2 (the slice 9 unlinked product fixture stays unlinked, since `makeProduct` now links by default).
+- Owner's dev test (2026-12-21): passed.
+
+Manual acceptance pending: the "New item" dialog with a real barcode scanner on Windows, and the provisional line on the printed receipt.
+

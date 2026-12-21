@@ -137,7 +137,7 @@ class StateTest extends TestCase
         $linked = $this->makeProduct('Panadol 500mg', 10, 1200);
         $this->fixture()->update('update products set concept_id = ? where id = ?', [$concept, $linked['product_id']]);
         $this->fixture()->update("update packs set gtin = '08901234567890' where id = ?", [$linked['pack_id']]);
-        $unlinked = $this->makeProduct('Herbal syrup', 1, 350);
+        $unlinked = $this->makeProduct('Herbal syrup', 1, 350, linked: false);
         $batch = $this->makeBatch($this->acme, $linked['product_id'], 'B-777');
         $this->setStock($this->acme, $linked['product_id'], -4);
         $this->setStock($this->acme, $unlinked['product_id'], 9, 'quarantine');
@@ -680,7 +680,7 @@ class StateTest extends TestCase
         $now = $this->makeRuleVersion('TEST_NOW', inForce: true);
 
         // No concept (CAT-3).
-        $unlinked = $this->makeProduct('Unlinked');
+        $unlinked = $this->makeProduct('Unlinked', linked: false);
         // A concept classified only under a rule version not in force.
         $onlyOld = $this->makeConcept();
         $this->classify($onlyOld, $old, 'full_record', true);
@@ -723,7 +723,7 @@ class StateTest extends TestCase
         $this->classify($steady, $a, 'none', false);
         $this->classify($steady, $b, 'full_record', true);
         $unrelated = $this->linkedProduct('Unrelated concept', $steady);
-        $unlinked = $this->makeProduct('Unlinked');
+        $unlinked = $this->makeProduct('Unlinked', linked: false);
 
         $initial = $this->state($this->device);
         $initial->assertOk()->assertJsonPath('full', true);

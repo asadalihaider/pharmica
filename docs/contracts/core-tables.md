@@ -1139,6 +1139,43 @@ Global, not tenant-owned and without row-level security: it holds no store data.
 
 A backup or dump has failed when its `failed_at` is later than its `ok_at`. The rows with backup columns are the database servers; `monitor:check` alerts when none has a successful backup or dump in the last 26 hours (Q-207).
 
+## 19h. Catalog linking queue (slice 18)
+
+### `catalog_link_queue`
+
+Global, without row-level security, and with no grant to the application role: Netrex reads and works it through operator commands as the owner role, and the application reaches it only through the functions below (CAT-3; Q-211 to Q-215). One row per product to link (`kind` `product`) or per provisional item sold (`kind` `provisional`).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `id` | bigint identity, primary key | no | CAT-3 |
+| `kind` | text, `CHECK IN ('product','provisional')` | no | CAT-3 |
+| `source` | text, `CHECK IN ('import','purchase_entry','sale')` | no | CAT-3 (`import`: `catalog:import` or the slice 18 backfill; `purchase_entry`: Q-212; `sale`: a provisional line, Q-215) |
+| `product_id` | bigint, FK `products` | yes | CAT-3 (required for `product`; for `provisional`, set when linked) |
+| `scan_code` | text | yes | CAT-3 (`provisional` only) |
+| `name` | text | yes | CAT-3 (`provisional` only; at least one of `scan_code` and `name`) |
+| `client_uuid` | uuid | yes | CAT-3 (`provisional`: the first sale line's item) |
+| `requested_tenant_id`, `requested_branch_id`, `requested_user_id` | bigint | yes | CAT-3 (who asked: the store user at purchase entry, the cashier of the first sale; null for `import`. Not named `tenant_id`: the queue is global, and a `tenant_id` column marks a tenant-owned table, TEN-1) |
+| `requested_at` | timestamptz | no | CAT-3 |
+| `due_at` | timestamptz | no | CAT-3 (`link_due_at(requested_at)`, Q-213) |
+| `linked_at` | timestamptz | yes | CAT-3 |
+| `linked_by_staff_user_id` | bigint, FK `staff_users` | yes | CAT-3, PRM-4 (Q-193) |
+
+- `CHECK (kind = 'provisional' OR (product_id IS NOT NULL AND scan_code IS NULL AND name IS NULL))`; `CHECK (kind = 'product' OR scan_code IS NOT NULL OR name IS NOT NULL)`.
+- Unique `(product_id) WHERE kind = 'product'`; unique `(scan_code) WHERE kind = 'provisional' AND linked_at IS NULL AND scan_code IS NOT NULL`; unique `(requested_tenant_id, lower(name)) WHERE kind = 'provisional' AND linked_at IS NULL AND scan_code IS NULL`.
+- Linking a product (`catalog:link`) sets `products.concept_id` and closes its open `product` row. Linking a provisional item (`catalog:link-provisional`) records the product on its row and closes it; it never changes a posted document or moves suspense stock (Q-215).
+
+### Function `link_due_at(p_requested timestamptz)`
+The same-day target (Q-213): 23:59 Asia/Karachi on the day of `p_requested`, or 12:00 the next day when `p_requested` is at or after 18:00 Asia/Karachi. Owner role; `EXECUTE` not granted to the application role.
+
+### Function `add_store_product(p_branch_id bigint, p_user_id bigint, p_brand_name text, p_manufacturer text, p_pack_units integer, p_pack_name text, p_gtin text, p_reference_mrp_paisa bigint)`
+A new product at purchase entry (Q-212). `SECURITY DEFINER`, owned by the owner role, fixed `search_path`, `EXECUTE` granted only to the application role. Reads the tenant from `app.tenant_id` as the policies do; raises `no_data_found` when the branch is not the tenant's, or the user is not an enabled owner or manager of the tenant. Raises `unique_violation` when `p_gtin` (when not null) already belongs to a pack. Inserts an unlinked, non-suspense product (`registration_number` null) with one pack (`conversion_version` 1, `catalog_trade_price_paisa` null) and a `product` queue row with `source` `purchase_entry`. Returns `(product_id, pack_id)`.
+
+### Function `queue_provisional_item(p_branch_id bigint, p_user_id bigint, p_client_uuid uuid, p_scan_code text, p_name text)`
+Called by sale posting for each provisional line (Q-215). `SECURITY DEFINER` as above, `EXECUTE` only to the application role; tenant from `app.tenant_id`. Inserts a `provisional` row with `source` `sale` unless an open row already holds the same scan code, or, for a name-only item, the same tenant and name (case ignored). Returns void.
+
+### Function `overdue_link_queue()`
+For `monitor:check` (Q-213). `SECURITY DEFINER`, `EXECUTE` only to the application role. Returns one row `(overdue bigint, oldest_due_at timestamptz)` over the open rows whose `due_at` is past.
+
 ## 20. Not in this contract
 
 - Users, sessions and device tokens: slice 2 (TEN). `created_by_user_id` references the users table defined there.

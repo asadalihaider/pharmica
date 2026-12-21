@@ -516,4 +516,19 @@ export const UR: Record<string, string> = {
   // Units already returned on a bill's line (owner testing slice 12)
   "All returned": "سب واپس ہو چکے",
   "{n} returned": "{n} واپس ہو چکے",
+  // Items not in the catalog at the counter (CAT-3, Q-214)
+  "Item not in the catalog": "کیٹلاگ میں نہ ہونے والی چیز",
+  "New item": "نئی چیز",
+  "This item is not in the catalog. It is sold at the MRP you enter, with no discount, and cannot be returned on this bill.": "یہ چیز کیٹلاگ میں نہیں۔ یہ آپ کی درج کردہ MRP پر، بغیر رعایت، بکتی ہے اور اس بل پر واپس نہیں ہو سکتی۔",
+  Barcode: "بارکوڈ",
+  Name: "نام",
+  "Name (optional)": "نام (اختیاری)",
+  "MRP per piece (Rs)": "فی عدد MRP (روپے)",
+  "Add to bill": "بل میں شامل کریں",
+  "Not in catalog": "کیٹلاگ میں نہیں",
+  Remove: "ہٹائیں",
+  "Type the item's name, or scan its barcode.": "چیز کا نام لکھیں، یا اس کا بارکوڈ اسکین کریں۔",
+  "Enter the MRP printed on the item, in rupees.": "چیز پر چھپی MRP روپوں میں درج کریں۔",
+  "Enter a whole quantity of 1 or more.": "1 یا زیادہ کی پوری مقدار درج کریں۔",
+  "No more items by name this shift. Scan the item's barcode, or remove it.": "اس شفٹ میں نام سے مزید چیزیں نہیں بیچی جا سکتیں۔ چیز کا بارکوڈ اسکین کریں، یا اسے ہٹا دیں۔",
 };

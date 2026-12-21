@@ -16,11 +16,13 @@ final class AuditDigest extends Mailable
     /**
      * @param  list<array{date: string, hash: string}>  $days
      * @param  array<string, int>|null  $activity  null: fingerprints only
+     * @param  int  $nameOnlyItems  items sold by name only on these days (CAT-3, Q-215)
      */
     public function __construct(
         public readonly string $storeName,
         public readonly array $days,
         public readonly ?array $activity = null,
+        public readonly int $nameOnlyItems = 0,
     ) {}
 
     public function envelope(): Envelope
