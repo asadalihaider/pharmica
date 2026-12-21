@@ -2,9 +2,9 @@
 
 namespace App\Modules\Tenancy\Console;
 
-use App\Modules\Tenancy\StoreProvisioning;
 use App\Modules\Audit\Audit;
 use App\Modules\Support\Console\RunsAsStaff;
+use App\Modules\Tenancy\StoreProvisioning;
 use App\Modules\Tenancy\TenantContext;
 use Illuminate\Console\Command;
 use InvalidArgumentException;

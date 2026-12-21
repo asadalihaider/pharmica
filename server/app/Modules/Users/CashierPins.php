@@ -2,9 +2,9 @@
 
 namespace App\Modules\Users;
 
+use App\Modules\Audit\Audit;
 use App\Modules\Tenancy\TenantContext;
 use App\Modules\Tenancy\TenantTransaction;
-use App\Modules\Audit\Audit;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 

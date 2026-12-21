@@ -2,8 +2,8 @@
 
 namespace App\Modules\Users\Console;
 
-use App\Modules\Users\CashierPins;
 use App\Modules\Support\Console\RunsAsStaff;
+use App\Modules\Users\CashierPins;
 use Illuminate\Console\Command;
 use InvalidArgumentException;
 
