@@ -76,7 +76,8 @@ class ProvisionalPostingTest extends TestCase
         $this->sendSale($this->device, $sale)->assertOk();
 
         $this->assertSame('posted_flagged', $this->postingOf($sale['doc_id'])->status);
-        $this->assertSame([$line['line_id'] => [['PROVISIONAL_ITEM', [
+        // details is jsonb, which keeps no key order: compare as maps.
+        $this->assertEquals([$line['line_id'] => [['PROVISIONAL_ITEM', [
             'client_uuid' => $line['item']['client_uuid'],
             'scan_code' => '8961234567890',
             'name' => 'Imported cream',
@@ -96,7 +97,7 @@ class ProvisionalPostingTest extends TestCase
 
         $flags = $this->flagsByLine($sale['doc_id'])[$line['line_id']];
         $this->assertSame(['PROVISIONAL_ITEM', 'PROVISIONAL_NAME_ONLY'], array_column($flags, 0));
-        $this->assertSame(['client_uuid' => $line['item']['client_uuid'], 'scan_code' => null, 'name' => 'Desi ghutti', 'quantity_base_units' => 1, 'pack_mrp_paisa' => 12000, 'matches_product_id' => null], $flags[0][1]);
+        $this->assertEquals(['client_uuid' => $line['item']['client_uuid'], 'scan_code' => null, 'name' => 'Desi ghutti', 'quantity_base_units' => 1, 'pack_mrp_paisa' => 12000, 'matches_product_id' => null], $flags[0][1]);
         $this->assertSame(['name' => 'Desi ghutti'], $flags[1][1]);
     }
 
@@ -136,10 +137,10 @@ class ProvisionalPostingTest extends TestCase
         [$scan, $name, $otherName] = $rows;
         $this->assertSame(
             ['provisional', 'sale', '8961234567890', null, $this->acme['tenant_id'], $this->acme['branch_id'], $cashier, null],
-            [$scan->kind, $scan->source, $scan->scan_code, $scan->name, (int) $scan->tenant_id, (int) $scan->branch_id, (int) $scan->user_id, $scan->product_id],
+            [$scan->kind, $scan->source, $scan->scan_code, $scan->name, (int) $scan->requested_tenant_id, (int) $scan->requested_branch_id, (int) $scan->requested_user_id, $scan->product_id],
         );
-        $this->assertSame([null, 'Desi Ghutti', $this->acme['tenant_id']], [$name->scan_code, $name->name, (int) $name->tenant_id]);
-        $this->assertSame([null, 'Desi ghutti', $other['tenant_id']], [$otherName->scan_code, $otherName->name, (int) $otherName->tenant_id]);
+        $this->assertSame([null, 'Desi Ghutti', $this->acme['tenant_id']], [$name->scan_code, $name->name, (int) $name->requested_tenant_id]);
+        $this->assertSame([null, 'Desi ghutti', $other['tenant_id']], [$otherName->scan_code, $otherName->name, (int) $otherName->requested_tenant_id]);
         $due = $this->fixture()->selectOne('select link_due_at(?::timestamptz) = ?::timestamptz as same', [$scan->requested_at, $scan->due_at])->same;
         $this->assertTrue($due);
     }

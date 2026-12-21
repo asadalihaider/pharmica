@@ -86,7 +86,7 @@ class StoreProductTest extends TestCase
             $row = $this->fixture()->selectOne('select * from catalog_link_queue where product_id = ?', [$product->id]);
             $this->assertSame(
                 ['product', 'purchase_entry', $this->acme['tenant_id'], $this->acme['branch_id'], $this->manager, null],
-                [$row->kind, $row->source, (int) $row->tenant_id, (int) $row->branch_id, (int) $row->user_id, $row->linked_at],
+                [$row->kind, $row->source, (int) $row->requested_tenant_id, (int) $row->requested_branch_id, (int) $row->requested_user_id, $row->linked_at],
             );
         }
     }

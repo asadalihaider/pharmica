@@ -122,7 +122,7 @@ class LinkingTest extends TestCase
         $rows = $this->queueRows();
         $this->assertCount(2, $rows);
         foreach ($rows as $row) {
-            $this->assertSame(['product', 'import', null, null, null, null], [$row->kind, $row->source, $row->tenant_id, $row->branch_id, $row->user_id, $row->linked_at]);
+            $this->assertSame(['product', 'import', null, null, null, null], [$row->kind, $row->source, $row->requested_tenant_id, $row->requested_branch_id, $row->requested_user_id, $row->linked_at]);
             $due = $this->fixture()->selectOne('select link_due_at(?::timestamptz) = ?::timestamptz as same', [$row->requested_at, $row->due_at])->same;
             $this->assertTrue($due, 'due at the same-day target (Q-213)');
         }
@@ -142,7 +142,7 @@ class LinkingTest extends TestCase
         $this->assertSame(0, $this->operator('catalog:link', ['product' => $done, 'concept' => $this->makeConcept()])[0]);
         $acme = $this->makeTenant('acme');
         $this->fixture()->insert(
-            "insert into catalog_link_queue (kind, source, scan_code, tenant_id, branch_id, requested_at, due_at)
+            "insert into catalog_link_queue (kind, source, scan_code, requested_tenant_id, requested_branch_id, requested_at, due_at)
              values ('provisional', 'sale', '8961234567890', ?, ?, '2026-12-21 11:00+05', link_due_at('2026-12-21 11:00+05'))",
             [$acme['tenant_id'], $acme['branch_id']],
         );
@@ -217,7 +217,7 @@ class LinkingTest extends TestCase
             'select * from catalog_link_queue',
             "insert into catalog_link_queue (kind, source, scan_code, requested_at, due_at) values ('provisional', 'sale', 'x', now(), now())",
             'update catalog_link_queue set linked_at = now()',
-            "select link_due_at(now())",
+            'select link_due_at(now())',
         ] as $sql) {
             try {
                 DB::transaction(fn () => DB::statement($sql));

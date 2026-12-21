@@ -331,12 +331,12 @@ class MonitorChecksTest extends TestCase
     public function test_REC_5_link_queue_overdue_alerts(): void
     {
         $queue = "insert into catalog_link_queue (kind, source, scan_code, requested_at, due_at, linked_at) values ('provisional', 'sale', ?, now() - interval '1 day', ?, ?)";
-        $this->fixture()->insert($queue, ['8960000000001', CarbonImmutable::now()->addHour(), null]);
-        $this->fixture()->insert($queue, ['8960000000002', CarbonImmutable::now()->subDay(), CarbonImmutable::now()->subDays(2)]);
+        $this->fixture()->insert($queue, ['8960000000001', CarbonImmutable::now()->addHour()->toIso8601String(), null]);
+        $this->fixture()->insert($queue, ['8960000000002', CarbonImmutable::now()->subDay()->toIso8601String(), CarbonImmutable::now()->subDays(2)->toIso8601String()]);
         $this->assertSame([], $this->failing('link_queue'), 'not yet due, or linked');
 
-        $this->fixture()->insert($queue, ['8960000000003', CarbonImmutable::now()->subMinutes(5), null]);
-        $this->fixture()->insert($queue, ['8960000000004', CarbonImmutable::now()->subHours(3), null]);
+        $this->fixture()->insert($queue, ['8960000000003', CarbonImmutable::now()->subMinutes(5)->toIso8601String(), null]);
+        $this->fixture()->insert($queue, ['8960000000004', CarbonImmutable::now()->subHours(3)->toIso8601String(), null]);
         $failures = $this->failing('link_queue');
         $this->assertArrayHasKey('link_queue', $failures);
         $this->assertStringContainsString('2 ', $failures['link_queue'], 'counts the overdue rows');
