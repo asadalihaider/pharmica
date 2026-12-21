@@ -61,7 +61,7 @@ SAF-5: not_yet # slice 22b
 
 CAT-1: required
 CAT-2: not_yet # slice 19
-CAT-3: not_yet # slice 18
+CAT-3: required
 
 RX-1: not_yet # slice 22b
 RX-2: not_yet # slice 19
