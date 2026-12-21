@@ -1931,15 +1931,29 @@ Server (`tests/Feature/Catalog/NewItemsSoldTest.php`):
 Server (`tests/Feature/Monitoring/MonitorChecksTest.php`):
 - `test_REC_5_link_queue_overdue_alerts`
 
-Counter (cargo, `pos.rs` tests):
-- `test_cat_3_provisional_scan_line_sent_as_provisional`
-- `test_cat_3_known_scan_code_refused_as_provisional`
-- `test_cat_3_name_only_capped_at_5_per_shift`
-- `test_cat_3_provisional_line_takes_no_discount`
-- `test_cat_3_provisional_line_not_returnable`
+Counter (cargo, `tests/provisional.rs`):
+- `test_CAT_3_provisional_scan_line_sent_as_provisional`
+- `test_CAT_3_known_scan_code_refused_as_provisional`
+- `test_CAT_3_name_only_capped_at_5_per_shift`
+- `test_CAT_3_provisional_line_takes_no_discount`
+- `test_CAT_3_provisional_line_not_returnable`
 
 Counter (vitest, `src/Provisional.test.tsx`):
 - `test_CAT_3_unknown_scan_offers_sell_as_new_item`
 - `test_CAT_3_item_not_in_catalog_needs_a_name`
 - `test_CAT_3_known_scan_adds_the_product`
 - `test_CAT_3_cap_refusal_shown`
+
+#### Result
+
+Built 2026-12-21. Server suite 539 passed; POS vitest 98 passed; cargo tests all pass; Pint, `rules:check` (50 required rules, CAT-3 now required), migration checksums, `tsc`, `cargo fmt` and `clippy -D warnings` clean.
+
+- Migration `000036` `catalog_link_queue` with `link_due_at`, `add_store_product`, `queue_provisional_item` and `overdue_link_queue`; the requester columns are `requested_tenant_id`, `requested_branch_id` and `requested_user_id` because the table is global (a `tenant_id` column makes the tests treat it as tenant-owned).
+- `App\Modules\Catalog`: `Linking`, `StoreProducts`, `NewItemsSold`, commands `concepts:create`, `catalog:link`, `catalog:link-provisional`, `catalog:queue`, `catalog:unlinked --tenant` (all `--staff`). `catalog:import` queues its new products. `SalePoster` raises the three flags and queues provisional items. Monitor check `link_queue`.
+- Back office: "New product (not in the catalog)" on the supplier invoice and quick-receive pages; Products shows "Not yet linked" and the count; "New items sold" page under Reports; the digest line.
+- Counter: SQLite schema 12 (`shifts.name_only_count`); `SaleInput.provisional_lines`, sent after the catalog lines with no discount share, kept out of `bill_lines` (not returnable) and local stock; a known GTIN is refused; the 6th name-only item in a shift is refused (`name_only_cap`). Sale screen: "New item" dialog on an unknown barcode, an "Item not in the catalog" button, a "Not in catalog" badge on the line, Urdu text.
+- Notes added under Q-214 (rx capture level `none` until 22b) and Q-215 (the digest is weekly by default).
+- Test fixes: fix 1 (jsonb key order; timezone of monitor times), fix 2 (the slice 9 unlinked product fixture stays unlinked, since `makeProduct` now links by default).
+
+Manual acceptance pending: the "New item" dialog with a real barcode scanner on Windows, and the provisional line on the printed receipt.
+
