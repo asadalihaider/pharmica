@@ -76,11 +76,11 @@ TEN-2: required
 TEN-3: required
 TEN-4: required
 
-REC-1: not_yet # slice 16
-REC-2: not_yet # slice 16
-REC-3: not_yet # slice 16
+REC-1: not_yet # slice 16b
+REC-2: not_yet # slice 16a
+REC-3: not_yet # slice 16b
 REC-4: not_yet # slice 17
-REC-5: not_yet # slice 16
+REC-5: not_yet # slice 16a
 REC-6: deferred # Warm standby, replication failover, fencing
 
 ENG-1: required
