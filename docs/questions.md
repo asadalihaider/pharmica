@@ -309,7 +309,7 @@ Status: answered 2026-12-11 by the owner: option (1). **Contract amendment** (`p
 ## Q-062 STK-2, Q-061, core-tables.md `packs`: Which packs are "current"
 Question: Q-061 prorates a batch MRP from "the product's largest current pack". core-tables.md `packs` keeps old rows when a conversion changes (a new `conversion_version` row), but does not say which rows are current. The slice-4 shell takes the largest `pack_units` over all of the product's synced pack rows, superseded ones included. This can only lower a price, never raise it above MRP, and no conversion changes exist yet.
 Options seen: all rows (as built); only the highest `conversion_version` per GTIN; a `current` marker on packs.
-Status: open, not blocking. Raised by the slice-4 reviewer (round 3, minor) for the owner before batch tracking.
+Status: answered 2026-12-21 by the owner: as built (every pack row), recorded with Q-199 to Q-204.
 
 ## Q-063 ACC-4, SYN-1: Pay-out document
 Question: ACC-4 says "Pay-outs from the till are documents" and SYN-1 allows them offline, but no `doc_type`, body schema, reasons or approval rule exists; `inbox.doc_type` and `documents.doc_type` allow only `sale`.
@@ -1235,7 +1235,8 @@ Question (Claude, slice 22a, 2026-12-21): Q-190 needs SAF-1 and STK-2 changed be
 Options (Claude). Recommended first.
 (a) As written above.
 (b) Changes to the wording (say which).
-Status: open (slice 22a).
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner. Built in slice 22a.
 
 ## Q-200 SAF-1, Q-190: the store's expiry margin
 Question (Claude, slice 22a, 2026-12-21): Q-190 says the owner sets the margin, but not where, in what unit, or its default.
@@ -1243,34 +1244,39 @@ Options (Claude). Recommended first.
 (a) One value per store in whole days, `tenants.expiry_margin_days`, default 90 (the Stock screen's "Expires within 90 days" status, Q-174, then uses it too), 0 to 365. The owner changes it on Store settings; the change is audited like the other settings (AUD-1). Sent on every `/sync/state` response, like `sell_through`.
 (b) The same in whole months (default 3).
 (c) Per branch.
-Status: open (slice 22a).
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner. Built in slice 22a.
 
 ## Q-201 STK-2, SAF-1, Q-190: what "confirmed gone" is, and sending it
 Question (Claude, slice 22a, 2026-12-21): the trigger skips batches "confirmed gone by a shelf check, a return to the distributor or a write-off". The server knows shelf-check `batch_gone` marks and returns to distributors that name a batch. Nothing writes off saleable stock by batch today: quarantine write-offs are customer returns already off the shelf. Counters get only `presumed_gone`, which mixes these facts with the estimate.
 Options (Claude). Recommended first.
 (a) BatchItem gains `confirmed_gone` (contract change, sync-api.yaml): true when a shelf check marked the batch gone after its last receipt and last sighting, or when named returns to distributors (less cancellations) cover every unit received of it. A write-off counts once a document writes off saleable stock by batch (none exists; the recall slice 25's pull from shelf may add one). Re-sent when a mark, a return or a lot of the product changes, as now.
 (b) As (a), and a back-office "pulled for expiry" action now that moves a batch's units from saleable to quarantine and confirms it gone.
-Status: open (slice 22a).
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner. Built in slice 22a.
 
 ## Q-202 SAF-1, flags.md, Q-190: how the server sees a skipped or missing pick
 Question (Claude, slice 22a, 2026-12-21): "not in this list" must flag the sale, and so must a sale where the counter did not ask because it did not know (a batch received after its last sync, or a counter without the `shelf-mrp` capability that gets no batches). The sale schema's `batch_source` has no "not listed" value.
 Options (Claude). Recommended first.
 (a) No sale schema change. At posting, a line without a batch, for a product that on the sale's business date had a received batch expired or within the margin and not confirmed gone, gets a new line flag `BATCH_NOT_CONFIRMED` (flags.md), whether the cashier chose "not in this list" or the counter did not know. A line naming a batch expired on the sale's business date gets the existing `EXPIRED_BATCH_SOLD_OFFLINE` (the counter only lets this through when its trusted clock was behind). Both post; the owner sees them in the review list.
 (b) Sale schema version 3 with `batch_source` `not_listed` set by the counter; the server flags only that.
-Status: open (slice 22a).
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner. Built in slice 22a.
 
 ## Q-203 STK-2: scanning the batch in slice 22a
 Question (Claude, slice 22a, 2026-12-21): the slice says "batch scan or pick". The counter reads barcodes as typed text and matches GTINs only; nothing reads a GS1 DataMatrix's batch and expiry yet.
 Options (Claude). Recommended first.
 (a) Pick, and scan: the sale screen reads GS1 element strings (01 GTIN, 17 expiry YYMMDD, 10 batch; day 00 means end of month) typed by the scanner, finds the pack by GTIN, and confirms the batch (`scanned`). A known batch number is matched; an unknown one is sent inline with its scanned expiry and still blocked if expired. The scanner must send the group separator; tested on the Mac with typed input, checked on Windows hardware at manual acceptance.
 (b) Pick only; scanning comes with recalls (slice 25).
-Status: open (slice 22a).
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner. Built in slice 22a.
 
 ## Q-204 STK-2, Q-190: the pick list, price and the open pack
 Question (Claude, slice 22a, 2026-12-21): what the pick shows, what it charges, and whether a pick sets STK-2's open-pack pointer.
 Options (Claude). Recommended first.
 (a) The list shows every synced batch of the product not confirmed gone (presumed gone included, since the trigger ignores the estimate), soonest expiry first, with number, expiry and MRP. Expired batches show but cannot be chosen ("Expired: do not sell"); those within the margin are marked. A chosen batch prices the line at its own printed MRP, prorated (Q-061), as the sale schema already says, so it can cost more than the lowest-MRP rule. "Not in this list" prices as today. No open-pack pointer in 22a: every line of such a product asks, loose or whole, because the pointer needs its own rules for when the pack is finished.
 (b) As (a), with the open-pack pointer: a pick for a loose line sets the product's open pack, and later loose lines take it without asking until the next pick or a stock count.
-Status: open (slice 22a).
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner. Built in slice 22a.
 
-Also for the owner before batch tracking: Q-062 (which packs are "current" for the MRP proration) is still open. Claude recommends keeping it as built (every pack row; it can only lower a price).
+Also for the owner before batch tracking: Q-062 (which packs are "current" for the MRP proration). Answer (owner, 2026-12-21): keep it as built (every pack row; it can only lower a price).
