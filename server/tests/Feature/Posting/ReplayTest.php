@@ -101,7 +101,7 @@ class ReplayTest extends TestCase
     private function statuses(array $store): array
     {
         return array_values(array_unique(array_map(fn ($r) => $r->status, $this->fixture()->select(
-            'select p.status from document_postings p where p.tenant_id = ?',
+            'select p.status from document_postings p where p.tenant_id = ? order by p.status',
             [$store['tenant']['tenant_id']],
         ))));
     }
@@ -124,8 +124,9 @@ class ReplayTest extends TestCase
         $this->deliver($w1, [$w1Docs[1], $w1Docs[0], $w1Docs[2], $w1Docs[4]]);
         $this->artisan('inbox:sweep')->assertSuccessful();
 
-        $this->assertSame(['posted'], $this->statuses($acme));
-        $this->assertSame(['posted'], $this->statuses($bravo));
+        // All posted, the counted product's sales below zero flagged NEGATIVE_STOCK (STK-5) alike in both.
+        $this->assertSame(['posted', 'posted_flagged'], $this->statuses($acme));
+        $this->assertSame($this->statuses($acme), $this->statuses($bravo));
         $expected = $this->balances($acme);
         $this->assertSame([
             [$this->counted['product_id'], 'quarantine', 1],

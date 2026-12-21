@@ -393,10 +393,11 @@ class PostingTest extends TestCase
         $this->sendSale($deviceA, $saleA)->assertOk();
         $this->sendSale($deviceB, $saleB)->assertOk();
 
-        // Each posting holds its transaction open after creating the customer, so the other's insert overlaps it.
+        // Each posting holds its transaction open after creating the customer, so the other's insert overlaps it;
+        // for less than the 2-second lock timeout (STK-9, Q-196).
         $this->fixture()->unprepared(<<<'SQL'
             CREATE FUNCTION test_slow_flag() RETURNS trigger LANGUAGE plpgsql AS $$
-            BEGIN PERFORM pg_sleep(1); RETURN NEW; END $$;
+            BEGIN PERFORM pg_sleep(0.5); RETURN NEW; END $$;
             CREATE TRIGGER test_slow_flag BEFORE INSERT ON document_flags FOR EACH ROW EXECUTE FUNCTION test_slow_flag();
         SQL);
 
@@ -412,7 +413,7 @@ class PostingTest extends TestCase
                 posix_kill(posix_getpid(), SIGKILL);
             }
 
-            // Both start together; each sleeps 1s after its insert, so the other's insert lands while it is open.
+            // Both start together; each sleeps after its insert, so the other's insert lands while it is open.
             app(DeviceStreamPoster::class)->run($globex['tenant_id'], $deviceB['device_id'], 1);
             pcntl_waitpid($pid, $status);
         } finally {
