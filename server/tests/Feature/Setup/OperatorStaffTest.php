@@ -156,7 +156,7 @@ class OperatorStaffTest extends TestCase
     {
         $this->staffUser('ali@netrex.example', 'support');
         $this->exitOf('tenants:paid-through', ['slug' => 'acme', 'date' => '2027-01-31', '--staff' => 'ali@netrex.example']);
-        $event = $this->fixture()->selectOne("select id from audit_events where server_login is not null order by id desc limit 1")->id;
+        $event = $this->fixture()->selectOne('select id from audit_events where server_login is not null order by id desc limit 1')->id;
         $plain = $this->fixture()->selectOne(
             "insert into audit_events (tenant_id, legal_entity_id, branch_id, actor_user_id, action, outcome)
              values (?, ?, ?, ?, 'user.role', 'done') returning id",
