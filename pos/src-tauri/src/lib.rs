@@ -26,8 +26,8 @@ pub use pos::{
     CompletedKhataPayment, CompletedPayout, CompletedRefund, CompletedSale, CustomerInput,
     CustomerRow, CustomerSummary, ExchangeCredit, FoundBill, FoundBillLine, Identity,
     KhataPaymentInput, LineBatch, NoBillReturnInput, PayoutInput, PickBatch, Pos, PromoCode,
-    ReturnInput, ReturnLineInput, SaleInput, SaleLineInput, Shift, ShiftClosing, ShiftSummary,
-    TenderInput, TenderTotal, TodaySales, SIGNING_KEY,
+    ProvisionalLineInput, ReturnInput, ReturnLineInput, SaleInput, SaleLineInput, Shift,
+    ShiftClosing, ShiftSummary, TenderInput, TenderTotal, TodaySales, SIGNING_KEY,
 };
 pub use volumes::{SystemVolumes, Volumes};
 
@@ -85,6 +85,12 @@ pub enum Error {
     ExpiredBatch {
         product_ids: Vec<i64>,
     },
+    /// The sale would sell more name-only items (not in the catalog, typed by name without a
+    /// scan) than the 5 a shift allows; `left` may still be sold this shift (CAT-3, Q-214).
+    /// Nothing is saved.
+    NameOnlyCapReached {
+        left: i64,
+    },
 }
 
 fn ids(product_ids: &[i64]) -> String {
@@ -127,6 +133,7 @@ impl fmt::Display for Error {
             Error::ExpiredBatch { product_ids } => {
                 write!(f, "expired_batch: {}", ids(product_ids))
             }
+            Error::NameOnlyCapReached { left } => write!(f, "name_only_cap: {left}"),
         }
     }
 }

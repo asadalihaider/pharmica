@@ -15,8 +15,8 @@ use crate::{
     Bill, BillDetail, BillDiscount, Cashier, CatalogPack, ClockCheck, CompletedKhataPayment,
     CompletedPayout, CompletedRefund, CustomerInput, CustomerRow, CustomerSummary, ExchangeCredit,
     FoundBill, Identity, KhataPaymentInput, NoBillReturnInput, PayoutInput, PickBatch, Pos,
-    PromoCode, ReturnInput, ReturnLineInput, SaleInput, SaleLineInput, Shift, ShiftClosing,
-    ShiftSummary, TenderInput, TodaySales,
+    PromoCode, ProvisionalLineInput, ReturnInput, ReturnLineInput, SaleInput, SaleLineInput, Shift,
+    ShiftClosing, ShiftSummary, TenderInput, TodaySales,
 };
 
 type Shell = Arc<Mutex<Pos>>;
@@ -27,7 +27,11 @@ const KEY_SERVICE: &str = "PharmicaPro POS";
 #[derive(Deserialize)]
 struct SaleDraft {
     cashier_user_id: Option<i64>,
+    #[serde(default)]
     lines: Vec<SaleLineInput>,
+    /// Items not in the catalog (CAT-3, Q-214).
+    #[serde(default)]
+    provisional_lines: Vec<ProvisionalLineInput>,
     #[serde(default)]
     tenders: Vec<TenderInput>,
     #[serde(default)]
@@ -187,6 +191,7 @@ async fn complete_sale(
         let input = SaleInput {
             cashier_user_id,
             lines: sale.lines,
+            provisional_lines: sale.provisional_lines,
             tenders: sale.tenders,
             customer: sale.customer,
             cash_rounding_paisa: sale.cash_rounding_paisa,

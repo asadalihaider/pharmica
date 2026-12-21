@@ -209,6 +209,21 @@ pub struct SaleLineInput {
     pub batch: Option<LineBatch>,
 }
 
+/// An item not in the catalog, sold as a provisional item (CAT-3, Q-214): scanned (a barcode no
+/// synced pack has) or typed by name, at the MRP entered per piece.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProvisionalLineInput {
+    #[serde(default)]
+    pub scan_code: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+    pub quantity_base_units: i64,
+    pub mrp_paisa: i64,
+}
+
+/// Name-only provisional lines a shift may sell (CAT-3, Q-214).
+pub const NAME_ONLY_PER_SHIFT: i64 = 5;
+
 /// How a line's batch was settled at the counter (SAF-1, STK-2, Q-190, Q-203, Q-204).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -242,6 +257,9 @@ pub struct SaleInput {
     #[serde(default)]
     pub stock_override_approval_id: Option<String>,
     pub lines: Vec<SaleLineInput>,
+    /// Items not in the catalog, sent after `lines` (CAT-3, Q-214).
+    #[serde(default)]
+    pub provisional_lines: Vec<ProvisionalLineInput>,
     /// As entered; empty means the whole total in cash (none for a zero total), as in slice 4.
     #[serde(default)]
     pub tenders: Vec<TenderInput>,
@@ -612,6 +630,15 @@ struct PricedLine {
     /// This line's share of the bill discount (Q-127).
     discount_paisa: i64,
     batch: Option<SentBatch>,
+    /// A provisional item (CAT-3): product_id and pack_id are 0.
+    provisional: Option<ProvisionalItem>,
+}
+
+/// A provisional line's item as sent (sale.v2.schema.json provisional_item).
+struct ProvisionalItem {
+    client_uuid: String,
+    scan_code: Option<String>,
+    name: Option<String>,
 }
 
 impl PricedLine {
@@ -1060,15 +1087,26 @@ impl Pos {
         if sale.cashier_user_id < 1 {
             return Err(Error::Invalid("cashier_user_id must be a server ID".into()));
         }
-        if sale.lines.is_empty() || sale.lines.len() > 500 {
+        let line_count = sale.lines.len() + sale.provisional_lines.len();
+        if line_count == 0 || line_count > 500 {
             return Err(Error::Invalid("a sale has 1 to 500 lines".into()));
         }
         if sale.cash_rounding_paisa.abs() > MAX_MONEY {
             return Err(Error::Invalid("cash rounding out of range".into()));
         }
         if sale.exchange.is_some() {
+            if !sale.provisional_lines.is_empty() {
+                return Err(Error::Invalid(
+                    "an exchange has no items outside the catalog".into(),
+                ));
+            }
             return self.complete_exchange(&identity, &signing, sale);
         }
+        let name_only = sale
+            .provisional_lines
+            .iter()
+            .filter(|l| l.scan_code.is_none())
+            .count() as i64;
         let bill_name = match sale.bill_name.as_deref().map(str::trim) {
             None | Some("") => None,
             Some(name) if name.chars().count() > MAX_BILL_NAME_CHARS => {
@@ -1158,7 +1196,25 @@ impl Pos {
             true,
             |_, _| Ok(body),
             |tx, doc_id, shift| {
-                for l in &lines {
+                // Name-only items: at most 5 a shift, checked in the save's transaction (CAT-3, Q-214).
+                if name_only > 0 {
+                    let sold: i64 = tx.query_row(
+                        "SELECT name_only_count FROM shifts WHERE shift_id = ?1",
+                        params![shift.shift_id],
+                        |r| r.get(0),
+                    )?;
+                    if sold + name_only > NAME_ONLY_PER_SHIFT {
+                        return Err(Error::NameOnlyCapReached {
+                            left: (NAME_ONLY_PER_SHIFT - sold).max(0),
+                        });
+                    }
+                    tx.execute(
+                        "UPDATE shifts SET name_only_count = name_only_count + ?2 WHERE shift_id = ?1",
+                        params![shift.shift_id, name_only],
+                    )?;
+                }
+                // A provisional line has no product: it moves no local stock (CAT-3).
+                for l in lines.iter().filter(|l| l.provisional.is_none()) {
                     tx.execute(
                         "INSERT INTO document_lines (doc_id, line_id, product_id, quantity_base_units) VALUES (?1, ?2, ?3, ?4)",
                         params![doc_id, l.line_id, l.product_id, l.quantity],
@@ -2519,8 +2575,14 @@ impl Pos {
             .iter()
             .map(|l| self.price(l))
             .collect::<Result<Vec<_>, _>>()?;
+        for item in &sale.provisional_lines {
+            lines.push(self.price_provisional(item)?);
+        }
+        // A provisional item is sold at the MRP entered: no share of the bill discount or promo
+        // (CAT-3, Q-214), so they apply to the catalog lines only.
         let subtotal = lines
             .iter()
+            .filter(|l| l.provisional.is_none())
             .try_fold(0i64, |sum, l| sum.checked_add(l.amount_paisa))
             .ok_or_else(|| Error::Invalid("bill total out of range".into()))?;
         let discount = bill_discount_paisa(
@@ -2534,7 +2596,16 @@ impl Pos {
             .as_ref()
             .map_or(0, |code| promo_paisa(code, subtotal - discount));
         let discount = discount + promo_off;
-        let amounts: Vec<i64> = lines.iter().map(|l| l.amount_paisa).collect();
+        let amounts: Vec<i64> = lines
+            .iter()
+            .map(|l| {
+                if l.provisional.is_some() {
+                    0
+                } else {
+                    l.amount_paisa
+                }
+            })
+            .collect();
         for (line, share) in lines.iter_mut().zip(spread_discount(&amounts, discount)) {
             line.discount_paisa = share;
         }
@@ -2608,6 +2679,73 @@ impl Pos {
             amount_paisa: amount,
             discount_paisa: 0,
             batch: chosen.map(|(sent, _)| sent),
+            provisional: None,
+        })
+    }
+
+    /// A provisional line (CAT-3, Q-214): one piece is one base unit, at the MRP entered. A scan
+    /// code a synced pack has is refused: a known scan is always sold as its product.
+    fn price_provisional(&self, item: &ProvisionalLineInput) -> Result<PricedLine, Error> {
+        let clean = |v: &Option<String>| {
+            v.as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+        };
+        let scan_code = clean(&item.scan_code);
+        let name = clean(&item.name);
+        if scan_code.is_none() && name.is_none() {
+            return Err(Error::Invalid(
+                "an item not in the catalog needs a barcode or a name".into(),
+            ));
+        }
+        if name.as_ref().is_some_and(|n| n.chars().count() > 120) {
+            return Err(Error::Invalid(
+                "an item's name is at most 120 characters".into(),
+            ));
+        }
+        if item.quantity_base_units < 1 || item.quantity_base_units > MAX_QUANTITY {
+            return Err(Error::Invalid(format!(
+                "quantity must be 1 to {MAX_QUANTITY}"
+            )));
+        }
+        if item.mrp_paisa < 0 || item.mrp_paisa > MAX_MONEY {
+            return Err(Error::Invalid("MRP out of range".into()));
+        }
+        if let Some(code) = &scan_code {
+            let known: bool = self.db.conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM packs WHERE gtin = ?1)",
+                params![code],
+                |r| r.get(0),
+            )?;
+            if known {
+                return Err(Error::Invalid(
+                    "this barcode is a product in the catalog: scan it to sell the product".into(),
+                ));
+            }
+        }
+        let amount = line_amount_paisa(item.quantity_base_units, item.mrp_paisa, 1)?;
+        Ok(PricedLine {
+            line_id: uuid::Uuid::now_v7().to_string(),
+            product_id: 0,
+            pack_id: 0,
+            name: name
+                .clone()
+                .or_else(|| scan_code.clone())
+                .unwrap_or_default(),
+            conversion_version: 1,
+            quantity: item.quantity_base_units,
+            pack_units: 1,
+            pack_mrp_paisa: item.mrp_paisa,
+            pack_price_paisa: item.mrp_paisa,
+            amount_paisa: amount,
+            discount_paisa: 0,
+            batch: None,
+            provisional: Some(ProvisionalItem {
+                client_uuid: uuid::Uuid::now_v7().to_string(),
+                scan_code,
+                name,
+            }),
         })
     }
 
@@ -3686,9 +3824,24 @@ struct Saved {
 
 /// A priced line as a sale.schema.json line (TXN-3).
 fn sale_line_json(l: &PricedLine) -> Value {
+    let item = match &l.provisional {
+        None => {
+            json!({ "kind": "product", "product_id": l.product_id, "pack_id": l.pack_id, "conversion_version": l.conversion_version })
+        }
+        Some(p) => {
+            let mut item = json!({ "kind": "provisional", "client_uuid": p.client_uuid });
+            if let Some(code) = &p.scan_code {
+                item["scan_code"] = json!(code);
+            }
+            if let Some(name) = &p.name {
+                item["name"] = json!(name);
+            }
+            item
+        }
+    };
     let mut line = json!({
         "line_id": l.line_id,
-        "item": { "kind": "product", "product_id": l.product_id, "pack_id": l.pack_id, "conversion_version": l.conversion_version },
+        "item": item,
         "quantity_base_units": l.quantity,
         "pack_units": l.pack_units,
         "pack_mrp_paisa": l.pack_mrp_paisa,
@@ -3726,7 +3879,8 @@ fn record_own_bill(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)",
         params![device_id, doc_id, receipt_number, occurred_at, occurred_at_ms, customer_id, total_paisa, udhaar_paisa.max(0)],
     )?;
-    for l in lines {
+    // A provisional line cannot be returned against: it has no product (CAT-3).
+    for l in lines.iter().filter(|l| l.provisional.is_none()) {
         tx.execute(
             "INSERT OR REPLACE INTO bill_lines (device_id, doc_id, line_id, product_id, pack_units, quantity_base_units, paid_paisa, returned_base_units)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)",
