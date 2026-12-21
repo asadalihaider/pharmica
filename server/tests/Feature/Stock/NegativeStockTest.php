@@ -95,7 +95,7 @@ class NegativeStockTest extends TestCase
 
         $beyond = $this->later($this->device, 2, [$this->line(3)], ['captured_offline' => true]);
         $this->sendSale($this->device, $beyond)->assertOk();
-        $this->assertSame('posted', $this->postingOf($beyond['doc_id'])->status, 'an offline sale always posts');
+        $this->assertSame('posted_flagged', $this->postingOf($beyond['doc_id'])->status, 'an offline sale always posts (flags.md)');
         $this->assertSame(-3, $this->balance($this->acme, $this->product['product_id']));
         $this->assertSame([[$beyond['body']['lines'][0]['line_id'], 'NEGATIVE_STOCK']], array_values(array_filter(
             $this->lineFlagsOf($beyond['doc_id']),
@@ -158,7 +158,7 @@ class NegativeStockTest extends TestCase
         $sale = $this->later($this->device, 1, [$this->line(2, ['approval_ref' => $approval]), $this->line(3, ['approval_ref' => $approval])], ['schema_version' => 2]);
         $this->sendSale($this->device, $sale)->assertOk();
 
-        $this->assertSame('posted', $this->postingOf($sale['doc_id'])->status);
+        $this->assertSame('posted_flagged', $this->postingOf($sale['doc_id'])->status);
         $this->assertSame(['STOCK_OVERRIDE'], $this->stockFlags($sale['doc_id']), 'the line still within stock carries no flag');
         $this->assertSame((int) $this->documentOf($sale['doc_id'])->id, (int) $this->approvalRow($approval)->used_by_document_id);
         $this->assertSame(-3, $this->balance($this->acme, $this->product['product_id']));
@@ -173,14 +173,14 @@ class NegativeStockTest extends TestCase
         foreach ([$void, '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'] as $i => $ref) {
             $other = $this->later($this->device, 3 + $i, [$this->line(1, ['approval_ref' => $ref])], ['schema_version' => 2]);
             $this->sendSale($this->device, $other)->assertOk();
-            $this->assertSame('posted', $this->postingOf($other['doc_id'])->status);
+            $this->assertSame('posted_flagged', $this->postingOf($other['doc_id'])->status);
             $this->assertSame(['NEGATIVE_STOCK'], $this->stockFlags($other['doc_id']), "approval_ref {$ref}");
         }
 
         // Schema version 1 keeps decoding; its integer approval_ref is never an override (Q-198).
         $v1 = $this->later($this->device, 5, [$this->line(1, ['approval_ref' => 7])]);
         $this->sendSale($this->device, $v1)->assertOk();
-        $this->assertSame('posted', $this->postingOf($v1['doc_id'])->status);
+        $this->assertSame('posted_flagged', $this->postingOf($v1['doc_id'])->status);
         $this->assertSame(['NEGATIVE_STOCK'], $this->stockFlags($v1['doc_id']));
     }
 
