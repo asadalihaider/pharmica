@@ -28,11 +28,11 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 15 | Users, permissions and audit | merged (asadalihaider/pharmica#21) | df91716 |
 | 21 | Rule coverage | merged (asadalihaider/pharmica#24) | ed9bbf0 |
 | 22a | Batch pick and expiry block | merged (asadalihaider/pharmica#25) | 50d2efd |
-| 16a | Monitoring, backup scripts and runbook | building; Q-206 to Q-210 answered (a) | |
+| 16a | Monitoring, backup scripts and runbook | built; waiting for the owner's test on the dev server, then PR | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 16a (branch `slice-16a-monitoring-backups`, base 50d2efd; Q-206 to Q-210 answered by the owner with option (a)). Then 18 and 20; 16b and 17 once the VPS is bought (Q-205, 2026-12-21); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 16a (branch `slice-16a-monitoring-backups`, base 50d2efd; built 2026-12-21, waiting for the owner's test on the dev server before the push and PR). Then 18 and 20; 16b and 17 once the VPS is bought (Q-205, 2026-12-21); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -1822,6 +1822,7 @@ Server (PHPUnit, `tests/Feature/Monitoring/MonitorChecksTest.php`):
 - `test_REC_5_failed_job_alerts`
 - `test_REC_5_counter_unsynced_over_24_hours_alerts`
 - `test_REC_5_revoked_counter_or_lapsed_store_not_alerted`
+- `test_REC_5_nothing_fails_on_a_healthy_system`, `test_REC_5_wal_archive_failure_count_rising_alerts`, `test_REC_5_no_backup_reported_alerts_when_required` (added while writing)
 - `test_REC_5_reconciliation_quantity_or_khata_difference_alerts`
 - `test_REC_5_reconciliation_value_or_lots_difference_not_alerted`
 - `test_REC_5_lease_ending_within_3_days_alerts`
@@ -1833,6 +1834,7 @@ Server (`tests/Feature/Monitoring/MonitorCommandTest.php`):
 - `test_REC_5_cleared_email_sent_once`
 - `test_REC_5_store_sees_leases_ending_soon`
 - `test_REC_5_lease_notice_hidden_from_cashier`
+- `test_REC_5_schedule_runs_every_5_minutes`, `test_REC_5_manager_sees_only_own_branch_leases` (added while writing and in fix 3)
 
 Ops (PHPUnit, `tests/Ops/BackupScriptsTest.php`, `composer test:ops`, Mac only):
 - `test_REC_2_archive_timeout_ships_a_segment_on_a_quiet_database`
@@ -1847,3 +1849,18 @@ Counter (vitest, `src/StatusBanners.test.tsx`):
 - `test_REC_5_no_sync_soon_banner_beyond_3_days`
 
 Manual acceptance pending: none on Windows beyond the banner; the real object storage and the outside uptime check are 16b.
+
+#### Result
+
+Built 2026-12-21. Server suite 510 passed; `composer test:ops` 6 passed (about 90 seconds, throwaway cluster on port 54329); POS vitest 94 passed; Pint, `rules:check` (49 required rules, REC-5 now required) and migration checksums clean; `tsc` clean. Rust untouched.
+
+- REC-5 changed first (Q-191). REC-2 stays `not_yet # slice 16b`: the off-site copies are 16b.
+- Migration `000035` `host_status` (Q-210); `App\Modules\Monitoring` (checks `DatabaseHealth`, `WalArchive`, `Hosts`, `Queues`, `Stores`; `Monitor`; `monitor:check` every 5 minutes; `MonitorAlert` email); `LeaseIssuer::expiresAt` shared with `LeaseWarnings`.
+- Lease warning for the store: a banner on every back-office page for owners and managers (Store settings is owner-only, noted under Q-206), branch-scoped like the device screen; the counter shows "Sync soon" 3 days ahead, with Urdu text.
+- `server/ops`: templates, `backup-full.sh`, `backup-dump.sh` (GnuPG to the Netrex public key), `restore-pitr.sh`, `restore-dump.sh`, `report-host.sh`. `composer test` now runs `--testsuite=Feature`; `composer test:ops` runs the `Ops` suite.
+- `docs/runbook-operations.md`: deploy, keys, backups, cron, alerts and first response, both restores, testing on the Mac.
+- Found while testing: PostgreSQL's checkpointer starts during startup recovery and sleeps a full `checkpoint_timeout` before it honours `archive_timeout`, so the first forced WAL switch after a restart can take up to 5 minutes. Documented in the runbook; the test cluster uses `checkpoint_timeout = 30s`.
+- Test fixes: fix 1 (fixtures), fix 2 (ops helper, gpg agent, first checkpoint), fix 3 (`host_status` as a global table in the RLS test; branch scope).
+
+Manual acceptance pending: the counter's "Sync soon" banner on Windows (with the slice 7 lease checks). For 16b: object storage repository, dump copy to the second provider, the outside uptime check, real email delivery from the VPS.
+
