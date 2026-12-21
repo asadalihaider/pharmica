@@ -61,10 +61,14 @@ final class MonitorCheck extends Command
             $to = config('monitoring.alert_email');
 
             if ($to === null || $to === '') {
+                // Nothing is marked sent, so the alerts go out as soon as an address is set.
                 Log::critical('Monitoring: MONITOR_ALERT_EMAIL is not set; alerts are only logged');
-            } else {
-                Mail::to($to)->send(new MonitorAlert($started, $ongoing, $cleared, (string) config('app.name')));
+                $this->warn(count($failures).' failing; MONITOR_ALERT_EMAIL is not set, so no email was sent.');
+
+                return self::SUCCESS;
             }
+
+            Mail::to($to)->send(new MonitorAlert($started, $ongoing, $cleared, (string) config('app.name')));
         }
 
         $cache->forever(self::STATE, $state);
