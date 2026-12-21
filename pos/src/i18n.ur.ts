@@ -430,6 +430,11 @@ export const UR: Record<string, string> = {
   Approval: "منظوری",
   "Approval to void a bill": "بل کالعدم کرنے کی منظوری",
   "Approval for a return without a bill": "بغیر بل واپسی کی منظوری",
+  "Approval to sell beyond stock": "اسٹاک سے زیادہ فروخت کی منظوری",
+  // A sale beyond counted stock (STK-5, Q-194)
+  "Not enough stock for this bill. A manager can let it through.": "اس بل کے لیے اسٹاک کافی نہیں۔ مینیجر اجازت دے سکتا ہے۔",
+  "Not enough stock for this bill.": "اس بل کے لیے اسٹاک کافی نہیں۔",
+  "Manager override": "مینیجر کی اجازت",
   "A user allowed to approve this picks their name and types their own PIN. The counter must be online.": "منظوری کا اختیار رکھنے والا صارف اپنا نام چنے اور اپنا PIN لکھے۔ کاؤنٹر آن لائن ہونا چاہیے۔",
   "Approved by": "منظوری دینے والا",
   Approve: "منظور کریں",

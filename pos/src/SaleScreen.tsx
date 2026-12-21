@@ -17,6 +17,7 @@
 // screen comes from the i18n table (medicine names and amounts stay as they are).
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { ApprovalDialog, type ApprovalAction, type ApprovalUser } from "./ApprovalDialog";
 import { backdropClose, useEscape } from "./dismiss";
 import { ERROR_TOAST_MS, useFieldFault } from "./fieldError";
 import { localYmd } from "./format";
@@ -82,6 +83,8 @@ export type SaleDraft = {
   promo_code?: string;
   /** Items given back in an exchange (RET-1, Q-162): the bill is then saved as one return. */
   exchange?: { receipt_number: string; lines: { original_line_id: string; quantity_base_units: number }[] };
+  /** A manager's approval to sell beyond counted stock (STK-5, Q-194). */
+  stock_override_approval_id?: string;
 };
 
 export type Completed = { receipt_number: string; printed: boolean };
@@ -96,6 +99,9 @@ export type SaleApi = {
   createCustomer?(name: string, phone: string): Promise<CustomerSummary>;
   /** The store's promo codes the shell keeps, active or not (PRM-2). */
   promoCodes?(): Promise<PromoCode[]>;
+  /** The counter's users, for a manager's stock override (STK-5, Q-194). */
+  cashiers?(): Promise<ApprovalUser[]>;
+  requestApproval?(action: ApprovalAction, approverUserId: number, pin: string): Promise<string>;
 };
 
 /** A phone search lists nothing before this many digits; a name search before this many letters (Q-150). */
@@ -263,8 +269,9 @@ function message(e: unknown): string {
 
 type Split = { id: number; method: SplitMethod; amount: string; reference: string };
 
-/** A message at the top of the bill panel (Q-143): a saved bill hides by itself, errors stay. */
-type Toast = { kind: "ok" | "warn" | "error"; text: string };
+/** A message at the top of the bill panel (Q-143): a saved bill hides by itself, errors stay.
+ * `override`: the bill went beyond counted stock and a manager may let it through (STK-5). */
+type Toast = { kind: "ok" | "warn" | "error"; text: string; override?: boolean };
 
 /** How long a "bill saved" toast stays. */
 const TOAST_MS = 4_000;
@@ -440,6 +447,8 @@ export function SaleScreen({
   const [lines, setLines] = useState<Line[]>([]);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
+  const [overrideOpen, setOverrideOpen] = useState(false);
+  const canOverride = api.cashiers !== undefined && api.requestApproval !== undefined;
   const [method, setMethod] = useState<Method>("cash");
   const [wallet, setWallet] = useState<Wallet>("jazzcash");
   const [reference, setReference] = useState("");
@@ -492,7 +501,7 @@ export function SaleScreen({
   // A saved bill's toast hides by itself after a few seconds (Q-143), an error after 6 seconds
   // (LOC-2); a warning stays until closed.
   useEffect(() => {
-    if (toast === null || toast.kind === "warn") return;
+    if (toast === null || toast.kind === "warn" || toast.override) return;
     const timer = setTimeout(() => setToast((current) => (current === toast ? null : current)), toast.kind === "ok" ? TOAST_MS : ERROR_TOAST_MS);
     return () => clearTimeout(timer);
   }, [toast]);
@@ -836,7 +845,7 @@ export function SaleScreen({
     return draft;
   }
 
-  async function complete() {
+  async function complete(stockOverrideApprovalId?: string) {
     if (lines.length === 0 || saving || leaseLapsed) return;
     setToast(null);
     const draft = buildDraft();
@@ -846,6 +855,7 @@ export function SaleScreen({
       else fields.clear();
       return;
     }
+    if (stockOverrideApprovalId !== undefined) draft.stock_override_approval_id = stockOverrideApprovalId;
     setSaving(true);
     try {
       const done = await api.completeSale(draft);
@@ -859,7 +869,16 @@ export function SaleScreen({
       );
       onSaved?.(done);
     } catch (e) {
-      setToast({ kind: "error", text: t("The bill was not saved: {error}", { error: message(e) }) });
+      // Online, beyond counted stock with sell-through off: the bill is kept (STK-5, Q-194).
+      if (message(e).includes("not_enough_stock")) {
+        setToast({
+          kind: "error",
+          text: canOverride ? t("Not enough stock for this bill. A manager can let it through.") : t("Not enough stock for this bill."),
+          override: canOverride,
+        });
+      } else {
+        setToast({ kind: "error", text: t("The bill was not saved: {error}", { error: message(e) }) });
+      }
     } finally {
       setSaving(false);
     }
@@ -1024,6 +1043,11 @@ export function SaleScreen({
             style={{ position: "absolute", top: 10, left: 18, right: 18, zIndex: 5, display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, border: "1px solid", fontSize: 13, fontWeight: 500, boxShadow: "0 10px 24px rgba(30,34,53,.12)", ...toastColours[toast.kind] }}
           >
             <span style={{ flex: 1 }}>{toast.text}</span>
+            {toast.override && (
+              <button type="button" onClick={() => setOverrideOpen(true)} style={{ border: "1px solid currentColor", borderRadius: 8, background: "transparent", color: "inherit", fontSize: 13, fontWeight: 600, padding: "4px 10px" }}>
+                {t("Manager override")}
+              </button>
+            )}
             {toast.kind !== "ok" && (
               <button type="button" aria-label={t("Close message")} onClick={() => setToast(null)} style={{ border: 0, background: "transparent", color: "inherit", fontSize: 16, padding: "0 2px" }}>
                 ×
@@ -1485,6 +1509,18 @@ export function SaleScreen({
             </div>
           </div>
         </div>
+      )}
+      {overrideOpen && api.cashiers && api.requestApproval && (
+        <ApprovalDialog
+          action="stock_override"
+          cashiers={api.cashiers}
+          requestApproval={api.requestApproval}
+          onApproved={(approvalId) => {
+            setOverrideOpen(false);
+            void complete(approvalId);
+          }}
+          onClose={() => setOverrideOpen(false)}
+        />
       )}
     </div>
   );
