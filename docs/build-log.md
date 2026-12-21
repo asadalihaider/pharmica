@@ -30,11 +30,11 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 22a | Batch pick and expiry block | merged (asadalihaider/pharmica#25) | 50d2efd |
 | 16a | Monitoring, backup scripts and runbook | merged (asadalihaider/pharmica#26) | |
 | 18 | Catalog linking and provisional items | merged (asadalihaider/pharmica#27) | 5c2f90f |
-| 20 | Unpaid stores | built; waiting for the owner's dev test, then PR | |
+| 20 | Unpaid stores | tested by the owner on the dev server; PR open, waiting for review and merge | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 20 (branch `slice-20-unpaid-stores`, base 5c2f90f; built, waiting for the owner's dev test before push and PR). Then 16b and 17 once the VPS is bought (Q-205, 2026-12-21); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 20 (branch `slice-20-unpaid-stores`, base 5c2f90f; tested by the owner on the dev server 2026-12-21; PR open, waiting for the owner's review and merge). Then 16b and 17 once the VPS is bought (Q-205, 2026-12-21); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -2035,6 +2035,6 @@ Built 2026-12-21. Server suite 558 passed; POS vitest 99 passed; cargo tests all
 - Runbook-operations section 8: billing and unpaid stores.
 - Test fix 1: Pint quote style in `ExportDataTest`.
 
-Owner's dev test (pending): set a store's paid-through date to yesterday and see the "Payment due" banner; set it 8+ days back and check that a supplier invoice is refused, a customer edit still saves, a counter sale syncs but the counter then blocks Pay with the unpaid banner, and Export data downloads each CSV; then set a future date and check everything works again.
+Owner's dev test (2026-12-21): passed. Steps: set a store's paid-through date to yesterday and see the "Payment due" banner; set it 8+ days back and check that a supplier invoice is refused, a customer edit still saves, a counter sale syncs but the counter then blocks Pay with the unpaid banner, and Export data downloads each CSV; then set a future date and check everything works again.
 
 Manual acceptance pending: the unpaid banner and blocked Pay on the Windows counter.
