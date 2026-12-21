@@ -113,10 +113,10 @@ class ExportDataTest extends TestCase
         $sale = $this->sale($device, 1, [$this->saleLine($product['product_id'], $product['pack_id'], 2)]);
         $this->sendSale($device, $sale)->assertOk();
         $bill = $this->fixture()->selectOne(
-            "select b.receipt_number, d.business_date::text as business_date, l.quantity_base_units, l.paid_paisa, l.cost_paisa
+            'select b.receipt_number, d.business_date::text as business_date, l.quantity_base_units, l.paid_paisa, l.cost_paisa
                from sale_bills b join documents d on d.tenant_id = b.tenant_id and d.id = b.document_id
                join sale_lines l on l.tenant_id = b.tenant_id and l.sale_bill_id = b.id
-              where b.doc_id = ?",
+              where b.doc_id = ?',
             [$sale['doc_id']],
         );
 
