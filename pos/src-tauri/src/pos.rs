@@ -2894,6 +2894,7 @@ impl Pos {
                 *epoch_changed = true;
             }
             self.renew_lease(identity, &reply)?;
+            self.note_store_unpaid(&reply)?;
 
             let results = reply
                 .get("results")
@@ -2940,6 +2941,7 @@ impl Pos {
                 .set_meta("lease_public_key", &b64_key(lease_key, "lease_public_key")?)?;
         }
         self.renew_lease(identity, &reply)?;
+        self.note_store_unpaid(&reply)?;
         if let Some(recovery) = reply.get("recovery_public_key").and_then(Value::as_str) {
             self.db.set_meta(
                 "recovery_public_key",
@@ -3680,6 +3682,25 @@ impl Pos {
         Ok(self.db.meta("lease_lapsed")?.as_deref() == Some("1"))
     }
 
+    /// Whether the last sync response said the store is unpaid (PRM-6, Q-219).
+    pub fn store_unpaid(&self) -> Result<bool, Error> {
+        Ok(self.db.meta("store_unpaid")?.as_deref() == Some("1"))
+    }
+
+    /// Keeps the response's `store_unpaid`; a response without it changes nothing (PRM-6, Q-219).
+    fn note_store_unpaid(&mut self, reply: &Value) -> Result<(), Error> {
+        match reply.get("store_unpaid").and_then(Value::as_bool) {
+            Some(true) => self.db.set_meta("store_unpaid", "1"),
+            Some(false) => {
+                self.db
+                    .conn
+                    .execute("DELETE FROM meta WHERE key = 'store_unpaid'", [])?;
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+
     /// Keeps the response's lease if its signature verifies with the lease public key and it
     /// names this device and install epoch; otherwise it is ignored and the sync carries on. A
     /// lease that has not expired by the server's time ends a lapse (SYN-4, Q-078).
@@ -3730,8 +3751,8 @@ impl Pos {
     }
 
     /// A new sale or pay-out: refused once the POS is locked, by idle time whether or not a tick
-    /// ran (SYN-7, Q-090), or after the lease
-    /// lapsed (SYN-4), and otherwise it counts as input.
+    /// ran (SYN-7, Q-090), after the lease lapsed (SYN-4) or while the store is unpaid (PRM-6),
+    /// and otherwise it counts as input.
     fn admit_new_document(&mut self) -> Result<(), Error> {
         let now = self.clock.monotonic();
         if self.lock.is_locked(now) {
@@ -3739,6 +3760,9 @@ impl Pos {
         }
         if self.lease_lapsed()? {
             return Err(Error::LeaseLapsed);
+        }
+        if self.store_unpaid()? {
+            return Err(Error::StoreUnpaid);
         }
         self.lock.input(now);
         Ok(())
