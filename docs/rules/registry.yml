@@ -51,7 +51,7 @@ PRM-2: required # bill discount limit (Q-127) and online approvals by permission
 PRM-3: not_yet # slice 22b
 PRM-4: required # owner-granted support access (Q-187)
 PRM-5: not_yet # slice 22b
-PRM-6: not_yet # slice 20
+PRM-6: required # unpaid stores read-only for new documents online; pending bills sync; owner export (Q-218 to Q-221)
 
 SAF-1: required # expiry (slice 22a); recalls in slice 25
 SAF-2: required # line rounding only so far (Q-059); MRP blocking and flags in their own slice
