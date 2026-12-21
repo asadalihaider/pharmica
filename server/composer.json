@@ -40,7 +40,12 @@
         "test": [
             "PHARMICA_OWNER_PASSWORD=owner_test PHARMICA_APP_PASSWORD=app_test bash database/bootstrap/setup.sh pharmica_test --recreate @no_additional_args",
             "@php artisan migrate --database=pgsql_owner --env=testing --force --no-interaction @no_additional_args",
-            "@php artisan test --env=testing"
+            "@php artisan test --env=testing --testsuite=Feature"
+        ],
+        "test:ops": [
+            "PHARMICA_OWNER_PASSWORD=owner_test PHARMICA_APP_PASSWORD=app_test bash database/bootstrap/setup.sh pharmica_test --recreate @no_additional_args",
+            "@php artisan migrate --database=pgsql_owner --env=testing --force --no-interaction @no_additional_args",
+            "@php artisan test --env=testing --testsuite=Ops"
         ],
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",

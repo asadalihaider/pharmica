@@ -8,6 +8,10 @@
         <testsuite name="Feature">
             <directory>tests/Feature</directory>
         </testsuite>
+        <!-- The backup scripts against a throwaway cluster: composer test:ops, on the Mac only (Q-209). -->
+        <testsuite name="Ops">
+            <directory>tests/Ops</directory>
+        </testsuite>
     </testsuites>
     <source>
         <include>
