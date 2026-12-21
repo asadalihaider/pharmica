@@ -47,6 +47,8 @@ Not tenant-owned; the application role reads only the row matching `app.tenant_i
 
 `expires_at` of a lease is the earlier of `issued_at` + 14 days and the end of `paid_through_date` + `LICENCE_GRACE_DAYS` (config, default 7), in Asia/Karachi. While `paid_through_date` is null, only the 14-day cap applies (Q-083).
 
+A store is **unpaid** (PRM-6, Q-218) from the end of `paid_through_date` + `LICENCE_GRACE_DAYS` in Asia/Karachi, the instant its leases end; with a null `paid_through_date` it is never unpaid. `tenants:paid-through` is the billing command. While unpaid (Q-219): every back-office document is refused (`BackOfficeDocument`, "This store is unpaid: new entries are blocked. Viewing and export still work."); master data and settings stay editable; `/sync/documents` accepts every document; `/approvals` answers 403 `store_unpaid`; `/sync/state` and `/sync/documents` carry `store_unpaid: true`. Owners and managers see a banner from the day after `paid_through_date` until the store is unpaid ("Payment due: this store becomes read-only for new entries on <date>.") and while it is unpaid ("This store is unpaid: new entries are blocked. You can still view, export and sync."; Q-221). The owner's Export data page works paid or unpaid (Q-220): CSV downloads of products with stock on hand, customers with khata balances, suppliers with dues, and sales lines and purchase lines for a date range; each download is an audit event `export.<dataset>`.
+
 ### `tenant_keys`
 One X25519 recovery key pair per tenant (SYN-2, Q-047). Insert-only.
 

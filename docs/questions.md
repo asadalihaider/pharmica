@@ -1401,7 +1401,8 @@ Question (Claude, slice 20, 2026-12-21): slices.md says "Netrex sets billing sta
 Options (Claude). Recommended first.
 (a) No new column: a store is unpaid once now is past the end of `paid_through_date` plus `LICENCE_GRACE_DAYS` (Asia/Karachi), the same instant its leases end, so the web and the counters agree. A null `paid_through_date` is never unpaid (Q-083). `tenants:paid-through` is the billing command; to make a store unpaid at once, Netrex sets a date more than the grace in the past.
 (b) A new `tenants.billing_status` (`active`, `unpaid`) set by a new command `tenants:billing-status --staff`, independent of the date.
-Status: open.
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner.
 
 ## Q-219 PRM-6: what "read-only for new documents online" refuses
 Question (Claude, slice 20, 2026-12-21): back-office documents are all made through `BackOfficeDocument::create` (supplier invoices, quick-receive, counts and opening stock, supplier returns, supplier payments, quarantine). The counter's documents reach `/sync/documents`, which cannot tell when a bill was made (device time is not trusted). Online approvals (`/approvals`) authorise new counter returns and voids.
@@ -1409,7 +1410,8 @@ Options (Claude). Recommended first.
 (a) Web: new back-office documents are refused with "This store is unpaid: new entries are blocked. Viewing and export still work."; master data and settings (users, PINs, products, customers, promo codes, devices, support access) stay editable. Sync: `/sync/documents` accepts every document, so pending bills always sync. Approvals: refused while unpaid. Counter online: StateResponse and every DocumentBatchResult gain `store_unpaid` (boolean); while the last response said true, new sales and pay-outs are refused at once (like a lapsed lease), and closing, syncing and khata viewing still work. Offline, only the lease applies (SYN-4).
 (b) As (a), but the counter has no new field and follows only its lease: it goes read-only at its next shift close.
 (c) As (a), but master data is read-only too.
-Status: open.
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner.
 
 ## Q-220 PRM-6: "can always export its data"
 Question (Claude, slice 20, 2026-12-21): nothing exports a store's data yet (the reports are on screen only).
@@ -1417,11 +1419,13 @@ Options (Claude). Recommended first.
 (a) An "Export data" page for the owner only, always available paid or unpaid, with one CSV download each: products with stock on hand, customers with khata balances, suppliers with dues, sales lines for a date range, purchases for a date range. Each download is an audit event.
 (b) As (a), as a single ZIP of the same CSVs (PHP `zip` extension, already installed here).
 (c) An operator command `tenants:export <slug> --staff` that Netrex runs on request and sends to the owner.
-Status: open.
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner.
 
 ## Q-221 PRM-6: warning before the store becomes unpaid
 Question (Claude, slice 20, 2026-12-21): PRM-6 says nothing about warning the owner. The counter already warns 3 days before its lease ends (Q-191).
 Options (Claude). Recommended first.
 (a) Back-office banner for owners and managers from the day after `paid_through_date`: "Payment due: this store becomes read-only for new entries on <date>." Once unpaid: "This store is unpaid: new entries are blocked. You can still view, export and sync." The counter shows "Store unpaid: new sales are blocked" while `store_unpaid` is true.
 (b) Only the banner once unpaid, no warning before.
-Status: open.
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner.
