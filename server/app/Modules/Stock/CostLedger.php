@@ -32,6 +32,7 @@ final class CostLedger
      */
     public function lock(Connection $db, object $tenancy, array $productIds): array
     {
+        LockTimeout::set($db); // every stock document locks here first (STK-9, Q-196)
         $ids = array_values(array_unique($productIds));
         sort($ids);
 

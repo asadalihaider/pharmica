@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\QuickReceives\Pages;
 
+use App\Filament\Concerns\SaysBusy;
 use App\Filament\Resources\QuickReceives\QuickReceiveResource;
 use App\Filament\Resources\SupplierInvoices\BatchFields;
 use App\Modules\Stock\Data\QuickReceiveData;
@@ -19,6 +20,8 @@ use InvalidArgumentException;
 /** Keys a quick-receive and posts it through QuickReceivePoster (STK-6, Q-093). */
 class CreateQuickReceive extends CreateRecord
 {
+    use SaysBusy;
+
     protected static string $resource = QuickReceiveResource::class;
 
     protected static bool $canCreateAnother = false;

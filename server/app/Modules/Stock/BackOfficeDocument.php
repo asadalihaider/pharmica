@@ -18,6 +18,7 @@ final class BackOfficeDocument
      */
     public function create(Connection $db, object $tenancy, string $docType, int $userId): object
     {
+        LockTimeout::set($db); // STK-9, Q-196
         $document = $db->selectOne(
             "insert into documents (tenant_id, legal_entity_id, branch_id, doc_type, source, created_by_user_id, occurred_at, business_date, posted_at)
              values (?, ?, ?, ?, 'back_office', ?, now(), (now() at time zone 'Asia/Karachi')::date, now())

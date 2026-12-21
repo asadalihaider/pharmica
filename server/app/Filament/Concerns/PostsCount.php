@@ -26,6 +26,8 @@ use Livewire\Attributes\Locked;
  */
 trait PostsCount
 {
+    use SaysBusy;
+
     /** Server time the page was opened; not settable by the browser. */
     #[Locked]
     public ?string $startedAt = null;
