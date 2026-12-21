@@ -24,7 +24,7 @@ SYN-8: required
 SYN-9: required # local part only (Q-082): copy before migration, rollback, no update during a shift; signed updates in rings are a later slice
 
 STK-1: required
-STK-2: required # pricing only so far (Q-060); batch tracking in its own slice
+STK-2: required # pricing (Q-060), batch scan and pick (slice 22a); the open-pack pointer is not built (Q-204)
 STK-3: required
 STK-4: required
 STK-5: required # online refusal, manager override and sell-through (Q-194)
@@ -53,7 +53,7 @@ PRM-4: required # owner-granted support access (Q-187)
 PRM-5: not_yet # slice 22b
 PRM-6: not_yet # slice 20
 
-SAF-1: not_yet # slice 22a
+SAF-1: required # expiry (slice 22a); recalls in slice 25
 SAF-2: required # line rounding only so far (Q-059); MRP blocking and flags in their own slice
 SAF-3: not_yet # slice 24
 SAF-4: not_yet # slice 22c
@@ -76,11 +76,11 @@ TEN-2: required
 TEN-3: required
 TEN-4: required
 
-REC-1: not_yet # slice 16
-REC-2: not_yet # slice 16
-REC-3: not_yet # slice 16
+REC-1: not_yet # slice 16b
+REC-2: not_yet # slice 16a
+REC-3: not_yet # slice 16b
 REC-4: not_yet # slice 17
-REC-5: not_yet # slice 16
+REC-5: not_yet # slice 16a
 REC-6: deferred # Warm standby, replication failover, fencing
 
 ENG-1: required

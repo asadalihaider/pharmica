@@ -26,11 +26,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 13b | Stock screen, batch search, shelf checks and returns to a distributor | merged (asadalihaider/pharmica#19) | 2a254bc |
 | 14 | Reports and reconciliation | merged (asadalihaider/pharmica#20) | 16fae9c |
 | 15 | Users, permissions and audit | merged (asadalihaider/pharmica#21) | df91716 |
-| 21 | Rule coverage | built; waiting for the owner's test on the dev server | |
+| 21 | Rule coverage | merged (asadalihaider/pharmica#24) | ed9bbf0 |
+| 22a | Batch pick and expiry block | tested by the owner on the dev server; PR open, waiting for review and merge | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 21 (built and tested; the owner tests on the dev server, then Claude pushes and opens the PR). Then 22a, 16, 17, 18 and 20, with 19 in parallel (order agreed 2026-12-20 after an outside review; docs/slices.md). Q-189 to Q-193 are answered (owner, 2026-12-20); each slice changes its rules first. The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 22a (branch `slice-22a-batch-pick-expiry`, base ed9bbf0; tested by the owner on the dev server 2026-12-21; PR open, waiting for the owner's review and merge). Then 16a, 18 and 20; 16b and 17 once the VPS is bought (Q-205, 2026-12-21); 19 in parallel (docs/slices.md). Q-189 to Q-193 are answered (owner, 2026-12-20); each slice changes its rules first. The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -1686,3 +1687,90 @@ All tests in the list pass: server 471, POS 87, shell 142. Lint is clean (pint, 
   - Permissions: "Sell beyond stock at the counter".
   - Counter, online: sell more than the counted stock and get refused; use "Manager override"; sell an uncounted medicine freely.
   - Operator commands now need `--staff=<your staff email>`.
+
+### Slice 22a: Batch pick and expiry block (SAF-1 expiry, STK-2; Q-190, Q-199 to Q-204)
+
+Branch: `slice-22a-batch-pick-expiry`, base commit ed9bbf0 (main after PR #24). Built in the main session (Q-157). Questions Q-199 to Q-204 answered by the owner on 2026-12-21 with option (a); Q-062 kept as built.
+
+#### What the survey found
+
+- The counter sends every line as `unconfirmed`; no scan or pick exists, and nothing reads a DataMatrix.
+- The sale schema (v2) and flags.md already carry a line's batch, `batch_source` and `EXPIRED_BATCH_SOLD_OFFLINE`; no schema change is needed (Q-202).
+- Counters get `presumed_gone` only; "confirmed gone" (Q-201) is new.
+- The shell already keeps a trusted time (the later of its checkpoint and the last server time, plus monotonic time since).
+
+#### Plan
+
+Docs and contracts first (done): SAF-1 and STK-2 wording (Q-199), registry; sync-api.yaml `expiry_margin_days` and BatchItem `confirmed_gone`; flags.md `BATCH_NOT_CONFIRMED` and the `EXPIRED_BATCH_SOLD_OFFLINE` wording; core-tables.md `tenants.expiry_margin_days`.
+
+Server:
+- **Migration `000034`:** `tenants.expiry_margin_days` smallint 0 to 365, default 90, `UPDATE` for the app role.
+- **`ExpiryMargin`** (Tenancy): read and set by the owner, audited through `SettingChanges`. Store settings shows the field. The Stock screen's "expires soon" status uses it instead of the fixed 90 days.
+- **`BatchFacts::confirmedGone`** (Stock): per batch, from `batch_gone` marks and named returns (Q-201).
+- **`StateFeed`:** `expiry_margin_days` on every response; `confirmed_gone` on each batch.
+- **`SalePoster`:** an inline scanned batch is matched to the branch's batch of the product by number and expiry. A line naming a batch expired before the sale's date gets `EXPIRED_BATCH_SOLD_OFFLINE`; a line without a batch, for a product with a batch expired or within the margin on the sale's date, received or sighted at or before the sale and not confirmed gone, gets `BATCH_NOT_CONFIRMED`.
+
+Shell (schema 11): `batches.confirmed_gone`, meta `expiry_margin_days`, both from `/sync/state`.
+- Products carry `batch_question` (a batch not confirmed gone with expiry on or before the trusted date plus the margin).
+- `Pos::batches_for_pick(product_id)`: batches not confirmed gone, soonest expiry first, each with `expired` and `expiring`.
+- `SaleLineInput.batch`: `picked {batch_id}`, `scanned {number, expiry}` or `not_listed`. A sale is refused (`Error::BatchRequired`) when a line of a `batch_question` product has none, and (`Error::ExpiredBatch`) when a picked or scanned batch's expiry is before the trusted date; nothing is saved.
+- A picked or known scanned batch prices the line at its own printed MRP, prorated (Q-061), and is sent as `batch_id` with `picked` or `scanned`; an unknown scanned batch is sent inline (number and expiry) at today's price; `not_listed` is sent `unconfirmed`.
+- The receipt prints batch and expiry under lines with a batch.
+
+Counter screen: adding a `batch_question` product opens the pick (expired rows shown, not choosable; "Not in this list"); a GS1 DataMatrix scan in the search box (`gs1.ts`: AI 01, 17, 10; day 00 is month end) finds the pack and sets the batch.
+
+#### Test list
+
+Server (PHPUnit, `tests/Feature/Stock/ExpiryBlockTest.php`):
+- `test_SAF_1_state_carries_expiry_margin`
+- `test_SAF_1_owner_sets_expiry_margin_audited`
+- `test_SAF_1_stock_screen_expiring_uses_store_margin`
+- `test_STK_2_batch_confirmed_gone_by_shelf_check`
+- `test_STK_2_batch_confirmed_gone_when_named_returns_cover_its_lots`
+- `test_STK_2_presumed_gone_batch_not_confirmed_gone`
+- `test_STK_2_batch_received_again_after_gone_mark_not_confirmed_gone`
+- `test_SAF_1_line_without_batch_flagged_batch_not_confirmed`
+- `test_SAF_1_no_flag_when_batch_confirmed_gone_or_beyond_margin`
+- `test_SAF_1_no_flag_for_batch_received_after_the_sale`
+- `test_SAF_1_expired_batch_sold_offline_posts_flagged`
+- `test_SAF_1_scanned_batch_matched_by_number_and_expiry`
+
+Shell (cargo, `tests/expiry.rs`):
+- `test_SAF_1_state_applies_margin_and_confirmed_gone`
+- `test_SAF_1_sale_refused_without_batch_when_question_applies`
+- `test_SAF_1_no_question_for_confirmed_gone_or_beyond_margin`
+- `test_SAF_1_presumed_gone_batch_still_asks`
+- `test_SAF_1_picked_expired_batch_blocked`
+- `test_SAF_1_expiry_uses_later_of_pc_clock_and_server_time`
+- `test_SAF_1_not_listed_sells_unconfirmed`
+- `test_STK_2_picked_batch_priced_at_its_mrp_and_sent`
+- `test_STK_2_scanned_batch_known_and_unknown`
+- `test_SAF_1_pick_list_soonest_first_with_marks`
+- `test_SAF_1_receipt_prints_batch_and_expiry`
+
+Counter (vitest, `src/BatchPick.test.tsx`, `src/gs1.test.ts`):
+- `test_SAF_1_adding_product_opens_batch_pick`
+- `test_SAF_1_expired_batch_cannot_be_chosen`
+- `test_SAF_1_not_in_this_list_adds_line`
+- `test_STK_2_gs1_scan_sets_batch`
+- `test_STK_2_gs1_parse_month_end_and_separator`
+
+Manual acceptance pending (Windows): a real DataMatrix scanner sends the group separator; batch and expiry print legibly on the thermal receipt.
+
+#### Result
+
+Built 2026-12-21. All tests named in the test list pass, with no change to their meaning: one rustfmt-only test commit ("Slice 22a tests (fix 1)").
+
+- Server: `composer test` 483 passed; `pint --test`, `rules:check` (48 required rules, SAF-1 now among them) and `migrations:checksums --check` clean.
+- Shell: `cargo test` all suites pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` clean.
+- Counter: `npm test` 92 passed (26 files); `tsc --noEmit` clean.
+
+Notes:
+- Existing shell tests that build `SaleLineInput` gained `batch: None` (a new field; no other change).
+- Exchanges price their new lines through the same path, so the batch question and the expiry block apply to them too; the server raises the expiry flags on sales only (flags.md).
+- The receipt reprint shows the batch from the held document.
+- The Urdu texts for the new screen words are drafts, like the rest, for the owner to check.
+
+For the owner on the dev server: switch on "Batches at receiving", receive a product with a batch expiring within the margin, then on the counter add it (the pick opens; an expired batch cannot be chosen; "Not in this list" sells and the web review list shows `BATCH_NOT_CONFIRMED`), and set the margin on the Store screen.
+
+Manual acceptance pending (Windows): a real DataMatrix scanner sends the group separator; batch and expiry print legibly on the thermal receipt.

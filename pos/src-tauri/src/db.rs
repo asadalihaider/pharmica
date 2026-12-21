@@ -17,7 +17,7 @@ use crate::Error;
 /// Name of the database key in secure storage.
 pub const DATABASE_KEY: &str = "pharmica-pos-database-key";
 
-const SCHEMA_VERSION: i64 = 10;
+const SCHEMA_VERSION: i64 = 11;
 
 const SCHEMA: &str = "
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -235,6 +235,12 @@ const SCHEMA_V10: &str = "
     ALTER TABLE stock ADD COLUMN counted INTEGER NOT NULL DEFAULT 0;
 ";
 
+/// Whether a batch is confirmed gone, a known fact the expiry question skips (SAF-1, STK-2,
+/// Q-201); filled by the next full pull.
+const SCHEMA_V11: &str = "
+    ALTER TABLE batches ADD COLUMN confirmed_gone INTEGER NOT NULL DEFAULT 0;
+";
+
 /// A document the shell holds (SYN-5).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeldDocument {
@@ -312,7 +318,7 @@ impl LocalDb {
                 ""
             };
             conn.execute_batch(&format!(
-                "BEGIN IMMEDIATE; {} {} {} {} {} {} {} {} {} {} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;",
+                "BEGIN IMMEDIATE; {} {} {} {} {} {} {} {} {} {} {} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;",
                 step(1, SCHEMA),
                 step(2, SCHEMA_V2),
                 step(3, SCHEMA_V3),
@@ -323,6 +329,7 @@ impl LocalDb {
                 step(8, SCHEMA_V8),
                 step(9, SCHEMA_V9),
                 step(10, SCHEMA_V10),
+                step(11, SCHEMA_V11),
             ))?;
         }
 

@@ -434,6 +434,18 @@ export const UR: Record<string, string> = {
   // A sale beyond counted stock (STK-5, Q-194)
   "Not enough stock for this bill. A manager can let it through.": "اس بل کے لیے اسٹاک کافی نہیں۔ مینیجر اجازت دے سکتا ہے۔",
   "Not enough stock for this bill.": "اس بل کے لیے اسٹاک کافی نہیں۔",
+  // Slice 22a: the batch pick and expiry block (SAF-1, Q-190).
+  "Choose the batch": "بیچ منتخب کریں",
+  "{name} has stock that has expired or expires soon. Pick the batch printed on the pack.": "{name} کا کچھ اسٹاک ایکسپائر ہو چکا ہے یا جلد ہونے والا ہے۔ پیک پر چھپا بیچ منتخب کریں۔",
+  "Exp {month}": "ایکسپائری {month}",
+  "Expired: do not sell": "ایکسپائر: فروخت نہ کریں",
+  "Expires soon": "جلد ایکسپائر",
+  "Not in this list": "اس فہرست میں نہیں",
+  "Batch not in list": "بیچ فہرست میں نہیں",
+  "Batch {number} · Exp {month}": "بیچ {number} · ایکسپائری {month}",
+  "This batch has expired. Do not sell it.": "یہ بیچ ایکسپائر ہو چکا ہے۔ اسے فروخت نہ کریں۔",
+  "A batch on this bill has expired. Remove it and pick another.": "اس بل پر ایک بیچ ایکسپائر ہو چکا ہے۔ اسے ہٹا کر دوسرا منتخب کریں۔",
+  "Choose the batch for every medicine the counter asks about.": "جن دواؤں کا کاؤنٹر پوچھے، ان سب کا بیچ منتخب کریں۔",
   "Manager override": "مینیجر کی اجازت",
   "A user allowed to approve this picks their name and types their own PIN. The counter must be online.": "منظوری کا اختیار رکھنے والا صارف اپنا نام چنے اور اپنا PIN لکھے۔ کاؤنٹر آن لائن ہونا چاہیے۔",
   "Approved by": "منظوری دینے والا",

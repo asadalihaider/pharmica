@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Modules\Tenancy\BatchesAtReceiving;
 use App\Modules\Tenancy\BranchCode;
 use App\Modules\Tenancy\DiscountLimit;
+use App\Modules\Tenancy\ExpiryMargin;
 use App\Modules\Tenancy\Models\User;
 use App\Modules\Tenancy\RefundCap;
 use App\Modules\Tenancy\ReturnWindow;
@@ -64,6 +65,7 @@ class StoreSettings extends Page
             'branch_code' => app(BranchCode::class)->current($this->user()),
             'batches_at_receiving' => app(BatchesAtReceiving::class)->current($this->user()),
             'sell_through' => app(SellThrough::class)->current($this->user()),
+            'expiry_margin_days' => app(ExpiryMargin::class)->current($this->user()),
         ]);
     }
 
@@ -122,6 +124,14 @@ class StoreSettings extends Page
                 Toggle::make('batches_at_receiving')
                     ->label('Batches at receiving')
                     ->helperText('Purchase invoices and quick-receives ask for batch, expiry and printed MRP. Counters price from them once they run the version with the price fix; the Devices screen shows any counter that needs an update, and it keeps charging the reference price until then.'),
+                TextInput::make('expiry_margin_days')
+                    ->label('Expiry margin (days)')
+                    ->helperText('Whole days from 0 to 365. Counters ask the cashier to scan or pick the batch of a medicine with a batch that expires within this many days, and never sell an expired one. Stock received without batches is not covered.')
+                    ->required()
+                    ->integer()
+                    ->minValue(0)
+                    ->maxValue(ExpiryMargin::MAX_DAYS)
+                    ->suffix('days'),
                 Toggle::make('sell_through')
                     ->label('Sell beyond stock')
                     ->helperText('Online counters may sell a counted medicine below zero without a manager\'s override. Such sales are flagged for review. Medicines never counted are never stopped.'),
@@ -154,6 +164,7 @@ class StoreSettings extends Page
         app(ReturnWindow::class)->set((int) $data['return_window_days'], $this->user());
         app(BatchesAtReceiving::class)->set((bool) ($data['batches_at_receiving'] ?? false), $this->user());
         app(SellThrough::class)->set((bool) ($data['sell_through'] ?? false), $this->user());
+        app(ExpiryMargin::class)->set((int) $data['expiry_margin_days'], $this->user());
         if (array_key_exists('branch_code', $data) && $data['branch_code'] !== null) {
             app(BranchCode::class)->set((string) $data['branch_code'], $this->user());
         }

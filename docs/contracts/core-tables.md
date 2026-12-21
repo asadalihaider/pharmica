@@ -43,6 +43,7 @@ Not tenant-owned; the application role reads only the row matching `app.tenant_i
 | `return_window_days` | smallint, `CHECK BETWEEN 1 AND 90`, default 90 | no | RET-1 (Q-163; the owner sets it on the store screen, column `UPDATE` for the application role; sent at the top level of `/sync/state`) |
 | `batches_at_receiving` | boolean, default false | no | STK-2 (Q-175, Q-176; the owner switches it on the store screen, column `UPDATE` for the application role; while false, receiving asks for no batches and records no receipt lots) |
 | `sell_through` | boolean, default false | no | STK-5 (Q-194; the owner switches it on the store screen, an audit event; column `UPDATE` for the application role; sent at the top level of `/sync/state`. While true, an online sale line beyond counted stock is allowed and flagged `SELL_THROUGH`) |
+| `expiry_margin_days` | smallint, `CHECK BETWEEN 0 AND 365`, default 90 | no | SAF-1 (Q-200; the owner sets it on the store screen, an audit event; column `UPDATE` for the application role; sent at the top level of `/sync/state`; the Stock screen's "expires soon" status uses it too) |
 
 `expires_at` of a lease is the earlier of `issued_at` + 14 days and the end of `paid_through_date` + `LICENCE_GRACE_DAYS` (config, default 7), in Asia/Karachi. While `paid_through_date` is null, only the 14-day cap applies (Q-083).
 

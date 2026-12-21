@@ -490,6 +490,7 @@ impl Pos {
                 name: l.name.clone(),
                 quantity_base_units: l.quantity,
                 amount_paisa: l.amount_paisa,
+                batch: None,
             })
             .collect();
         self.finish_refund(
@@ -652,6 +653,7 @@ impl Pos {
                 name: l.name.clone(),
                 quantity_base_units: l.quantity,
                 amount_paisa: l.amount_paisa - l.discount_paisa,
+                batch: l.printed_batch(),
             })
             .collect();
         let done = self.finish_refund(
@@ -828,6 +830,7 @@ impl Pos {
                 name: l.name.clone(),
                 quantity_base_units: l.remaining(),
                 amount_paisa: (l.paid - l.refunded).max(0),
+                batch: None,
             })
             .collect();
         self.finish_refund(
@@ -975,6 +978,7 @@ impl Pos {
                 name: bill.lines[*index].name.clone(),
                 quantity_base_units: *units,
                 amount_paisa: *refund,
+                batch: None,
             })
             .collect()
     }

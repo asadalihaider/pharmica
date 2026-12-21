@@ -19,6 +19,7 @@ import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useStat
 import { createPortal } from "react-dom";
 import { ApprovalDialog, type ApprovalAction, type ApprovalUser } from "./ApprovalDialog";
 import { backdropClose, useEscape } from "./dismiss";
+import { parseGs1 } from "./gs1";
 import { ERROR_TOAST_MS, useFieldFault } from "./fieldError";
 import { localYmd } from "./format";
 import { type Translate, useT } from "./i18n";
@@ -36,7 +37,25 @@ export type CatalogPack = {
   form?: string | null;
   /** The catalogue pack name ("Strip", "Box", "Bottle"); none shows "Pack of N" (CAT-1, Q-147). */
   pack_name?: string | null;
+  /** The shell asks for a batch scan or pick: a batch expired or within the store's margin (SAF-1, Q-190). */
+  batch_question?: boolean;
 };
+
+/** A batch on the pick list, soonest expiry first (SAF-1, Q-204). */
+export type PickBatch = {
+  batch_id: number;
+  number: string;
+  expiry: string;
+  printed_mrp_paisa: number;
+  expired: boolean;
+  expiring: boolean;
+};
+
+/** How a line's batch was settled (sale line `batch`; SAF-1, STK-2, Q-190, Q-203). */
+export type LineBatch =
+  | { kind: "picked"; batch_id: number }
+  | { kind: "scanned"; number: string; expiry: string }
+  | { kind: "not_listed" };
 
 /** A promo code of the store from /sync/state (sync-api.yaml PromoCodeItem; PRM-2, Q-129). */
 export type PromoCode = {
@@ -73,7 +92,7 @@ export type BillDiscount = { kind: "amount"; amount_paisa: number } | { kind: "p
 
 export type SaleDraft = {
   cashier_user_id?: number;
-  lines: { pack_id: number; quantity_base_units: number }[];
+  lines: { pack_id: number; quantity_base_units: number; batch?: LineBatch }[];
   tenders?: Tender[];
   customer?: CustomerRef;
   bill_discount?: BillDiscount;
@@ -102,6 +121,8 @@ export type SaleApi = {
   /** The counter's users, for a manager's stock override (STK-5, Q-194). */
   cashiers?(): Promise<ApprovalUser[]>;
   requestApproval?(action: ApprovalAction, approverUserId: number, pin: string): Promise<string>;
+  /** The product's batches for the pick (SAF-1, Q-204). */
+  batchesForPick?(productId: number): Promise<PickBatch[]>;
 };
 
 /** A phone search lists nothing before this many digits; a name search before this many letters (Q-150). */
@@ -212,7 +233,17 @@ function formOf(form: string | null, name: string): Form {
 
 type Product = { id: number; name: string; form: string | null; packs: CatalogPack[]; units: Unit[] };
 
-type Line = { productId: number; unitKey: string; quantity: string };
+/** A bill line: one product, and its batch when the counter asked (SAF-1). */
+type Line = { productId: number; unitKey: string; quantity: string; batch?: LineBatch; batchLabel?: string };
+
+/** "12/2026" from "2026-12-31". */
+function expiryMonth(expiry: string): string {
+  return `${expiry.slice(5, 7)}/${expiry.slice(0, 4)}`;
+}
+
+function sameBatch(a?: LineBatch, b?: LineBatch): boolean {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
 
 /** A pack of more than one unit: "Strip of 10", or "Pack of 10" when it has no name (CAT-1, Q-147). */
 function namedPack(p: CatalogPack, t: Translate): string {
@@ -448,6 +479,8 @@ export function SaleScreen({
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [overrideOpen, setOverrideOpen] = useState(false);
+  // The product whose batch is being picked, and its list (SAF-1, Q-204).
+  const [pickFor, setPickFor] = useState<{ product: Product; batches: PickBatch[] } | null>(null);
   const canOverride = api.cashiers !== undefined && api.requestApproval !== undefined;
   const [method, setMethod] = useState<Method>("cash");
   const [wallet, setWallet] = useState<Wallet>("jazzcash");
@@ -637,17 +670,43 @@ export function SaleScreen({
     if (toast?.kind === "error") setToast(null);
   }
 
-  function addProduct(product: Product) {
+  /** A product whose shell asks for its batch opens the pick first (SAF-1, Q-190). */
+  async function chooseProduct(product: Product) {
+    if (toast?.kind === "error") setToast(null);
+    if (!product.packs.some((p) => p.batch_question)) {
+      addProduct(product);
+      return;
+    }
+    const batches = api.batchesForPick ? await api.batchesForPick(product.id) : [];
+    setPickFor({ product, batches });
+  }
+
+  function addProduct(product: Product, batch?: LineBatch, batchLabel?: string) {
     if (toast?.kind === "error") setToast(null);
     setLines((current) => {
-      const existing = current.find((l) => l.productId === product.id);
+      const existing = current.find((l) => l.productId === product.id && sameBatch(l.batch, batch));
       if (existing) {
         const next = (wholeNumber(existing.quantity, 999_999) ?? 0) + 1;
         return current.map((l) => (l === existing ? { ...l, quantity: String(next) } : l));
       }
-      return [...current, { productId: product.id, unitKey: product.units.find((u) => !u.loose)?.key ?? product.units[0].key, quantity: "1" }];
+      const line: Line = { productId: product.id, unitKey: product.units.find((u) => !u.loose)?.key ?? product.units[0].key, quantity: "1" };
+      if (batch !== undefined) {
+        line.batch = batch;
+        line.batchLabel = batchLabel;
+      }
+      return [...current, line];
     });
   }
+
+  function pickBatch(b: PickBatch | null) {
+    if (pickFor === null || (b !== null && b.expired)) return;
+    if (b === null) addProduct(pickFor.product, { kind: "not_listed" }, t("Batch not in list"));
+    else addProduct(pickFor.product, { kind: "picked", batch_id: b.batch_id }, t("Batch {number} · Exp {month}", { number: b.number, month: expiryMonth(b.expiry) }));
+    setPickFor(null);
+  }
+
+  const closePick = () => setPickFor(null);
+  useEscape(pickFor !== null, closePick);
 
   function updateLine(line: Line, change: Partial<Line>) {
     setLines((current) => current.map((l) => (l === line ? { ...l, ...change } : l)));
@@ -665,9 +724,26 @@ export function SaleScreen({
   function onSearchKey(key: string) {
     if (key !== "Enter") return;
     const q = query.trim();
+    // A GS1 DataMatrix answers the batch question itself (STK-2, Q-203).
+    const scan = parseGs1(q);
+    if (scan !== null) {
+      const product = products.find((p) => p.packs.some((k) => k.gtin === scan.gtin));
+      setQuery("");
+      if (!product) return;
+      if (scan.batch === null || scan.expiry === null) {
+        void chooseProduct(product);
+        return;
+      }
+      if (scan.expiry < today) {
+        setToast({ kind: "error", text: t("This batch has expired. Do not sell it.") });
+        return;
+      }
+      addProduct(product, { kind: "scanned", number: scan.batch, expiry: scan.expiry }, t("Batch {number} · Exp {month}", { number: scan.batch, month: expiryMonth(scan.expiry) }));
+      return;
+    }
     const hit = products.find((p) => p.packs.some((k) => k.gtin === q)) ?? (shown.length === 1 ? shown[0] : undefined);
     if (hit) {
-      addProduct(hit);
+      void chooseProduct(hit);
       setQuery("");
     }
   }
@@ -824,7 +900,7 @@ export function SaleScreen({
     if (new Set(methodsUsed).size !== methodsUsed.length) return no(t("Each payment method can be used only once on a bill. Remove the repeated payment."));
 
     const draft: SaleDraft = {
-      lines: priced.map((l) => ({ pack_id: l.unit!.pack.pack_id, quantity_base_units: l.base! })),
+      lines: priced.map((l) => ({ pack_id: l.unit!.pack.pack_id, quantity_base_units: l.base!, ...(l.line.batch ? { batch: l.line.batch } : {}) })),
     };
     if (tenders.length > 0) draft.tenders = tenders;
     if (billDiscount) draft.bill_discount = billDiscount;
@@ -876,6 +952,11 @@ export function SaleScreen({
           text: canOverride ? t("Not enough stock for this bill. A manager can let it through.") : t("Not enough stock for this bill."),
           override: canOverride,
         });
+      } else if (message(e).includes("expired_batch")) {
+        // The shell's trusted date says the batch has expired: never sold (SAF-1).
+        setToast({ kind: "error", text: t("A batch on this bill has expired. Remove it and pick another.") });
+      } else if (message(e).includes("batch_required")) {
+        setToast({ kind: "error", text: t("Choose the batch for every medicine the counter asks about.") });
       } else {
         setToast({ kind: "error", text: t("The bill was not saved: {error}", { error: message(e) }) });
       }
@@ -1007,7 +1088,7 @@ export function SaleScreen({
                 key={p.id}
                 type="button"
                 className="product-card"
-                onClick={() => addProduct(p)}
+                onClick={() => void chooseProduct(p)}
                 style={{ display: "flex", flexDirection: "column", gap: 6, padding: 14, borderRadius: 14, border: `1.5px solid ${inBill ? "#B9A8FF" : "#ECEEF4"}`, background: inBill ? "#FAF8FF" : "#FFFFFF", textAlign: "start", boxShadow: "0 1px 2px rgba(30,34,53,.04)" }}
               >
                 <span style={{ display: "flex", alignItems: "center", gap: 6, padding: "2px 0", color: form.fg, fontSize: 12, fontWeight: 500 }}>
@@ -1073,7 +1154,7 @@ export function SaleScreen({
                 ? `= ${base ?? 0} ${t(unitWordPlural(product.form))}`
                 : t("{amount} each", { amount: rupees(exact(unit.loose ? Math.floor(unit.pack.pack_price_paisa / unit.pack.pack_units) : unit.pack.pack_price_paisa)) });
             return (
-              <div key={product.id} role="group" aria-label={product.name} style={{ borderBottom: "1px solid #F0F1F6" }}>
+              <div key={`${product.id}:${JSON.stringify(line.batch ?? null)}`} role="group" aria-label={product.name} style={{ borderBottom: "1px solid #F0F1F6" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0" }}>
                   <span style={{ width: 22, height: 22, flex: "none", alignSelf: "flex-start", marginTop: 1, color: form.fg, display: "flex", alignItems: "center", justifyContent: "center" }}>
                     <FormIcon form={form} size={18} />
@@ -1085,6 +1166,7 @@ export function SaleScreen({
                         {rupees(amount)}
                       </span>
                     </div>
+                    {line.batchLabel && <span style={{ fontSize: 11, color: "#6B7187" }}>{line.batchLabel}</span>}
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       {product.units.length > 1 && (
                         <div role="group" aria-label={t("Sell by")} style={{ display: "flex", padding: 2, borderRadius: 7, background: "#F1F2F7" }}>
@@ -1387,6 +1469,42 @@ export function SaleScreen({
             {addCustomerButton}
           </InSlot>
         </>
+      )}
+
+      {pickFor !== null && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 40, background: "rgba(30,34,53,.40)", display: "flex", alignItems: "center", justifyContent: "center" }} {...backdropClose(closePick)}>
+          <div role="dialog" aria-label={t("Choose the batch")} style={modalCard}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+              <span style={{ fontSize: 18, fontWeight: 600 }}>{t("Choose the batch")}</span>
+              <span style={{ fontSize: 13, color: "#6B7187" }}>{t("{name} has stock that has expired or expires soon. Pick the batch printed on the pack.", { name: pickFor.product.name })}</span>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {pickFor.batches.map((b) => (
+                <button
+                  key={b.batch_id}
+                  type="button"
+                  disabled={b.expired}
+                  onClick={() => pickBatch(b)}
+                  style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 10, border: "1px solid #ECEEF4", background: b.expired ? "#F6F7FA" : "#FFFFFF", color: b.expired ? "#8A90A6" : "#1E2235", textAlign: "left", fontSize: 14 }}
+                >
+                  <span style={{ flex: 1, fontWeight: 600 }}>{b.number}</span>
+                  <span>{t("Exp {month}", { month: expiryMonth(b.expiry) })}</span>
+                  <span>{rupees(exact(b.printed_mrp_paisa))}</span>
+                  {b.expired && <span style={{ color: "#D6334F", fontWeight: 600 }}>{t("Expired: do not sell")}</span>}
+                  {b.expiring && <span style={{ color: "#B26A00", fontWeight: 600 }}>{t("Expires soon")}</span>}
+                </button>
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <button type="button" onClick={closePick} style={{ border: 0, background: "transparent", padding: "8px 12px", fontSize: 14, color: "#6B7187" }}>
+                {t("Cancel")}
+              </button>
+              <button type="button" onClick={() => pickBatch(null)} style={{ border: "1px solid #ECEEF4", borderRadius: 10, background: "#FFFFFF", padding: "8px 12px", fontSize: 14, fontWeight: 500 }}>
+                {t("Not in this list")}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {pickerOpen && (

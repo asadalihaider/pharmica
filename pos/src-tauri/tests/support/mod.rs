@@ -462,6 +462,9 @@ pub struct FakeState {
     /// The store's sell-through switch sent as `sell_through` on every /sync/state response
     /// (STK-5, Q-194); not sent when None.
     pub sell_through: Option<bool>,
+    /// The store's expiry margin sent as `expiry_margin_days` on every /sync/state response
+    /// (SAF-1, Q-200); not sent when None.
+    pub expiry_margin_days: Option<i64>,
 }
 
 /// What the fake server puts in `lease` (sync-api.yaml Lease).
@@ -529,6 +532,7 @@ impl FakeServer {
             state_lease_key: true,
             max_discount_percent: None,
             sell_through: None,
+            expiry_margin_days: None,
             store_name: None,
             profile_status: 200,
             profile_error: "wrong_pin".to_string(),
@@ -754,6 +758,9 @@ impl Transport for FakeServer {
             }
             if let Some(on) = state.sell_through {
                 body["sell_through"] = json!(on);
+            }
+            if let Some(days) = state.expiry_margin_days {
+                body["expiry_margin_days"] = json!(days);
             }
             return Ok(Self::reply(200, body, &state));
         }
@@ -1092,6 +1099,7 @@ impl Rig {
             lines: vec![SaleLineInput {
                 pack_id: PACK_ID,
                 quantity_base_units: quantity,
+                batch: None,
             }],
             // No tenders: the whole total in cash, as in slice 4 (ACC-4 tenders are optional input).
             ..SaleInput::default()

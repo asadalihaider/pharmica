@@ -25,9 +25,9 @@ pub use pos::{
     Bill, BillDetail, BillDetailLine, BillDiscount, BillEvent, CatalogPack, ClockCheck,
     CompletedKhataPayment, CompletedPayout, CompletedRefund, CompletedSale, CustomerInput,
     CustomerRow, CustomerSummary, ExchangeCredit, FoundBill, FoundBillLine, Identity,
-    KhataPaymentInput, NoBillReturnInput, PayoutInput, Pos, PromoCode, ReturnInput,
-    ReturnLineInput, SaleInput, SaleLineInput, Shift, ShiftClosing, ShiftSummary, TenderInput,
-    TenderTotal, TodaySales, SIGNING_KEY,
+    KhataPaymentInput, LineBatch, NoBillReturnInput, PayoutInput, PickBatch, Pos, PromoCode,
+    ReturnInput, ReturnLineInput, SaleInput, SaleLineInput, Shift, ShiftClosing, ShiftSummary,
+    TenderInput, TenderTotal, TodaySales, SIGNING_KEY,
 };
 pub use volumes::{SystemVolumes, Volumes};
 
@@ -75,6 +75,24 @@ pub enum Error {
     NotEnoughStock {
         product_ids: Vec<i64>,
     },
+    /// These products have a batch expired or within the store's margin: the line needs a scan,
+    /// a pick or "not in this list" (SAF-1, Q-190). Nothing is saved.
+    BatchRequired {
+        product_ids: Vec<i64>,
+    },
+    /// The scanned or picked batch of these products has expired by the trusted date: never sold
+    /// (SAF-1). Nothing is saved.
+    ExpiredBatch {
+        product_ids: Vec<i64>,
+    },
+}
+
+fn ids(product_ids: &[i64]) -> String {
+    product_ids
+        .iter()
+        .map(i64::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 impl fmt::Display for Error {
@@ -100,15 +118,15 @@ impl fmt::Display for Error {
                 f,
                 "the PC clock looks wrong ({device_time}): confirm today's date to open the shift"
             ),
-            Error::NotEnoughStock { product_ids } => write!(
-                f,
-                "not_enough_stock: {}",
-                product_ids
-                    .iter()
-                    .map(i64::to_string)
-                    .collect::<Vec<_>>()
-                    .join(",")
-            ),
+            Error::NotEnoughStock { product_ids } => {
+                write!(f, "not_enough_stock: {}", ids(product_ids))
+            }
+            Error::BatchRequired { product_ids } => {
+                write!(f, "batch_required: {}", ids(product_ids))
+            }
+            Error::ExpiredBatch { product_ids } => {
+                write!(f, "expired_batch: {}", ids(product_ids))
+            }
         }
     }
 }

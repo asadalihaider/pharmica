@@ -5,11 +5,13 @@ namespace App\Modules\Posting;
 use App\Modules\Ledger\KhataLedger;
 use App\Modules\Ledger\TenderLedger;
 use App\Modules\Returns\SaleBills;
+use App\Modules\Stock\BatchFacts;
 use App\Modules\Stock\CostLedger;
 use App\Modules\Stock\CostState;
 use App\Modules\Stock\CountAdjustments;
 use App\Modules\Stock\StockLedger;
 use App\Modules\Users\Approvals;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Connection;
 
 /**
@@ -53,6 +55,7 @@ final class SalePoster
         private readonly CustomerResolver $customers,
         private readonly SaleBills $bills,
         private readonly Approvals $approvals,
+        private readonly BatchFacts $batchFacts,
     ) {}
 
     /**
@@ -76,6 +79,7 @@ final class SalePoster
         $override = fn (object $line): bool => $document->schema_version >= 2 && is_string($line->approval_ref ?? null)
             && $this->approvals->useStockOverride($db, $row, $line->approval_ref, (int) $documentRow->id);
         $billLines = $this->postLines($db, $row, $documentRow, $body->lines, $flags, $sellThrough, $override);
+        $this->flagExpiry($db, $row, $document, $billLines, $flags);
 
         $tendered = 0;
         $entries = [];
@@ -328,11 +332,20 @@ final class SalePoster
         return $db->selectOne('select id from products where is_suspense')->id;
     }
 
-    /** The batch is recorded only when the line names this branch's batch of the same product. */
+    /**
+     * The batch is recorded only when the line names this branch's batch of the same product, by
+     * id, or by the number and expiry read from a scan (STK-2, Q-203).
+     */
     private function batchFor(Connection $db, object $row, object $line, int $productId): ?int
     {
         $batchId = $line->batch->batch_id ?? null;
 
+        if ($batchId === null && isset($line->batch->number, $line->batch->expiry)) {
+            return $db->selectOne(
+                'select id from batches where product_id = ? and branch_id = ? and number = ? and expiry = ?::date',
+                [$productId, $row->branch_id, (string) $line->batch->number, (string) $line->batch->expiry],
+            )?->id;
+        }
         if ($batchId === null) {
             return null;
         }
@@ -343,6 +356,62 @@ final class SalePoster
         );
 
         return $batch?->id;
+    }
+
+    /**
+     * Expiry flags on a sale's lines (SAF-1, Q-190, Q-202; flags.md), against the sale's date in
+     * Asia/Karachi. A line naming a batch that expired before that date is
+     * EXPIRED_BATCH_SOLD_OFFLINE (a scanned batch the server does not know uses its scanned expiry).
+     * A line without a batch, for a product that had a batch in the store at the sale, not confirmed
+     * gone, expired or within the store's margin on that date, is BATCH_NOT_CONFIRMED. Both post.
+     *
+     * @param  list<array{line_id: string, product_id: int, batch_id: ?int}>  $billLines
+     * @param  list<array{0: ?string, 1: string, 2: ?array}>  $flags
+     */
+    private function flagExpiry(Connection $db, object $row, object $document, array $billLines, array &$flags): void
+    {
+        $occurred = CarbonImmutable::parse($document->occurred_at);
+        $date = $occurred->setTimezone('Asia/Karachi')->toDateString();
+        $margin = (int) $db->selectOne('select expiry_margin_days from tenants where id = ?', [$row->tenant_id])->expiry_margin_days;
+        $soon = CarbonImmutable::parse($date)->addDays($margin)->toDateString();
+
+        $byLine = [];
+        foreach ($document->body->lines as $line) {
+            $byLine[$line->line_id] = $line;
+        }
+        $facts = $this->batchFacts->forBranch((int) $row->branch_id, array_values(array_unique(array_map(fn ($l) => $l['product_id'], $billLines))));
+
+        foreach ($billLines as $billLine) {
+            $line = $byLine[$billLine['line_id']] ?? null;
+            if ($line === null) {
+                continue;
+            }
+            $expiry = $billLine['batch_id'] !== null
+                ? ($facts[$billLine['batch_id']]->expiry ?? null)
+                : (isset($line->batch->number, $line->batch->expiry) ? (string) $line->batch->expiry : null);
+
+            if ($expiry !== null) {
+                if ($expiry < $date) {
+                    $flags[] = [$billLine['line_id'], 'EXPIRED_BATCH_SOLD_OFFLINE', ['batch_id' => $billLine['batch_id'], 'expiry' => $expiry]];
+                }
+
+                continue;
+            }
+            if (isset($line->batch)) {
+                continue;
+            }
+
+            $asking = [];
+            foreach ($facts as $batchId => $f) {
+                if ($f->product_id === $billLine['product_id'] && ! $f->confirmed_gone && $f->expiry <= $soon
+                    && $f->first_at !== null && $f->first_at <= $occurred->getTimestamp()) {
+                    $asking[] = $batchId;
+                }
+            }
+            if ($asking !== []) {
+                $flags[] = [$billLine['line_id'], 'BATCH_NOT_CONFIRMED', ['batch_ids' => $asking]];
+            }
+        }
     }
 
     private function exists(Connection $db, string $table, int $id): bool

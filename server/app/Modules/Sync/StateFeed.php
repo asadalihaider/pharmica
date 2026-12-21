@@ -3,6 +3,7 @@
 namespace App\Modules\Sync;
 
 use App\Modules\Devices\RecoveryKeys;
+use App\Modules\Stock\BatchFacts;
 use App\Modules\Stock\ShelfEstimate;
 use App\Modules\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
@@ -35,6 +36,7 @@ final class StateFeed
         private readonly LeaseIssuer $leases,
         private readonly PostedThrough $postedThrough,
         private readonly ShelfEstimate $shelf,
+        private readonly BatchFacts $batchFacts,
     ) {}
 
     private const CURSOR = '/^[0-9]{1,19}$/';
@@ -48,7 +50,7 @@ final class StateFeed
     /**
      * Must run inside the device's tenant transaction.
      *
-     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>, recovery_public_key: string, lease_public_key: string, max_discount_percent: int, store_name: string, offline_refund_cap_paisa: int, return_window_days: int, branch_code: string, sell_through: bool, lease: array{bytes: string, signature: string}}
+     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>, recovery_public_key: string, lease_public_key: string, max_discount_percent: int, store_name: string, offline_refund_cap_paisa: int, return_window_days: int, branch_code: string, sell_through: bool, expiry_margin_days: int, lease: array{bytes: string, signature: string}}
      */
     public function pull(TenantContext $device, ?string $cursor): array
     {
@@ -85,6 +87,8 @@ final class StateFeed
             'branch_code' => (string) DB::selectOne('select code from branches where id = ?', [$device->branchId])->code,
             // Whether an online counter may sell a counted product beyond stock (STK-5, Q-194).
             'sell_through' => (bool) DB::selectOne('select sell_through from tenants where id = ?', [$device->tenantId])->sell_through,
+            // The store's expiry margin for the counter's batch question (SAF-1, Q-190, Q-200).
+            'expiry_margin_days' => (int) DB::selectOne('select expiry_margin_days from tenants where id = ?', [$device->tenantId])->expiry_margin_days,
             'lease' => $this->leases->issue($device),
         ];
     }
@@ -179,6 +183,7 @@ final class StateFeed
         ));
 
         $estimate = $this->shelf->forProducts($branchId, $products);
+        $facts = $this->batchFacts->forBranch($branchId, $products);
 
         $batchFilter = $products === null ? '' : ' and (product_id = any(?::bigint[]))';
         $batchBindings = $products === null ? [$branchId] : [$branchId, '{'.implode(',', $products).'}'];
@@ -189,6 +194,8 @@ final class StateFeed
             'expiry' => (string) $b->expiry,
             'printed_mrp_paisa' => (int) $b->printed_mrp_paisa,
             'presumed_gone' => $estimate[(int) $b->product_id]['batches'][(int) $b->id] ?? false,
+            // A known fact, not the estimate: the counter's expiry question skips only these (Q-201).
+            'confirmed_gone' => $facts[(int) $b->id]->confirmed_gone ?? false,
             'recalled' => false,
         ], DB::select(
             "select id, product_id, number, to_char(expiry, 'YYYY-MM-DD') as expiry, printed_mrp_paisa

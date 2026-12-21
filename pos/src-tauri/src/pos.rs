@@ -66,6 +66,9 @@ const CLOCK_AFTER_RESTART_MS: i64 = 14 * 86_400 * 1000;
 /// from slice 7, Q-081; 3 from slice 11, Q-158; 4 from slice 12, Q-162).
 const SHIFT_CLOSE_SCHEMA_VERSION: i64 = 4;
 
+/// The store's expiry margin while the server has not sent one (SAF-1, Q-200).
+const DEFAULT_EXPIRY_MARGIN_DAYS: i64 = 90;
+
 /// Bills of the store are kept this many days for returns (RET-1, Q-162).
 const BILL_DAYS: i64 = 90;
 
@@ -200,6 +203,35 @@ pub struct Identity {
 pub struct SaleLineInput {
     pub pack_id: i64,
     pub quantity_base_units: i64,
+    /// The batch scanned or picked, or "not in this list"; None when the counter did not ask
+    /// (SAF-1, STK-2, Q-190, Q-203, Q-204).
+    #[serde(default)]
+    pub batch: Option<LineBatch>,
+}
+
+/// How a line's batch was settled at the counter (SAF-1, STK-2, Q-190, Q-203, Q-204).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LineBatch {
+    /// Chosen from the pick list: a synced batch of the line's product.
+    Picked { batch_id: i64 },
+    /// Read from a GS1 DataMatrix: its batch number and expiry (YYYY-MM-DD).
+    Scanned { number: String, expiry: String },
+    /// "Not in this list": sold without a batch; the server flags it (Q-202).
+    NotListed,
+}
+
+/// A batch on the counter's pick list (SAF-1, Q-204).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PickBatch {
+    pub batch_id: i64,
+    pub number: String,
+    pub expiry: String,
+    pub printed_mrp_paisa: i64,
+    /// Expiry before the trusted date: shown, never sold (SAF-1).
+    pub expired: bool,
+    /// Not expired, but within the store's expiry margin.
+    pub expiring: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -550,6 +582,20 @@ pub struct CatalogPack {
     pub form: Option<String>,
     /// The pack's catalogue name ("Strip", "Box", "Bottle"); None shows "Pack of N" (CAT-1, Q-147).
     pub pack_name: Option<String>,
+    /// The counter must ask for a batch scan or pick: the product has a synced batch, not
+    /// confirmed gone, expiring on or before the trusted date plus the store's margin (SAF-1,
+    /// Q-190).
+    pub batch_question: bool,
+}
+
+/// The batch a priced line is sent with (sale.v2.schema.json line `batch`, `batch_source`).
+struct SentBatch {
+    /// `{batch_id}` or `{number, expiry}`.
+    json: Value,
+    /// `picked` or `scanned`.
+    source: &'static str,
+    number: String,
+    expiry: String,
 }
 
 struct PricedLine {
@@ -565,6 +611,16 @@ struct PricedLine {
     amount_paisa: i64,
     /// This line's share of the bill discount (Q-127).
     discount_paisa: i64,
+    batch: Option<SentBatch>,
+}
+
+impl PricedLine {
+    /// The batch printed under the line on the receipt (SAF-1, Q-190).
+    fn printed_batch(&self) -> Option<(String, String)> {
+        self.batch
+            .as_ref()
+            .map(|b| (b.number.clone(), b.expiry.clone()))
+    }
 }
 
 /// The result of the clock check at shift open (SYN-8, Q-081): whether the PC clock looks wrong,
@@ -740,6 +796,7 @@ impl Pos {
                 r.get::<_, i64>(11)?,
             ))
         })?;
+        let (_, soon) = self.expiry_dates()?;
         let mut packs = Vec::new();
         for row in rows {
             let (
@@ -766,9 +823,153 @@ impl Pos {
                 pack_price_paisa: pack_price(branch, mrp),
                 form,
                 pack_name,
+                batch_question: self.batch_question(product_id, &soon)?,
             });
         }
         Ok(packs)
+    }
+
+    /// The trusted date and the last date within the store's expiry margin, local: the later of
+    /// the PC clock and the trusted time (the last server time or checkpoint plus monotonic time
+    /// since) decides (SAF-1).
+    fn expiry_dates(&self) -> Result<(String, String), Error> {
+        let wall = clock::unix_millis(self.clock.wall());
+        let now = self.trusted_now_ms().map_or(wall, |t| t.max(wall));
+        let margin = self
+            .meta_i64("expiry_margin_days")?
+            .unwrap_or(DEFAULT_EXPIRY_MARGIN_DAYS)
+            .clamp(0, 365);
+        let at = |ms: i64| {
+            std::time::UNIX_EPOCH + Duration::from_millis(u64::try_from(ms.max(0)).unwrap_or(0))
+        };
+        let (_, today) = clock::local(at(now), self.utc_offset_minutes);
+        let (_, soon) = clock::local(at(now + margin * 86_400_000), self.utc_offset_minutes);
+        Ok((today, soon))
+    }
+
+    /// Whether the product has a synced batch, not confirmed gone, expiring on or before `soon`;
+    /// the estimate (`presumed_gone`) is ignored (SAF-1, Q-190).
+    fn batch_question(&self, product_id: i64, soon: &str) -> Result<bool, Error> {
+        Ok(self.db.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM batches WHERE product_id = ?1 AND confirmed_gone = 0 AND expiry <= ?2)",
+            params![product_id, soon],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// The product's batches not confirmed gone, soonest expiry first, for the counter's pick
+    /// (SAF-1, Q-204). Expired ones are listed but cannot be sold.
+    pub fn batches_for_pick(&self, product_id: i64) -> Result<Vec<PickBatch>, Error> {
+        let (today, soon) = self.expiry_dates()?;
+        let mut stmt = self.db.conn.prepare(
+            "SELECT batch_id, number, expiry, printed_mrp_paisa FROM batches
+             WHERE product_id = ?1 AND confirmed_gone = 0 ORDER BY expiry, batch_id",
+        )?;
+        let rows = stmt.query_map(params![product_id], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+            ))
+        })?;
+        let mut list = Vec::new();
+        for row in rows {
+            let (batch_id, number, expiry, printed_mrp_paisa) = row?;
+            let expired = expiry.as_str() < today.as_str();
+            list.push(PickBatch {
+                batch_id,
+                expiring: !expired && expiry.as_str() <= soon.as_str(),
+                expired,
+                number,
+                expiry,
+                printed_mrp_paisa,
+            });
+        }
+        Ok(list)
+    }
+
+    /// The batch a line is sold with, and its printed MRP when the counter knows the batch.
+    /// Refuses a missing answer to the batch question and an expired batch (SAF-1, Q-190).
+    fn line_batch(
+        &self,
+        product_id: i64,
+        batch: Option<&LineBatch>,
+    ) -> Result<Option<(SentBatch, Option<i64>)>, Error> {
+        let (today, soon) = self.expiry_dates()?;
+        let known = |sql: &str, p: &[&dyn rusqlite::ToSql]| {
+            self.db
+                .conn
+                .query_row(sql, p, |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, i64>(3)?,
+                    ))
+                })
+                .optional()
+        };
+        let sent = match batch {
+            None => {
+                if self.batch_question(product_id, &soon)? {
+                    return Err(Error::BatchRequired {
+                        product_ids: vec![product_id],
+                    });
+                }
+                return Ok(None);
+            }
+            Some(LineBatch::NotListed) => return Ok(None),
+            Some(LineBatch::Picked { batch_id }) => {
+                let (id, number, expiry, mrp) = known(
+                    "SELECT batch_id, number, expiry, printed_mrp_paisa FROM batches WHERE batch_id = ?1 AND product_id = ?2",
+                    &[batch_id, &product_id],
+                )?
+                .ok_or_else(|| Error::Invalid(format!("batch {batch_id} is not a batch of this product")))?;
+                (
+                    SentBatch {
+                        json: json!({ "batch_id": id }),
+                        source: "picked",
+                        number,
+                        expiry,
+                    },
+                    Some(mrp),
+                )
+            }
+            Some(LineBatch::Scanned { number, expiry }) => {
+                let number = number.trim();
+                if number.is_empty() || clock::parse_date(expiry).is_none() {
+                    return Err(Error::Invalid(
+                        "a scanned batch needs a number and an expiry date".into(),
+                    ));
+                }
+                match known(
+                    "SELECT batch_id, number, expiry, printed_mrp_paisa FROM batches
+                     WHERE product_id = ?1 AND number = ?2 AND expiry = ?3 ORDER BY batch_id LIMIT 1",
+                    &[&product_id, &number, expiry],
+                )? {
+                    Some((id, number, expiry, mrp)) => (
+                        SentBatch { json: json!({ "batch_id": id }), source: "scanned", number, expiry },
+                        Some(mrp),
+                    ),
+                    None => (
+                        SentBatch {
+                            json: json!({ "number": number, "expiry": expiry }),
+                            source: "scanned",
+                            number: number.to_string(),
+                            expiry: expiry.clone(),
+                        },
+                        None,
+                    ),
+                }
+            }
+        };
+        if sent.0.expiry.as_str() < today.as_str() {
+            return Err(Error::ExpiredBatch {
+                product_ids: vec![product_id],
+            });
+        }
+        Ok(Some(sent))
     }
 
     /// The lines of a bill that take a counted product's saleable stock below zero, in bill
@@ -1014,6 +1215,7 @@ impl Pos {
                     name: l.name.clone(),
                     quantity_base_units: l.quantity,
                     amount_paisa: l.amount_paisa,
+                    batch: l.printed_batch(),
                 })
                 .collect(),
             discount_paisa: discount,
@@ -1370,10 +1572,25 @@ impl Pos {
                 )
                 .optional()?;
             discount_paisa += int(l, "discount_paisa")?;
+            // The batch as sold: a synced batch by id, or the scanned number and expiry (SAF-1).
+            let batch = match l.get("batch") {
+                Some(b) if b.get("batch_id").is_some() => self
+                    .db
+                    .conn
+                    .query_row(
+                        "SELECT number, expiry FROM batches WHERE batch_id = ?1",
+                        params![int(b, "batch_id")?],
+                        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+                    )
+                    .optional()?,
+                Some(b) => Some((string(b, "number")?, string(b, "expiry")?)),
+                None => None,
+            };
             lines.push(ReceiptLine {
                 name: name.unwrap_or_else(|| format!("Product {product_id}")),
                 quantity_base_units: int(l, "quantity_base_units")?,
                 amount_paisa: int(l, "line_amount_paisa")?,
+                batch,
             });
         }
         let receipt = Receipt {
@@ -2324,9 +2541,8 @@ impl Pos {
         Ok((lines, discount, promo))
     }
 
-    /// Price of one line. The pack MRP is the lowest MRP that may be on hand, prorated from the
-    /// product's largest pack (STK-2, Q-060, Q-061; no
-    /// batch is scanned or picked in this slice); the pack price is the branch price, never
+    /// Price of one line. The pack MRP is a known batch's printed MRP, else the lowest MRP that
+    /// may be on hand, prorated from the product's largest pack (STK-2, Q-060, Q-061); the pack price is the branch price, never
     /// above that MRP; the amount is rounded down once for the line (SAF-2, Q-059).
     fn price(&self, line: &SaleLineInput) -> Result<PricedLine, Error> {
         if line.quantity_base_units < 1 || line.quantity_base_units > MAX_QUANTITY {
@@ -2369,7 +2585,14 @@ impl Pos {
             branch_price,
             pack_reference,
         ) = row;
-        let mrp = pack_mrp(shelf_mrp, pack_units, largest, reference, pack_reference)?;
+        let chosen = self.line_batch(product_id, line.batch.as_ref())?;
+        // A known batch's own printed MRP is authoritative (CAT-1, STK-2), prorated (Q-061).
+        let mrp = match chosen.as_ref().and_then(|(_, mrp)| *mrp) {
+            Some(batch_mrp) => {
+                pack_mrp(Some(batch_mrp), pack_units, largest, None, pack_reference)?
+            }
+            None => pack_mrp(shelf_mrp, pack_units, largest, reference, pack_reference)?,
+        };
         let price = pack_price(branch_price, mrp);
         let amount = line_amount_paisa(line.quantity_base_units, price, pack_units)?;
         Ok(PricedLine {
@@ -2384,6 +2607,7 @@ impl Pos {
             pack_price_paisa: price,
             amount_paisa: amount,
             discount_paisa: 0,
+            batch: chosen.map(|(sent, _)| sent),
         })
     }
 
@@ -2657,8 +2881,8 @@ impl Pos {
         }
         for b in list(changes, "batches") {
             tx.execute(
-                "INSERT OR REPLACE INTO batches (batch_id, product_id, number, expiry, printed_mrp_paisa, presumed_gone, recalled)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT OR REPLACE INTO batches (batch_id, product_id, number, expiry, printed_mrp_paisa, presumed_gone, recalled, confirmed_gone)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     int(b, "batch_id")?,
                     int(b, "product_id")?,
@@ -2666,7 +2890,8 @@ impl Pos {
                     string(b, "expiry")?,
                     int(b, "printed_mrp_paisa")?,
                     boolean(b, "presumed_gone"),
-                    boolean(b, "recalled")
+                    boolean(b, "recalled"),
+                    boolean(b, "confirmed_gone")
                 ],
             )?;
         }
@@ -2816,6 +3041,13 @@ impl Pos {
                 }
             }
         }
+        // The store's expiry margin comes with every response; 90 days when absent (SAF-1, Q-200).
+        let margin = reply
+            .get("expiry_margin_days")
+            .and_then(Value::as_i64)
+            .unwrap_or(DEFAULT_EXPIRY_MARGIN_DAYS)
+            .clamp(0, 365);
+        set_meta_in(&tx, "expiry_margin_days", &margin.to_string())?;
         // The store's sell-through switch comes with every response (STK-5, Q-194).
         let sell_through = reply.get("sell_through").and_then(Value::as_bool) == Some(true);
         set_meta_in(&tx, "sell_through", if sell_through { "1" } else { "0" })?;
@@ -3454,7 +3686,7 @@ struct Saved {
 
 /// A priced line as a sale.schema.json line (TXN-3).
 fn sale_line_json(l: &PricedLine) -> Value {
-    json!({
+    let mut line = json!({
         "line_id": l.line_id,
         "item": { "kind": "product", "product_id": l.product_id, "pack_id": l.pack_id, "conversion_version": l.conversion_version },
         "quantity_base_units": l.quantity,
@@ -3463,10 +3695,14 @@ fn sale_line_json(l: &PricedLine) -> Value {
         "pack_price_paisa": l.pack_price_paisa,
         "line_amount_paisa": l.amount_paisa,
         "discount_paisa": l.discount_paisa,
-        "batch_source": "unconfirmed",
+        "batch_source": l.batch.as_ref().map_or("unconfirmed", |b| b.source),
         "tax_treatment": { "profile": "unregistered_retailer", "output_tax_paisa": 0 },
         "rx": { "capture_level": "none" },
-    })
+    });
+    if let Some(b) = &l.batch {
+        line["batch"] = b.json.clone();
+    }
+    line
 }
 
 /// Keeps a bill of this counter, a sale or an exchange's new lines, so that it can be returned

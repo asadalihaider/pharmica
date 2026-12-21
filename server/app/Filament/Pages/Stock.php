@@ -50,7 +50,7 @@ class Stock extends Page implements HasTable
 
     protected static string|UnitEnum|null $navigationGroup = 'Stock';
 
-    public const STATUSES = ['uncounted' => 'Uncounted', 'negative' => 'Negative', 'out' => 'Out', 'expiring' => 'Expires within 90 days'];
+    public const STATUSES = ['uncounted' => 'Uncounted', 'negative' => 'Negative', 'out' => 'Out', 'expiring' => 'Expires within the margin'];
 
     public const REASONS = ['uncounted' => 'Uncounted', 'old_stock' => 'Old stock', 'not_printed' => 'Not printed', 'older_batch' => 'Older batch'];
 

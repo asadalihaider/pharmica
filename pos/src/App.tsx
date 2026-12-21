@@ -29,6 +29,7 @@ import { photoSrc } from "./photo";
 import { ProfileDialog } from "./ProfileDialog";
 import {
   type CatalogPack,
+  type PickBatch,
   type Completed,
   type CustomerSummary,
   type PromoCode,
@@ -64,6 +65,8 @@ const counterUsers = () => invoke<ApprovalUser[]>("cashiers");
 
 const api: SaleApi = {
   catalog: () => invoke<CatalogPack[]>("catalog"),
+  // The product's batches for the counter's pick (SAF-1, Q-204).
+  batchesForPick: (productId: number) => invoke<PickBatch[]>("batches_for_pick", { productId }),
   completeSale: (sale: SaleDraft) => invoke<Completed>("complete_sale", { sale, utcOffsetMinutes: utcOffsetMinutes() }),
   searchCustomers: (query: string) => invoke<CustomerSummary[]>("search_customers", { query }),
   createCustomer: (name: string, phone: string) => invoke<CustomerSummary>("create_customer", { name, phone }),
