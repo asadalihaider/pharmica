@@ -1865,3 +1865,19 @@ Built 2026-12-21. Server suite 513 passed; `composer test:ops` 6 passed (about 9
 
 Manual acceptance pending: the counter's "Sync soon" banner on Windows (with the slice 7 lease checks). For 16b: object storage repository, dump copy to the second provider, the outside uptime check, real email delivery from the VPS.
 
+
+### Slice 18: Catalog linking and provisional items (CAT-3; Q-211 to Q-217)
+
+Branch: `slice-18-catalog-linking`, base commit 3cf238a (main after PR #26). Built in the main session (Q-157).
+
+#### What the survey found
+
+- Linking means `products.concept_id` set. No concept exists yet, and nothing creates one: verified concepts are slice 19. `catalog:import` adds every product unlinked.
+- `UNLINKED_PRODUCT`, `PROVISIONAL_ITEM` and `PROVISIONAL_NAME_ONLY` are in the flag check constraint but never raised. `SalePoster::productFor` posts a provisional line against the suspense product with no flag (Q-038, Q-040).
+- The counter cannot sell a provisional item: a scan that finds no pack does nothing.
+- Purchase entry (supplier invoice, quick-receive) only picks products already in the catalog; the app role cannot write `products` or `packs`.
+- No go-live flag exists. Operator commands use `RunsAsStaff` (`--staff`, Q-193, Q-197). The owner's daily audit digest exists (slice 15).
+
+#### Plan
+
+Waiting on the owner's answers to Q-211 to Q-217; the plan and test list follow them.
