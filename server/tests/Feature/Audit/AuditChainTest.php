@@ -188,10 +188,10 @@ class AuditChainTest extends TestCase
         $this->makeUser($bravo, 'owner');
 
         // Netrex sets it by an operator command; the application role cannot.
-        $this->artisan('tenant:activity-summary', ['--tenant' => 'acme', '--frequency' => 'daily'])->assertSuccessful();
-        $this->artisan('tenant:activity-summary', ['--tenant' => 'bravo', '--frequency' => 'weekly'])->assertSuccessful();
-        $this->artisan('tenant:activity-summary', ['--tenant' => 'acme', '--frequency' => 'hourly'])->assertFailed();
-        $this->artisan('tenant:activity-summary', ['--tenant' => 'nobody', '--frequency' => 'daily'])->assertFailed();
+        $this->artisan('tenant:activity-summary', ['--tenant' => 'acme', '--frequency' => 'daily', '--staff' => $this->operatorStaff()])->assertSuccessful();
+        $this->artisan('tenant:activity-summary', ['--tenant' => 'bravo', '--frequency' => 'weekly', '--staff' => $this->operatorStaff()])->assertSuccessful();
+        $this->artisan('tenant:activity-summary', ['--tenant' => 'acme', '--frequency' => 'hourly', '--staff' => $this->operatorStaff()])->assertFailed();
+        $this->artisan('tenant:activity-summary', ['--tenant' => 'nobody', '--frequency' => 'daily', '--staff' => $this->operatorStaff()])->assertFailed();
         $this->assertSame('daily', $this->tenantBySlug('acme')->activity_summary);
         try {
             $this->asUser($this->acme, $this->owner, fn () => DB::update("update tenants set activity_summary = 'off'"));

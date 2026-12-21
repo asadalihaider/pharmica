@@ -32,7 +32,7 @@ trait DeviceFixtures
     /** @return array{0: int, 1: string} exit code and output of the enrolment-code command */
     protected function runEnrolmentCommand(array $tenant, ?int $userId, ?int $deviceId = null, ?int $branchId = null): array
     {
-        $arguments = ['tenant' => (string) $tenant['tenant_id'], 'branch' => (string) ($branchId ?? $tenant['branch_id'])];
+        $arguments = ['tenant' => (string) $tenant['tenant_id'], 'branch' => (string) ($branchId ?? $tenant['branch_id']), '--staff' => $this->operatorStaff()];
 
         if ($userId !== null) {
             $arguments['--user'] = (string) $userId;

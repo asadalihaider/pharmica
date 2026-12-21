@@ -459,6 +459,9 @@ pub struct FakeState {
     pub approval_status: u16,
     pub approval_error: String,
     pub approval_id: String,
+    /// The store's sell-through switch sent as `sell_through` on every /sync/state response
+    /// (STK-5, Q-194); not sent when None.
+    pub sell_through: Option<bool>,
 }
 
 /// What the fake server puts in `lease` (sync-api.yaml Lease).
@@ -525,6 +528,7 @@ impl FakeServer {
             key_backup_status: 200,
             state_lease_key: true,
             max_discount_percent: None,
+            sell_through: None,
             store_name: None,
             profile_status: 200,
             profile_error: "wrong_pin".to_string(),
@@ -747,6 +751,9 @@ impl Transport for FakeServer {
             }
             if let Some(cap) = state.offline_refund_cap_paisa {
                 body["offline_refund_cap_paisa"] = json!(cap);
+            }
+            if let Some(on) = state.sell_through {
+                body["sell_through"] = json!(on);
             }
             return Ok(Self::reply(200, body, &state));
         }

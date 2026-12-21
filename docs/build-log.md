@@ -1609,7 +1609,7 @@ Server (PHPUnit):
 - `test_TXN_4_unknown_schema_version_goes_to_review`
 - `test_TXN_1_shuffled_duplicated_delayed_delivery_gives_same_stock_and_khata`
 - `test_TXN_2_replayed_duplicates_change_nothing`
-- `test_STK_4_only_saleable_stock_counts_as_on_hand_for_the_counter`
+- `test_STK_4_only_saleable_stock_covers_a_sale`
 - `test_STK_5_offline_sale_beyond_stock_posts_flagged_negative_stock`
 - `test_STK_5_racing_online_sales_flag_negative_stock`
 - `test_STK_5_uncounted_product_never_flagged`
@@ -1641,13 +1641,19 @@ Server (PHPUnit):
 - `test_AUD_1_operator_command_records_staff_and_server_login`
 - `test_AUD_1_server_login_hashed_only_when_present`
 
-POS (Vitest):
+Shell (Rust, `tests/negative_stock.rs`; the stock check runs in the shell, which knows the snapshot, its own unsynced sales and whether it is online):
 - `test_STK_5_online_sale_beyond_counted_stock_refused`
-- `test_STK_5_manager_override_lets_line_through`
+- `test_STK_5_own_unsynced_sales_count_against_stock`
 - `test_STK_5_sell_through_lets_line_through`
 - `test_STK_5_offline_sale_beyond_stock_allowed`
 - `test_STK_5_uncounted_product_never_refused`
-- `test_STK_5_own_unsynced_sales_count_against_stock`
+- `test_STK_5_manager_override_lets_line_through` (sale schema version 2, `approval_ref`; Q-198)
 - `test_ACC_3_unregistered_receipt_has_no_tax_line`
+
+POS (Vitest, `NegativeStock.test.tsx`):
+- `test_STK_5_online_sale_beyond_counted_stock_refused` (the screen keeps the bill and says why)
+- `test_STK_5_manager_override_lets_line_through` (approval dialog, then the bill again)
+
+Existing tests changed by Q-193: the fixtures that run operator commands pass `--staff` of an enabled super admin (`TestCase::operatorStaff()`), and the registry fixtures name a slice for their `not_yet` rule and carry a `slices.md` and `deferred.md`.
 
 Manual acceptance pending: none beyond earlier slices.
