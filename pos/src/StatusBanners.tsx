@@ -1,7 +1,8 @@
-// Banners for the shell's journal and licence lease (slice 7; SYN-2, SYN-4; Q-077, Q-078). A
+// Banners for the shell's journal and licence lease (slice 7; SYN-2, SYN-4; Q-077, Q-078), and the
+// warning 3 days before the lease ends (slice 16a; REC-5, Q-191, Q-206). A
 // missing or failing journal never blocks a sale; a lapsed lease blocks new sales until a sync.
 // A journal on this computer's own disk shows only in the sync popover (Q-143), not here.
-import { dateLabel } from "./format";
+import { dateLabel, instantDateLabel } from "./format";
 import { useT } from "./i18n";
 
 export type ShellStatus = {
@@ -24,7 +25,17 @@ export type ShellStatus = {
   max_discount_percent?: number;
 };
 
-export function StatusBanners({ status }: { status: ShellStatus }) {
+/** The counter warns this many days before its lease ends (REC-5, Q-191, Q-206). */
+const LEASE_WARNING_MS = 3 * 24 * 60 * 60 * 1000;
+
+/** Whether the lease ends after `now` and within 3 days of it. */
+function leaseEndsSoon(status: ShellStatus, now: number): boolean {
+  if (status.lease_lapsed || !status.lease_expires_at) return false;
+  const ends = Date.parse(status.lease_expires_at);
+  return !Number.isNaN(ends) && ends > now && ends - now <= LEASE_WARNING_MS;
+}
+
+export function StatusBanners({ status, now = Date.now() }: { status: ShellStatus; now?: number }) {
   const t = useT();
   return (
     <>
@@ -40,6 +51,13 @@ export function StatusBanners({ status }: { status: ShellStatus }) {
         <p className="banner" data-testid="journal-banner" role="status">
           {t("Journal failing since {since}: bills cannot be written to the journal drive. Sales continue; ask a manager to check the USB stick.", {
             since: status.journal_status_since,
+          })}
+        </p>
+      )}
+      {leaseEndsSoon(status, now) && status.lease_expires_at && (
+        <p className="banner" data-testid="lease-soon-banner" role="status">
+          {t("Sync soon: the licence lease ends on {date}. Sync with the server (a phone hotspot works) so sales do not stop.", {
+            date: instantDateLabel(status.lease_expires_at),
           })}
         </p>
       )}

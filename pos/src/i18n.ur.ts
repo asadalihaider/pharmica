@@ -312,6 +312,8 @@ export const UR: Record<string, string> = {
     "{since} سے جرنل موجود نہیں: کوئی جرنل ڈرائیو سیٹ یا لگی ہوئی نہیں۔ فروخت جاری ہے؛ مینیجر سے کہیں کہ USB اسٹک لگائیں یا جرنل فولڈر سیٹ کریں۔",
   "Journal failing since {since}: bills cannot be written to the journal drive. Sales continue; ask a manager to check the USB stick.":
     "{since} سے جرنل کام نہیں کر رہا: بل جرنل ڈرائیو پر نہیں لکھے جا رہے۔ فروخت جاری ہے؛ مینیجر سے USB اسٹک چیک کروائیں۔",
+  "Sync soon: the licence lease ends on {date}. Sync with the server (a phone hotspot works) so sales do not stop.":
+    "جلد سنک کریں: لائسنس کی مدت {date} کو ختم ہو رہی ہے۔ سرور سے سنک کریں (فون ہاٹ اسپاٹ بھی چلے گا) تاکہ فروخت نہ رکے۔",
   "The licence lease has lapsed: new sales and pay-outs are blocked. Sync with the server (a phone hotspot works) to sell again.":
     "لائسنس کی مدت ختم ہو گئی ہے: نئی فروخت اور رقم نکالنا بند ہے۔ دوبارہ فروخت کے لیے سرور سے سنک کریں (فون کا ہاٹ اسپاٹ بھی چلے گا)۔",
   "bills made on this counter": "اس کاؤنٹر پر بنے بل",
