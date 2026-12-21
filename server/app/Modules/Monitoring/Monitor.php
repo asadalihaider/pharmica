@@ -5,6 +5,7 @@ namespace App\Modules\Monitoring;
 use App\Modules\Monitoring\Checks\Check;
 use App\Modules\Monitoring\Checks\DatabaseHealth;
 use App\Modules\Monitoring\Checks\Hosts;
+use App\Modules\Monitoring\Checks\LinkQueue;
 use App\Modules\Monitoring\Checks\Queues;
 use App\Modules\Monitoring\Checks\Stores;
 use App\Modules\Monitoring\Checks\WalArchive;
@@ -19,7 +20,7 @@ use Throwable;
 class Monitor
 {
     /** @var list<class-string<Check>> */
-    private const CHECKS = [DatabaseHealth::class, WalArchive::class, Hosts::class, Queues::class, Stores::class];
+    private const CHECKS = [DatabaseHealth::class, WalArchive::class, Hosts::class, Queues::class, Stores::class, LinkQueue::class];
 
     public function __construct(private readonly Container $container) {}
 
