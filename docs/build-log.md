@@ -26,11 +26,11 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 13b | Stock screen, batch search, shelf checks and returns to a distributor | merged (asadalihaider/pharmica#19) | 2a254bc |
 | 14 | Reports and reconciliation | merged (asadalihaider/pharmica#20) | 16fae9c |
 | 15 | Users, permissions and audit | merged (asadalihaider/pharmica#21) | df91716 |
-| 21 | Rule coverage | in progress | |
+| 21 | Rule coverage | built; waiting for the owner's test on the dev server | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 21 (plan and test list written, awaiting the owner's approval). Then 22a, 16, 17, 18 and 20, with 19 in parallel (order agreed 2026-12-20 after an outside review; docs/slices.md). Q-189 to Q-193 are answered (owner, 2026-12-20); each slice changes its rules first. The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 21 (built and tested; the owner tests on the dev server, then Claude pushes and opens the PR). Then 22a, 16, 17, 18 and 20, with 19 in parallel (order agreed 2026-12-20 after an outside review; docs/slices.md). Q-189 to Q-193 are answered (owner, 2026-12-20); each slice changes its rules first. The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -1657,3 +1657,32 @@ POS (Vitest, `NegativeStock.test.tsx`):
 Existing tests changed by Q-193: the fixtures that run operator commands pass `--staff` of an enabled super admin (`TestCase::operatorStaff()`), and the registry fixtures name a slice for their `not_yet` rule and carry a `slices.md` and `deferred.md`.
 
 Manual acceptance pending: none beyond earlier slices.
+
+#### Result (2026-12-21)
+
+All tests in the list pass: server 471, POS 87, shell 142. Lint is clean (pint, `rules:check` with 47 required rules, migration checksums, tsc, cargo fmt and clippy). Tests first: "Slice 21 tests", then five fixes:
+- fix 1: a flagged sale posts as `posted_flagged`, as flags.md says;
+- fix 2: the deadlock test's slowed inserts overlap for less than the 2-second lock timeout;
+- fix 3 makes two updates:
+  - the replay test expects the counted product's sales below zero flagged NEGATIVE_STOCK (both stores alike);
+  - the older suspense-customer race test (slice 6b) sleeps 0.5 s per flag, under the lock timeout;
+- fix 4: pint;
+- fix 5: the shell sends sales at schema version 2 (envelope and clock tests), and a clippy finding.
+
+- **Migration `000033`:** `tenants.sell_through`, the `stock_override` approval action, `audit_events.server_login`.
+- **Server:**
+  - **Sale posting** flags a counted product's line that leaves saleable stock below zero, line by line in bill order: `STOCK_OVERRIDE` with a valid `stock_override` approval (schema version 2; one approval covers lines of one sale only), else `SELL_THROUGH` when captured online with sell-through on, else `NEGATIVE_STOCK`. Uncounted products and late bills moved back against a count are never flagged. An exchange's new lines can only be `NEGATIVE_STOCK`.
+  - **Decoder:** sale schema version 2 (`resources/contracts/sale.v2.schema.json`); version 1 still posts.
+  - **Approvals:** `stock_override`, needing the new `override_stock` permission (manager yes, QP and cashier no; on the Permissions page as "Sell beyond stock at the counter").
+  - **State feed:** `counted` on each stock item and the store's `sell_through` on every response.
+  - **Locking:** `SET LOCAL lock_timeout = '2s'` (`LockTimeout`) when stage 2 starts a document, in every cost lock and in every back-office document. In stage 2 a timeout (55P03) is temporary: the document stays pending, uncounted, and the sweeper retries it. Back-office stock pages say "Busy, try again" and write nothing.
+  - **Rules check:** a `not_yet` rule must name a slice in docs/slices.md and a `deferred` rule an item of docs/deferred.md.
+  - **Operator commands** (`tenants:create`, `tenants:paid-through`, `tenant:activity-summary`, `devices:enrolment-code`, `users:set-pin`, `catalog:import`) take `--staff=<email>` of an enabled staff user. `staff:create` and `staff:disable` need a super admin, except the first `staff:create`. Their audit events carry the staff member and the server login, which the chain hashes only when present. A refusal for a known store is an audit event (`unknown_staff`, `disabled_staff`, `not_super_admin`). `tenants:create`, `tenants:paid-through` and `users:set-pin` now write audit events (`netrex.tenant_create`, `netrex.paid_through`, `user.pin`).
+- **Back office:** Store settings gain "Sell beyond stock" (owner only, audited), and choosing "Registered" warns that sales still record no output tax (slice 26).
+- **Shell (database schema 10):** `stock.counted` and the `sell_through` setting come from `/sync/state`. Online, with sell-through off, a sale that takes a counted product below zero (the snapshot less the counter's own unsynced sales) is refused with `not_enough_stock` unless it carries a manager's `stock_override` approval. Offline nothing is refused. Sales are sent at schema version 2 with `approval_ref` on each line.
+- **POS:** the sale screen keeps the bill and says "Not enough stock for this bill. A manager can let it through.", with a "Manager override" button that opens the approval dialog and sends the bill again. Urdu strings added.
+- **Owner checks on the dev server:**
+  - Store settings: turn "Sell beyond stock" on and off; choose "Registered" and see the warning.
+  - Permissions: "Sell beyond stock at the counter".
+  - Counter, online: sell more than the counted stock and get refused; use "Manager override"; sell an uncounted medicine freely.
+  - Operator commands now need `--staff=<your staff email>`.
