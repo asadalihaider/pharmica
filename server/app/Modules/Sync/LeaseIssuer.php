@@ -37,23 +37,13 @@ final class LeaseIssuer
     public function issue(TenantContext $device): array
     {
         $issued = CarbonImmutable::now()->utc();
-        $expires = $issued->addDays(self::DAYS);
 
         $paidThrough = DB::selectOne(
             "select to_char(paid_through_date, 'YYYY-MM-DD') as d from tenants where id = ?",
             [$device->tenantId],
         )?->d;
 
-        if ($paidThrough !== null) {
-            // The end of paid_through_date + grace is the start of the next day in Karachi.
-            $graceEnds = CarbonImmutable::parse($paidThrough.' 00:00:00', self::ZONE)
-                ->addDays((int) config('sync.licence_grace_days') + 1)
-                ->utc();
-
-            if ($graceEnds->lessThan($expires)) {
-                $expires = $graceEnds;
-            }
-        }
+        $expires = self::expiresAt($issued, $paidThrough);
 
         $bytes = json_encode([
             'tenant_id' => $device->tenantId,
@@ -67,6 +57,29 @@ final class LeaseIssuer
             'bytes' => Base64Url::encode($bytes),
             'signature' => Base64Url::encode(sodium_crypto_sign_detached($bytes, sodium_crypto_sign_secretkey(self::keypair()))),
         ];
+    }
+
+    /**
+     * When a lease issued at $issued ends: the earlier of $issued + 14 days and the end of the
+     * paid-through date ('YYYY-MM-DD' or null) plus the grace days, in Asia/Karachi. Also used to
+     * warn of leases ending soon (REC-5, Q-191).
+     */
+    public static function expiresAt(CarbonImmutable $issued, ?string $paidThrough): CarbonImmutable
+    {
+        $expires = $issued->utc()->addDays(self::DAYS);
+
+        if ($paidThrough !== null) {
+            // The end of paid_through_date + grace is the start of the next day in Karachi.
+            $graceEnds = CarbonImmutable::parse($paidThrough.' 00:00:00', self::ZONE)
+                ->addDays((int) config('sync.licence_grace_days') + 1)
+                ->utc();
+
+            if ($graceEnds->lessThan($expires)) {
+                $expires = $graceEnds;
+            }
+        }
+
+        return $expires;
     }
 
     private static function keypair(): string
