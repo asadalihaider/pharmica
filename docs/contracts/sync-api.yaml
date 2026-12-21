@@ -158,13 +158,14 @@ paths:
   /approvals:
     post:
       operationId: requestApproval
-      summary: A user with the permission approves a return without a bill or a void at the counter
+      summary: A user with the permission approves a return without a bill, a void or a sale beyond stock at the counter
       description: |
         Online only (PRM-2, SYN-1, Q-162). The device token identifies the device; the approver is
         identified by `approver_user_id` and checked with their PIN against `users.pin_hash`, as for
         `/users/profile`: the user must belong to the device's branch, have a PIN and not be disabled,
         or it is the same 403 `wrong_pin`. The approver's role must have the action's permission
-        (`return_without_bill` needs `approve_return_without_bill`, `void_bill` needs `void_bill`),
+        (`return_without_bill` needs `approve_return_without_bill`, `void_bill` needs `void_bill`,
+        `stock_override` needs `override_stock`; STK-5, Q-194),
         else 403 `not_permitted`. The approver may be the user who started it (`started_by_user_id`);
         the document is then flagged `SELF_APPROVAL` at posting. The approval is recorded in
         `approvals` and its ID goes into the document, which posting checks again. Wrong PINs share
@@ -561,7 +562,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/ServerMeta"
         - type: object
-          required: [cursor, full, changes, posted_through, recovery_public_key, lease_public_key, lease, max_discount_percent, store_name, offline_refund_cap_paisa, return_window_days, branch_code]
+          required: [cursor, full, changes, posted_through, recovery_public_key, lease_public_key, lease, max_discount_percent, store_name, offline_refund_cap_paisa, return_window_days, branch_code, sell_through]
           properties:
             offline_refund_cap_paisa:
               type: integer
@@ -579,6 +580,10 @@ components:
               pattern: "^[A-Z0-9]{1,6}$"
               description: The counter's branch code (`branches.code`); sent on every response. Receipts made after this sync start with it; earlier receipts keep theirs (SYN-3, Q-164).
               x-rule: [SYN-3]
+            sell_through:
+              type: boolean
+              description: The store's sell-through switch (`tenants.sell_through`, default false); sent on every response, full or incremental. While false, the counter online refuses a line that takes a counted product below zero saleable stock unless a manager approves a `stock_override` (STK-5, Q-194).
+              x-rule: [STK-5]
             max_discount_percent:
               type: integer
               minimum: 0
@@ -963,7 +968,7 @@ components:
 
     StockItem:
       type: object
-      required: [product_id, stock_state, quantity_base_units]
+      required: [product_id, stock_state, quantity_base_units, counted]
       properties:
         product_id:
           allOf: [{ $ref: "#/components/schemas/ServerId" }]
@@ -976,6 +981,10 @@ components:
           type: integer
           description: May be negative.
           x-rule: [STK-1, STK-5]
+        counted:
+          type: boolean
+          description: The product has been counted in the device's branch (STK-7). Only a counted product's saleable quantity is checked at the counter; an uncounted product's quantity is unknown and never refused (STK-5, Q-194).
+          x-rule: [STK-5, STK-7]
 
     CreditLimitItem:
       type: object
@@ -1090,8 +1099,8 @@ components:
       x-rule: [PRM-2]
       properties:
         action:
-          enum: [return_without_bill, void_bill]
-          x-rule: [PRM-2, RET-2, RET-3]
+          enum: [return_without_bill, void_bill, stock_override]
+          x-rule: [PRM-2, RET-2, RET-3, STK-5]
         approver_user_id:
           allOf: [{ $ref: "#/components/schemas/ServerId" }]
           x-rule: [PRM-2]

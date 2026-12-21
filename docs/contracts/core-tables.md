@@ -42,6 +42,7 @@ Not tenant-owned; the application role reads only the row matching `app.tenant_i
 | `offline_refund_cap_paisa` | bigint, `CHECK >= 0`, default 500000 | no | RET-1 (Q-162; the owner sets it on the store screen, column `UPDATE` for the application role; sent at the top level of `/sync/state`) |
 | `return_window_days` | smallint, `CHECK BETWEEN 1 AND 90`, default 90 | no | RET-1 (Q-163; the owner sets it on the store screen, column `UPDATE` for the application role; sent at the top level of `/sync/state`) |
 | `batches_at_receiving` | boolean, default false | no | STK-2 (Q-175, Q-176; the owner switches it on the store screen, column `UPDATE` for the application role; while false, receiving asks for no batches and records no receipt lots) |
+| `sell_through` | boolean, default false | no | STK-5 (Q-194; the owner switches it on the store screen, an audit event; column `UPDATE` for the application role; sent at the top level of `/sync/state`. While true, an online sale line beyond counted stock is allowed and flagged `SELL_THROUGH`) |
 
 `expires_at` of a lease is the earlier of `issued_at` + 14 days and the end of `paid_through_date` + `LICENCE_GRACE_DAYS` (config, default 7), in Asia/Karachi. While `paid_through_date` is null, only the 14-day cap applies (Q-083).
 
@@ -759,12 +760,12 @@ Insert-only, except `used_by_document_id`. One row per approval given through `P
 |---|---|---|---|
 | tenancy columns | | no | TEN-3 |
 | `id` | uuid | no | PRM-2 (server-created, returned as `approval_id`) |
-| `action` | text, `CHECK IN ('return_without_bill','void_bill')` | no | PRM-2 |
+| `action` | text, `CHECK IN ('return_without_bill','void_bill','stock_override')` | no | PRM-2, STK-5 (Q-194) |
 | `device_id` | bigint | no | PRM-2 |
 | `approver_user_id` | bigint | no | PRM-2 |
 | `started_by_user_id` | bigint | no | PRM-2 |
 | `created_at` | timestamptz | no | AUD-1 |
-| `used_by_document_id` | bigint | yes | PRM-2 (set when a document posts with it; a second document with the same approval is flagged `APPROVAL_MISSING`) |
+| `used_by_document_id` | bigint | yes | PRM-2 (set when a document posts with it; a second document with the same approval is flagged `APPROVAL_MISSING`. A `stock_override` may cover several lines of one sale; on another document it does not count, Q-198) |
 
 - Primary key `(tenant_id, id)`.
 
@@ -1019,6 +1020,7 @@ Insert-only: the application role has `SELECT, INSERT` only (AUD-1). One row per
 | `reason` | text | yes | AUD-1 (the user's reason, or why it was refused) |
 | `subject_type`, `subject_id` | text | yes | AUD-1 (e.g. `user`/`12`, `document`/`345`, `tenant`/`1`) |
 | `before`, `after` | jsonb | yes | AUD-1 (the changed columns' old and new values, or references such as a document id; never a password or PIN) |
+| `server_login` | text | yes | PRM-4, AUD-1 (Q-193, Q-197: the operating-system user that ran an operator command; null otherwise. Part of the chained hash line only when not null, so windows closed before it existed still verify) |
 
 - Primary key `(tenant_id, id)`; index `(tenant_id, occurred_at)`.
 - A `done` event is written in its command's transaction and rolls back with it. A `refused` event is written on a second connection (`pgsql_audit`, the same application role, its own transaction with `app.tenant_id` set), so it survives the command's rollback.
@@ -1074,7 +1076,8 @@ Tenant-level. The owner's choices per role (PRM-1, Q-186). A missing row means t
   - `approve_return_without_bill`, `void_bill`, `release_quarantine`: yes / no / no;
   - `stock_and_purchases` (suppliers, invoices, quick-receives, counts, opening stock, stock screen, batch search, products, receipt lots): yes / no / no;
   - `supplier_returns`, `supplier_payments`, `customers`, `promo_codes`, `reports` (including the reconciliation screen), `set_pins`, `devices`: yes / no / no;
-  - `run_reconciliation`: no / no / no.
+  - `run_reconciliation`: no / no / no;
+  - `override_stock` (approve an online sale line beyond counted stock, STK-5, Q-194): yes / no / no.
 - Owner-only, and never in this table: store settings, users and roles, permissions and support access. The audit trail is not a tenant screen (Q-188).
 - The `support` role holds every permission in the list and none of the owner-only screens (PRM-4).
 

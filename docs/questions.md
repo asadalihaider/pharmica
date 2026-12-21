@@ -1219,3 +1219,11 @@ Options (Claude). Recommended first.
 (b) As (a), but the login goes inside the event's `after` JSON, with no new column.
 Answer (owner, 2026-12-21): (a), a new `audit_events.server_login` column.
 Status: answered 2026-12-21 by the owner. Built in slice 21.
+
+## Q-198 STK-5, TXN-4: how a sale line carries a stock-override approval (slice 21)
+Question (Claude, slice 21, 2026-12-21): Q-194 uses the slice 12 approval flow for stock overrides. But `sale.schema.json` v1 types a line's `approval_ref` as an integer server ID, while `approvals.id` is a UUID. No counter has ever sent a non-null `approval_ref`. The return schema's new lines have the same field.
+Options (Claude). Recommended first.
+(a) Sale schema version 2: a line's `approval_ref` becomes the UUID of a `stock_override` approval, and one approval may cover several lines of the same bill. The v1 decoder stays (TXN-4); an integer `approval_ref` in v1 never counts as an override. Returns keep v1: an exchange's new lines are not refused at the counter and post flagged `NEGATIVE_STOCK` when they go below zero.
+(b) Keep v1 and give `approvals` a second, integer ID for `approval_ref`.
+Answer (owner, 2026-12-21): (a), sale schema version 2.
+Status: answered 2026-12-21 by the owner. Built in slice 21.
