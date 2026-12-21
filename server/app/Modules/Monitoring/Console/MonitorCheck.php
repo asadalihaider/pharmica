@@ -6,7 +6,7 @@ use App\Modules\Monitoring\Mail\MonitorAlert;
 use App\Modules\Monitoring\Monitor;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
-use Illuminate\Contracts\Cache\Repository;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
@@ -23,8 +23,10 @@ final class MonitorCheck extends Command
 
     protected $description = 'Run the monitoring checks and email Netrex operations about failures that start, last or clear';
 
-    public function handle(Monitor $monitor, Repository $cache): int
+    public function handle(Monitor $monitor): int
     {
+        // The monitor's own store (file by default), so alerts survive a Redis outage.
+        $cache = Cache::store(config('monitoring.cache_store'));
         $now = CarbonImmutable::now();
         $repeatBefore = $now->subHours((int) config('monitoring.repeat_hours'));
         $failures = $monitor->failures();

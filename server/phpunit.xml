@@ -22,6 +22,7 @@
         <!-- The suite holds about 110 MB by its end; the default 128 MB left no room for an error page. -->
         <ini name="memory_limit" value="512M"/>
         <env name="APP_ENV" value="testing"/>
+        <env name="MONITOR_CACHE_STORE" value="array"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
     </php>
 </phpunit>

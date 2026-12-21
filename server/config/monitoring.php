@@ -8,6 +8,10 @@
 return [
     'alert_email' => env('MONITOR_ALERT_EMAIL'),
 
+    // Where the monitor keeps what it has sent. Not the app's cache: that is Redis, and the monitor
+    // must still alert when Redis is down.
+    'cache_store' => env('MONITOR_CACHE_STORE', 'file'),
+
     'repeat_hours' => (int) env('MONITOR_REPEAT_HOURS', 6),
 
     // WAL archiving and backups exist only where pgBackRest is set up (the VPS, slice 16b); on the

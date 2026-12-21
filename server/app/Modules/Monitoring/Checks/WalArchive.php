@@ -5,6 +5,7 @@ namespace App\Modules\Monitoring\Checks;
 use App\Modules\Monitoring\Probes\ArchiverStatus;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Cache\Repository;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * WAL archive age (REC-2, REC-5; Q-207): with `archive_timeout = 60` a healthy server archives a
@@ -15,7 +16,13 @@ final class WalArchive implements Check
 {
     private const BASELINE = 'monitoring:wal_failed_count';
 
-    public function __construct(private readonly ArchiverStatus $archiver, private readonly Repository $cache) {}
+    public function __construct(private readonly ArchiverStatus $archiver)
+    {
+        // The monitor's own store (file by default), so it works while Redis is down.
+        $this->cache = Cache::store(config('monitoring.cache_store'));
+    }
+
+    private readonly Repository $cache;
 
     public function failures(): array
     {
