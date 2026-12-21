@@ -1121,6 +1121,24 @@ Tenant-level. Access the owner gives Netrex staff (PRM-4, Q-187).
 - The owner's Support access page lists the grants (given when and by whom, until when, read-only or changes, reason, active or ended). It does not list staff page views or changes; those stay in the audit trail for Netrex (Q-188).
 - `users.role` gains `support`; `app.user_role` may be `support`.
 
+## 19g. Monitoring (slice 16a)
+
+### `host_status`
+
+Global, not tenant-owned and without row-level security: it holds no store data. One row per server (REC-1, REC-5; Q-210). The owner role writes it: `ops/report-host.sh` from cron every 5 minutes on each server (disk use, and on the database server the backup times from `pgbackrest info`), and the backup scripts after each run. The application role has `SELECT` only.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| `host` | text, primary key | no | REC-5 (the server's name, for example `db1`) |
+| `reported_at` | timestamptz | no | REC-5 (server time of the latest report; `monitor:check` alerts when it is more than 15 minutes old) |
+| `disk_used_percent` | smallint, `CHECK BETWEEN 0 AND 100` | yes | REC-5 (the fullest watched volume: the database data directory, the app's storage) |
+| `last_backup_ok_at` | timestamptz | yes | REC-2, REC-5 (the latest successful pgBackRest backup) |
+| `last_backup_failed_at` | timestamptz | yes | REC-2, REC-5 |
+| `last_dump_ok_at` | timestamptz | yes | REC-2, REC-5 (the latest successful nightly encrypted dump) |
+| `last_dump_failed_at` | timestamptz | yes | REC-2, REC-5 |
+
+A backup or dump has failed when its `failed_at` is later than its `ok_at`. The rows with backup columns are the database servers; `monitor:check` alerts when none has a successful backup or dump in the last 26 hours (Q-207).
+
 ## 20. Not in this contract
 
 - Users, sessions and device tokens: slice 2 (TEN). `created_by_user_id` references the users table defined there.

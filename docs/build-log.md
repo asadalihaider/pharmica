@@ -28,11 +28,11 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 15 | Users, permissions and audit | merged (asadalihaider/pharmica#21) | df91716 |
 | 21 | Rule coverage | merged (asadalihaider/pharmica#24) | ed9bbf0 |
 | 22a | Batch pick and expiry block | merged (asadalihaider/pharmica#25) | 50d2efd |
-| 16a | Monitoring, backup scripts and runbook | building; Q-206 to Q-209 answered (a) | |
+| 16a | Monitoring, backup scripts and runbook | building; Q-206 to Q-210 answered (a) | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 16a (branch `slice-16a-monitoring-backups`, base 50d2efd; Q-206 to Q-209 answered by the owner with option (a)). Then 18 and 20; 16b and 17 once the VPS is bought (Q-205, 2026-12-21); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 16a (branch `slice-16a-monitoring-backups`, base 50d2efd; Q-206 to Q-210 answered by the owner with option (a)). Then 18 and 20; 16b and 17 once the VPS is bought (Q-205, 2026-12-21); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -1776,7 +1776,7 @@ For the owner on the dev server: switch on "Batches at receiving", receive a pro
 
 Manual acceptance pending (Windows): a real DataMatrix scanner sends the group separator; batch and expiry print legibly on the thermal receipt.
 
-### Slice 16a: Monitoring, backup scripts and runbook (REC-2, REC-5; Q-191, Q-205 to Q-209)
+### Slice 16a: Monitoring, backup scripts and runbook (REC-2, REC-5; Q-191, Q-205 to Q-210)
 
 Branch: `slice-16a-monitoring-backups`, base commit 50d2efd (main after PR #25). Built in the main session (Q-157). Built and tested on the Mac; nothing here needs the VPS (Q-205).
 
@@ -1790,18 +1790,18 @@ Branch: `slice-16a-monitoring-backups`, base commit 50d2efd (main after PR #25).
 - No pgBackRest, GnuPG, `pg_dump` on the PATH; PostgreSQL 18 binaries are in `/opt/homebrew/opt/postgresql@18/bin`.
 - Prescription files do not exist yet (22b, 22c on hold), so REC-2's off-site file copy waits for them.
 
-#### Plan (Q-206 to Q-209 answered (a), owner 2026-12-21)
+#### Plan (Q-206 to Q-210 answered (a), owner 2026-12-21)
 
 Rules first: REC-5 gains the Q-191 alerts (reconciliation differences in product quantity and khata; leases ending within 3 days, shown to the store too; the uptime check outside the hosting provider, which is built in 16b). Registry: REC-5 `required`; REC-2 stays `not_yet # slice 16b`.
 
 Server (`App\Modules\Monitoring`, no new tables):
-- **Checks**, one class each, returning ok or a failure with a message: `DatabaseHealth`, `WalArchiveAge`, `BackupFreshness` (reads pgBackRest `info --output=json` and the dump's status file), `QueueBacklog`, `InboxBacklog`, `ReviewQueueGrowth`, `DiskUsage`, `FailedJobs`, `UnsyncedCounters`, `ReconciliationDifferences`, `LeasesEndingSoon`. Store-level checks run per tenant through `TenantTransaction`. Limits in `config/monitoring.php` (Q-207).
+- **Checks**, one class each, returning ok or a failure with a message: `DatabaseHealth`, `WalArchiveAge`, `BackupFreshness` and `HostReports` (from `host_status`), `QueueBacklog`, `InboxBacklog`, `ReviewQueueGrowth`, `DiskUsage` (from `host_status`), `FailedJobs`, `UnsyncedCounters`, `ReconciliationDifferences`, `LeasesEndingSoon`. Store-level checks run per tenant through `TenantTransaction`. Limits in `config/monitoring.php` (Q-207).
 - **`monitor:check`**, scheduled every 5 minutes: runs the checks, emails `MONITOR_ALERT_EMAIL` when a check starts failing, every 6 hours while it fails, and once when it clears; state in the cache (Q-206).
 - **`LeaseWarnings`** (Sync): counters of the store whose lease ends within 3 days; a notice on Store settings for owners and managers.
 
 Counter: a "Sync soon" banner when its lease ends within 3 days (Q-206).
 
-Ops scripts (`server/ops/`): `pgbackrest.conf` template (`archive_timeout = 60`, repository cipher), `backup-full.sh`, `backup-dump.sh` (custom-format dump, GnuPG to a public key, status file), `restore-pitr.sh`, `restore-dump.sh` (Q-208). `composer test:ops` runs them against a throwaway cluster (Q-209).
+Ops scripts (`server/ops/`): `pgbackrest.conf` template (`archive_timeout = 60`, repository cipher), `backup-full.sh`, `backup-dump.sh` (custom-format dump, GnuPG to a public key), `report-host.sh` (disk and `pgbackrest info` into `host_status`); the backup scripts record their result in `host_status`, `restore-pitr.sh`, `restore-dump.sh` (Q-208). `composer test:ops` runs them against a throwaway cluster (Q-209).
 
 Runbook: `docs/runbook-operations.md`: deploy, schedules, alert meanings and first response, backup and restore steps, key handling.
 
@@ -1816,9 +1816,11 @@ Server (PHPUnit, `tests/Feature/Monitoring/MonitorChecksTest.php`):
 - `test_REC_5_inbox_pending_over_10_minutes_alerts`
 - `test_REC_5_review_queue_growth_alerts`
 - `test_REC_5_disk_over_80_percent_alerts`
+- `test_REC_5_host_not_reporting_for_15_minutes_alerts`
+- `test_REC_5_app_role_cannot_write_host_status`
 - `test_REC_5_failed_job_alerts`
 - `test_REC_5_counter_unsynced_over_24_hours_alerts`
-- `test_REC_5_revoked_or_inactive_store_counter_not_alerted`
+- `test_REC_5_revoked_counter_or_lapsed_store_not_alerted`
 - `test_REC_5_reconciliation_quantity_or_khata_difference_alerts`
 - `test_REC_5_reconciliation_value_or_lots_difference_not_alerted`
 - `test_REC_5_lease_ending_within_3_days_alerts`
@@ -1836,7 +1838,8 @@ Ops (PHPUnit, `tests/Ops/BackupScriptsTest.php`, `composer test:ops`, Mac only):
 - `test_REC_2_full_backup_then_point_in_time_restore`
 - `test_REC_2_encrypted_dump_round_trip`
 - `test_REC_2_dump_unreadable_without_private_key`
-- `test_REC_5_backup_status_read_from_pgbackrest_info`
+- `test_REC_5_report_host_records_disk_and_backup_times`
+- `test_REC_5_failed_backup_recorded_in_host_status`
 
 Counter (vitest, `src/StatusBanners.test.tsx`):
 - `test_REC_5_counter_shows_sync_soon_within_3_days`

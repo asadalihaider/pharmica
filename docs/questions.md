@@ -1323,3 +1323,11 @@ Options (Claude). Recommended first.
 (b) As (a), and a CI job installs PostgreSQL 18 and pgBackRest from the PostgreSQL apt repository and runs `composer test:ops` too.
 Answer (owner, 2026-12-21): (a).
 Status: answered 2026-12-21 by the owner. Built in slice 16a.
+
+## Q-210 REC-1, REC-5: how the app server learns the database server's disk and backup results
+Question (Claude, slice 16a, 2026-12-21): REC-1 puts the database on its own server. `monitor:check` (Q-206) runs on the app server, which cannot see the database server's disk, `pgbackrest info` or the nightly dump's result. WAL archive age it can read through SQL (`pg_stat_archiver`).
+Options (Claude). Recommended first.
+(a) A new global table `host_status` (not tenant-owned; one row per host: `host`, `reported_at`, `disk_used_percent`, `last_backup_ok_at`, `last_backup_failed_at`, `last_dump_ok_at`, `last_dump_failed_at`). The backup scripts update it through `psql` as the owner role after each run, and `ops/report-host.sh`, from cron every 5 minutes on each server, updates disk use and the backup times from `pgbackrest info`. The app role may only read it. `monitor:check` alerts on its values, and when a host's `reported_at` is more than 15 minutes old (its cron stopped). One alert path, by email.
+(b) No table: the database server runs its own cron script that emails alerts directly through a mail relay installed on it (msmtp), with its own repeat and clear logic.
+Answer (owner, 2026-12-21): (a).
+Status: answered 2026-12-21 by the owner. Built in slice 16a.
