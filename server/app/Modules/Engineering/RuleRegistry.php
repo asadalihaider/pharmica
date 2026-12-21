@@ -7,7 +7,9 @@ use Symfony\Component\Finder\Finder;
 /**
  * The rules registry (ENG-1, Q-031). docs/rules/registry.yml lists every rule ID with
  * a status: required (must have a test named after it), manual (proven by sign-off,
- * hardware runs or drills) or not_yet (its slice is not built). Each slice flips its
+ * hardware runs or drills), not_yet (its slice is not built; the entry names the slice,
+ * `# slice 22b`, which must be in the "#" column of a docs/slices.md table) or deferred (the
+ * comment is an item of docs/deferred.md, word for word; Q-192). Each slice flips its
  * in-scope rules to required.
  *
  * A test counts when its name is test_<FAMILY>_<N>_..., declared at the start of a
@@ -18,11 +20,13 @@ use Symfony\Component\Finder\Finder;
  */
 final class RuleRegistry
 {
-    public const STATUSES = ['required', 'manual', 'not_yet'];
+    public const STATUSES = ['required', 'manual', 'not_yet', 'deferred'];
 
     private const RULE_LINE = '/^- \*\*([A-Z]{2,4}-\d+)\b/m';
 
-    private const ENTRY = '/^([A-Z]{2,4}-\d+):\s*(required|manual|not_yet)\s*(#.*)?$/';
+    private const ENTRY = '/^([A-Z]{2,4}-\d+):\s*(required|manual|not_yet|deferred)\s*(?:#\s*(.*?))?\s*$/';
+
+    private const SLICE = '/^slice\s+(\S+)/';
 
     private const PHP_TEST = '/^[ \t]*(?:public[ \t]+)?function[ \t]+test_([A-Z]{2,4})_(\d+)_\w+[ \t]*\(/m';
 
@@ -38,6 +42,9 @@ final class RuleRegistry
     /** @var array<string, string> */
     private array $statuses = [];
 
+    /** @var array<string, string> rule ID => its comment, without the "#" */
+    private array $comments = [];
+
     /** @var list<string> */
     private array $errors = [];
 
@@ -46,6 +53,8 @@ final class RuleRegistry
         private readonly string $rulesDir,
         private readonly string $registryFile,
         private readonly array $testRoots,
+        private readonly ?string $slicesFile = null,
+        private readonly ?string $deferredFile = null,
     ) {
         $this->parseRegistry();
     }
@@ -54,7 +63,13 @@ final class RuleRegistry
     {
         $root = rtrim($root, '/');
 
-        return new self("{$root}/docs/rules", "{$root}/docs/rules/registry.yml", ["{$root}/server/tests", "{$root}/pos"]);
+        return new self(
+            "{$root}/docs/rules",
+            "{$root}/docs/rules/registry.yml",
+            ["{$root}/server/tests", "{$root}/pos"],
+            "{$root}/docs/slices.md",
+            "{$root}/docs/deferred.md",
+        );
     }
 
     /** @return list<string> every rule ID defined in docs/rules/*.md */
@@ -92,6 +107,78 @@ final class RuleRegistry
     public function unknown(): array
     {
         return $this->sorted(array_diff(array_keys($this->statuses), $this->ruleIds()));
+    }
+
+    /** @return list<string> not_yet rules naming no known slice and deferred rules naming no deferred.md item: CI fails on these */
+    public function unplanned(): array
+    {
+        return array_keys($this->planningProblems());
+    }
+
+    /** @return array<string, string> rule ID => why it is unplanned, in ID order */
+    public function planningProblems(): array
+    {
+        $slices = $this->sliceNumbers();
+        $deferred = $this->deferredItems();
+        $problems = [];
+
+        foreach ($this->sorted(array_keys($this->statuses)) as $id) {
+            $comment = $this->comments[$id] ?? '';
+
+            if ($this->statuses[$id] === 'not_yet') {
+                if (! preg_match(self::SLICE, $comment, $m)) {
+                    $problems[$id] = "{$id} is not_yet but names no slice";
+                } elseif (! in_array($m[1], $slices, true)) {
+                    $problems[$id] = "{$id} names slice {$m[1]}, which is not in docs/slices.md";
+                }
+            } elseif ($this->statuses[$id] === 'deferred' && ! in_array($comment, $deferred, true)) {
+                $problems[$id] = "{$id} is deferred but names no item of docs/deferred.md";
+            }
+        }
+
+        return $problems;
+    }
+
+    /** @return list<string> the slices in the "#" column of every table in docs/slices.md */
+    private function sliceNumbers(): array
+    {
+        if ($this->slicesFile === null || ! is_file($this->slicesFile)) {
+            return [];
+        }
+
+        $slices = [];
+        $column = null;
+
+        foreach (file($this->slicesFile, FILE_IGNORE_NEW_LINES) as $line) {
+            if (! str_starts_with(trim($line), '|')) {
+                $column = null; // a table ends
+
+                continue;
+            }
+
+            $cells = array_map('trim', explode('|', trim(trim($line), '|')));
+
+            if ($column === null) {
+                $found = array_search('#', $cells, true);
+                $column = $found === false ? -1 : $found;
+            } elseif ($column >= 0 && ! preg_match('/^:?-+:?$/', $cells[0]) && isset($cells[$column]) && $cells[$column] !== '') {
+                $slices[] = $cells[$column];
+            }
+        }
+
+        return $slices;
+    }
+
+    /** @return list<string> the "- " items of docs/deferred.md */
+    private function deferredItems(): array
+    {
+        if ($this->deferredFile === null || ! is_file($this->deferredFile)) {
+            return [];
+        }
+
+        preg_match_all('/^- (.+?)\s*$/m', (string) file_get_contents($this->deferredFile), $m);
+
+        return $m[1];
     }
 
     /** @return list<string> rule IDs that have at least one test named after them */
@@ -165,6 +252,7 @@ final class RuleRegistry
             }
 
             $this->statuses[$m[1]] = $m[2];
+            $this->comments[$m[1]] = $m[3] ?? '';
         }
     }
 

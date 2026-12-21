@@ -205,6 +205,10 @@ pub struct SaleLineInput {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SaleInput {
     pub cashier_user_id: i64,
+    /// A `stock_override` approval (`request_approval`) for lines beyond counted stock: they
+    /// carry it as `approval_ref` (STK-5, Q-194, Q-198).
+    #[serde(default)]
+    pub stock_override_approval_id: Option<String>,
     pub lines: Vec<SaleLineInput>,
     /// As entered; empty means the whole total in cash (none for a zero total), as in slice 4.
     #[serde(default)]
@@ -767,6 +771,49 @@ impl Pos {
         Ok(packs)
     }
 
+    /// The lines of a bill that take a counted product's saleable stock below zero, in bill
+    /// order (STK-5, Q-194). An uncounted product's quantity is unknown: never beyond (STK-7).
+    fn lines_beyond_stock(&self, lines: &[PricedLine]) -> Result<Vec<usize>, Error> {
+        let mut left: HashMap<i64, Option<i64>> = HashMap::new();
+        let mut beyond = Vec::new();
+        for (i, l) in lines.iter().enumerate() {
+            let units = match left.entry(l.product_id) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(slot) => {
+                    let counted: bool = self
+                        .db
+                        .conn
+                        .query_row(
+                            "SELECT counted FROM stock WHERE product_id = ?1 AND stock_state = 'saleable'",
+                            params![l.product_id],
+                            |r| r.get(0),
+                        )
+                        .optional()?
+                        .unwrap_or(false);
+                    slot.insert(if counted {
+                        Some(self.stock(l.product_id)?)
+                    } else {
+                        None
+                    })
+                }
+            };
+            if let Some(units) = units {
+                *units -= l.quantity;
+                if *units < 0 {
+                    beyond.push(i);
+                }
+            }
+        }
+        Ok(beyond)
+    }
+
+    /// Whether a sale beyond counted stock is refused: only online, with the store's
+    /// sell-through off (STK-5, Q-194). Offline the counter cannot know, so the server flags it.
+    fn refuses_beyond_stock(&self) -> Result<bool, Error> {
+        Ok(self.db.meta("online")?.as_deref() == Some("1")
+            && self.db.meta("sell_through")?.as_deref() != Some("1"))
+    }
+
     /// Saved saleable stock in base units: the server's snapshot, less this device's own
     /// sales above its posted-through mark for their epoch (sync-api.yaml getState).
     pub fn stock(&self, product_id: i64) -> Result<i64, Error> {
@@ -865,7 +912,26 @@ impl Pos {
             None
         };
 
-        let body_lines: Vec<Value> = lines.iter().map(sale_line_json).collect();
+        let beyond = self.lines_beyond_stock(&lines)?;
+        let override_id = sale.stock_override_approval_id.as_deref();
+        if !beyond.is_empty() && override_id.is_none() && self.refuses_beyond_stock()? {
+            let mut product_ids: Vec<i64> = beyond.iter().map(|&i| lines[i].product_id).collect();
+            product_ids.dedup();
+            return Err(Error::NotEnoughStock { product_ids });
+        }
+        // Schema version 2: a line beyond stock names the override approval (Q-198).
+        let body_lines: Vec<Value> = lines
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                let mut line = sale_line_json(l);
+                line["approval_ref"] = match override_id {
+                    Some(id) if beyond.contains(&i) => json!(id),
+                    _ => Value::Null,
+                };
+                line
+            })
+            .collect();
         let tender_json: Vec<Value> = tenders.iter().map(tender_json).collect();
         let mut body = json!({
             "cashier_user_id": sale.cashier_user_id,
@@ -887,7 +953,7 @@ impl Pos {
         let saved = self.save_document(
             &identity,
             &signing,
-            ("sale", 1),
+            ("sale", 2),
             true,
             |_, _| Ok(body),
             |tx, doc_id, shift| {
@@ -2617,8 +2683,14 @@ impl Pos {
         }
         for s in list(changes, "stock_snapshot") {
             tx.execute(
-                "INSERT OR REPLACE INTO stock (product_id, stock_state, quantity_base_units) VALUES (?1, ?2, ?3)",
-                params![int(s, "product_id")?, string(s, "stock_state")?, int(s, "quantity_base_units")?],
+                // A server from before slice 21 sends no `counted`: uncounted, never refused (Q-194).
+                "INSERT OR REPLACE INTO stock (product_id, stock_state, quantity_base_units, counted) VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    int(s, "product_id")?,
+                    string(s, "stock_state")?,
+                    int(s, "quantity_base_units")?,
+                    boolean(s, "counted")
+                ],
             )?;
         }
         for c in list(changes, "credit_limits") {
@@ -2744,6 +2816,9 @@ impl Pos {
                 }
             }
         }
+        // The store's sell-through switch comes with every response (STK-5, Q-194).
+        let sell_through = reply.get("sell_through").and_then(Value::as_bool) == Some(true);
+        set_meta_in(&tx, "sell_through", if sell_through { "1" } else { "0" })?;
         // The store's bill discount limit comes with every response (PRM-2, Q-132).
         if let Some(percent) = reply.get("max_discount_percent").and_then(Value::as_i64) {
             set_meta_in(

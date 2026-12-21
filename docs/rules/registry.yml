@@ -1,13 +1,16 @@
 # Rules registry (ENG-1, Q-031). Every rule ID in docs/rules/*.md, with one status:
 #   required  CI fails unless a test named test_<FAMILY>_<N>_... exists (`php artisan rules:check`)
 #   manual    proven by recorded sign-off, hardware runs or drills, not an automated test
-#   not_yet   its slice is not built yet
-# Each slice flips its in-scope rules to required as part of that slice.
+#   not_yet   its slice is not built yet; the entry must name that slice (`# slice 22b`), which
+#             must be a slice in docs/slices.md (Q-192)
+#   deferred  in docs/deferred.md; the comment must be an item of deferred.md, word for word (Q-192)
+# Each slice flips its in-scope rules to required as part of that slice. `rules:check` fails on a
+# not_yet entry with no slice or an unknown one, and on a deferred entry naming no deferred.md item.
 
 TXN-1: required
 TXN-2: required
-TXN-3: not_yet
-TXN-4: not_yet
+TXN-3: required
+TXN-4: required
 TXN-5: required
 
 SYN-1: required # partly built (Q-076): offline cash, non-cash and udhaar sales within the cached credit limit, customer search and offline creation, pay-outs, cash closing; returns and exchanges (Q-162); prescriptions, controlled medicines and provisional items come with their own slices
@@ -23,48 +26,48 @@ SYN-9: required # local part only (Q-082): copy before migration, rollback, no u
 STK-1: required
 STK-2: required # pricing only so far (Q-060); batch tracking in its own slice
 STK-3: required
-STK-4: not_yet
-STK-5: not_yet
+STK-4: required
+STK-5: required # online refusal, manager override and sell-through (Q-194)
 STK-6: required # licence restriction warning waits for catalog restriction data (Q-096)
 STK-7: required # partly built (as Q-076, Q-107): "controlled products are counted before go-live" comes with the controlled register (SAF-4)
-STK-8: not_yet
-STK-9: not_yet
+STK-8: required
+STK-9: required # 2-second lock timeout (Q-196)
 STK-10: required
 
 RET-1: required
 RET-2: required
 RET-3: required
-RET-4: not_yet # purchase returns and expiry credits: the web stock and purchases slice (Q-162)
+RET-4: required
 
 ACC-1: required # stock, khata, cash, tender and distributor sub-ledgers (Q-182)
 ACC-2: required
-ACC-3: not_yet
+ACC-3: required # unregistered profile and input tax; output tax on sales in slice 26 (Q-195)
 ACC-4: required
 ACC-5: required
-ACC-6: not_yet
+ACC-6: deferred # Double-entry journal and accounting screens (R1 stores posting facts only)
 
 PRM-1: required # roles and per-role permissions edited by the owner (Q-131, Q-186)
 PRM-2: required # bill discount limit (Q-127) and online approvals by permission for returns without a bill and voids (Q-162); other approvals in their own slices
-PRM-3: not_yet
+PRM-3: not_yet # slice 22b
 PRM-4: required # owner-granted support access (Q-187)
-PRM-5: not_yet
-PRM-6: not_yet
+PRM-5: not_yet # slice 22b
+PRM-6: not_yet # slice 20
 
-SAF-1: not_yet
+SAF-1: not_yet # slice 22a
 SAF-2: required # line rounding only so far (Q-059); MRP blocking and flags in their own slice
-SAF-3: not_yet
-SAF-4: not_yet
-SAF-5: not_yet
+SAF-3: not_yet # slice 24
+SAF-4: not_yet # slice 22c
+SAF-5: not_yet # slice 22b
 
 CAT-1: required
-CAT-2: not_yet
-CAT-3: not_yet
+CAT-2: not_yet # slice 19
+CAT-3: not_yet # slice 18
 
-RX-1: not_yet
-RX-2: not_yet
-RX-3: not_yet
-RX-4: not_yet
-RX-5: not_yet
+RX-1: not_yet # slice 22b
+RX-2: not_yet # slice 19
+RX-3: deferred # QP duty tracking, QP passkeys, cross-tenant QP registry
+RX-4: not_yet # slice 22b
+RX-5: not_yet # slice 22c
 
 AUD-1: required # events, refusals, daily hash chain, fingerprint email, Netrex-only trail (Q-184, Q-185, Q-188)
 
@@ -73,12 +76,12 @@ TEN-2: required
 TEN-3: required
 TEN-4: required
 
-REC-1: not_yet
-REC-2: not_yet
-REC-3: not_yet
-REC-4: not_yet
-REC-5: not_yet
-REC-6: not_yet
+REC-1: not_yet # slice 16
+REC-2: not_yet # slice 16
+REC-3: not_yet # slice 16
+REC-4: not_yet # slice 17
+REC-5: not_yet # slice 16
+REC-6: deferred # Warm standby, replication failover, fencing
 
 ENG-1: required
 ENG-2: manual  # accountant sign-off (G)

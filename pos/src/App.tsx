@@ -58,17 +58,20 @@ type View = "sale" | "bills" | "returns" | "customers" | "shift";
 
 const utcOffsetMinutes = () => -new Date().getTimezoneOffset();
 
+/** An approval given online (PRM-2, Q-162). */
+const requestApproval = (action: ApprovalAction, approverUserId: number, pin: string) => invoke<string>("request_approval", { action, approverUserId, pin });
+const counterUsers = () => invoke<ApprovalUser[]>("cashiers");
+
 const api: SaleApi = {
   catalog: () => invoke<CatalogPack[]>("catalog"),
   completeSale: (sale: SaleDraft) => invoke<Completed>("complete_sale", { sale, utcOffsetMinutes: utcOffsetMinutes() }),
   searchCustomers: (query: string) => invoke<CustomerSummary[]>("search_customers", { query }),
   createCustomer: (name: string, phone: string) => invoke<CustomerSummary>("create_customer", { name, phone }),
   promoCodes: () => invoke<PromoCode[] | null>("promo_codes").then((list) => list ?? []),
+  // A manager's override for a sale beyond counted stock (STK-5, Q-194).
+  cashiers: counterUsers,
+  requestApproval,
 };
-
-/** An approval given online (PRM-2, Q-162). */
-const requestApproval = (action: ApprovalAction, approverUserId: number, pin: string) => invoke<string>("request_approval", { action, approverUserId, pin });
-const counterUsers = () => invoke<ApprovalUser[]>("cashiers");
 
 const billsApi: BillsApi = {
   bills: () => invoke<Bill[]>("bills"),

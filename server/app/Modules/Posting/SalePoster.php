@@ -6,8 +6,10 @@ use App\Modules\Ledger\KhataLedger;
 use App\Modules\Ledger\TenderLedger;
 use App\Modules\Returns\SaleBills;
 use App\Modules\Stock\CostLedger;
+use App\Modules\Stock\CostState;
 use App\Modules\Stock\CountAdjustments;
 use App\Modules\Stock\StockLedger;
+use App\Modules\Users\Approvals;
 use Illuminate\Database\Connection;
 
 /**
@@ -31,6 +33,13 @@ use Illuminate\Database\Connection;
  * A line that happened before a count of its product but posts after it (a late bill) posts as
  * usual, then moves its units back against the latest such count (CountAdjustments; STK-10,
  * Q-098, Q-104, Q-105).
+ *
+ * A line of a counted product that leaves the branch's saleable stock below zero, line by line
+ * in bill order, still posts and carries one line flag (STK-4, STK-5; Q-194, Q-198):
+ * STOCK_OVERRIDE when its approval_ref (schema version 2) is a stock_override approval this
+ * device got and no other document used; else SELL_THROUGH when the sale was captured online while
+ * the store's sell-through is on; else NEGATIVE_STOCK. Only saleable stock counts. An exchange's
+ * new lines can only be NEGATIVE_STOCK.
  */
 final class SalePoster
 {
@@ -43,6 +52,7 @@ final class SalePoster
         private readonly CountAdjustments $counts,
         private readonly CustomerResolver $customers,
         private readonly SaleBills $bills,
+        private readonly Approvals $approvals,
     ) {}
 
     /**
@@ -60,7 +70,12 @@ final class SalePoster
         $customer = $this->customerFor($db, $row, $body->customer ?? null, $flags);
         $documentRow = $this->recorder->createDocument($db, $row, $document, $customer === null ? null : (int) $customer->id);
 
-        $billLines = $this->postLines($db, $row, $documentRow, $body->lines, $flags);
+        $sellThrough = ! $document->captured_offline
+            && (bool) $db->selectOne('select sell_through from tenants where id = ?', [$row->tenant_id])->sell_through;
+        // Only schema version 2 carries an approval's UUID in approval_ref (Q-198).
+        $override = fn (object $line): bool => $document->schema_version >= 2 && is_string($line->approval_ref ?? null)
+            && $this->approvals->useStockOverride($db, $row, $line->approval_ref, (int) $documentRow->id);
+        $billLines = $this->postLines($db, $row, $documentRow, $body->lines, $flags, $sellThrough, $override);
 
         $tendered = 0;
         $entries = [];
@@ -116,9 +131,11 @@ final class SalePoster
      *
      * @param  list<object>  $lines  sale.schema.json lines
      * @param  list<array{0: ?string, 1: string, 2: ?array}>  $flags
+     * @param  bool  $sellThrough  a line beyond stock is SELL_THROUGH, not NEGATIVE_STOCK
+     * @param  (callable(object): bool)|null  $override  whether a line beyond stock has a valid stock override
      * @return list<array{line_id: string, product_id: int, batch_id: ?int, pack_units: int, quantity_base_units: int, paid_paisa: int, cost_paisa: int}>
      */
-    public function postLines(Connection $db, object $row, object $documentRow, array $lines, array &$flags): array
+    public function postLines(Connection $db, object $row, object $documentRow, array $lines, array &$flags, bool $sellThrough = false, ?callable $override = null): array
     {
         $movements = [];
         foreach ($lines as $line) {
@@ -148,6 +165,10 @@ final class SalePoster
         // (STK-10, Q-098, Q-104, Q-105), read under the product locks.
         $sold = array_map(fn (array $m, array $c) => [$c[0], $c[1], -$m['quantity_base_units'], $c[2]], $movements, $cogs);
         $adjustments = $this->counts->adjust($db, $row, $documentRow, $states, $sold);
+
+        // Read under the cost locks, before this sale's movements (STK-9).
+        $this->flagBeyondStock($db, $row, $lines, $movements, $states, array_column(array_column($adjustments, 'fact'), 0), $flags, $sellThrough, $override);
+
         foreach ($adjustments as $adjustment) {
             $movements[] = $adjustment['movement'];
         }
@@ -179,6 +200,51 @@ final class SalePoster
         }
 
         return $billLines;
+    }
+
+    /**
+     * Flags each line of a counted product that leaves saleable stock below zero (STK-4, STK-5).
+     * A late-bill line moved back against a count (STK-10) does not lower the stock: not flagged.
+     *
+     * @param  list<object>  $lines
+     * @param  list<array{product_id: int, quantity_base_units: int, source_line_id: string}>  $movements  one per line, in order
+     * @param  array<int, CostState>  $states
+     * @param  list<string>  $adjustedLineIds
+     * @param  list<array{0: ?string, 1: string, 2: ?array}>  $flags
+     */
+    private function flagBeyondStock(Connection $db, object $row, array $lines, array $movements, array $states, array $adjustedLineIds, array &$flags, bool $sellThrough, ?callable $override): void
+    {
+        $counted = array_keys(array_filter($states, fn (CostState $state) => $state->counted));
+        if ($counted === []) {
+            return; // an uncounted product's quantity is unknown (STK-7)
+        }
+
+        $onHand = array_fill_keys($counted, 0);
+        foreach ($db->select(
+            "select product_id, quantity_base_units from stock_balances
+             where branch_id = ? and stock_state = 'saleable' and product_id = any(?::bigint[])",
+            [$row->branch_id, '{'.implode(',', $counted).'}'],
+        ) as $balance) {
+            $onHand[(int) $balance->product_id] = (int) $balance->quantity_base_units;
+        }
+
+        foreach ($movements as $i => $m) {
+            if (! isset($onHand[$m['product_id']]) || in_array($m['source_line_id'], $adjustedLineIds, true)) {
+                continue;
+            }
+
+            $onHand[$m['product_id']] += $m['quantity_base_units'];
+            if ($onHand[$m['product_id']] >= 0) {
+                continue;
+            }
+
+            $code = match (true) {
+                $override !== null && $override($lines[$i]) => 'STOCK_OVERRIDE',
+                $sellThrough => 'SELL_THROUGH',
+                default => 'NEGATIVE_STOCK',
+            };
+            $flags[] = [$m['source_line_id'], $code, ['product_id' => $m['product_id'], 'saleable_after_base_units' => $onHand[$m['product_id']]]];
+        }
     }
 
     /**

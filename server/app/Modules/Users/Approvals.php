@@ -17,7 +17,7 @@ use Illuminate\Support\Str;
  */
 final class Approvals
 {
-    public const ACTIONS = ['return_without_bill', 'void_bill'];
+    public const ACTIONS = ['return_without_bill', 'void_bill', 'stock_override'];
 
     public function __construct(
         private readonly ProfileLimits $limits,
@@ -108,6 +108,38 @@ final class Approvals
         $this->audit->record('approval', 'approval', $id, after: $audited, actorUserId: (int) $approverId);
 
         return $id;
+    }
+
+    /**
+     * At posting, a sale's stock override (STK-5, Q-198): whether $approvalId is a stock_override
+     * approval from this device, unused or already used by this document. The first time, it is
+     * marked used by the document, so one approval covers any lines of one sale and no other
+     * document. Raises no flag itself: the caller flags the lines.
+     *
+     * @param  object  $row  the inbox row (device_id)
+     */
+    public function useStockOverride(Connection $db, object $row, string $approvalId, int $documentId): bool
+    {
+        if (! Str::isUuid($approvalId)) {
+            return false;
+        }
+
+        $approval = $db->selectOne(
+            'select id, action, device_id, used_by_document_id from approvals where id = ? for update',
+            [$approvalId],
+        );
+
+        if ($approval === null || $approval->action !== 'stock_override' || (int) $approval->device_id !== (int) $row->device_id) {
+            return false;
+        }
+
+        if ($approval->used_by_document_id === null) {
+            $db->update('update approvals set used_by_document_id = ? where id = ?', [$documentId, $approval->id]);
+
+            return true;
+        }
+
+        return (int) $approval->used_by_document_id === $documentId;
     }
 
     /**

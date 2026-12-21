@@ -4,6 +4,7 @@ namespace App\Modules\Posting;
 
 use App\Modules\Returns\ReturnPoster;
 use App\Modules\Returns\SaleReversalPoster;
+use App\Modules\Stock\LockTimeout;
 use App\Modules\Tenancy\TenantContext;
 use App\Modules\Tenancy\TenantTransaction;
 use Illuminate\Database\Connection;
@@ -127,7 +128,7 @@ final class DeviceStreamPoster
         return true;
     }
 
-    /** Serialisation failures, deadlocks and lost connections retry without counting (Q-042). */
+    /** Serialisation failures, deadlocks, lock timeouts and lost connections retry without counting (Q-042, Q-196). */
     private function temporary(Throwable $e): bool
     {
         if ($this->causedByLostConnection($e)) {
@@ -138,7 +139,7 @@ final class DeviceStreamPoster
             ? (string) ($e->errorInfo[0] ?? $e->getCode())
             : '';
 
-        return in_array($state, ['40001', '40P01'], true) || str_starts_with($state, '08');
+        return in_array($state, ['40001', '40P01', LockTimeout::SQLSTATE], true) || str_starts_with($state, '08');
     }
 
     /** @return bool false when there is nothing to post now */
@@ -148,6 +149,7 @@ final class DeviceStreamPoster
 
         // One poster per (device, epoch) at a time, so order holds across workers.
         $db->select('select pg_advisory_xact_lock(hashtextextended(?, 0))', ["post:{$tenantId}:{$deviceId}:{$installEpoch}"]);
+        LockTimeout::set($db); // STK-9, Q-196
 
         $postedThrough = (int) $db->selectOne(
             "select coalesce(max(i.device_sequence), 0) as s

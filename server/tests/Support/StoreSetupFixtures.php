@@ -124,6 +124,11 @@ trait StoreSetupFixtures
     /** @return array{0: int, 1: string} exit code and output of an Artisan command; an exception counts as exit 1 */
     protected function runCommand(string $command, array $arguments): array
     {
+        // Operator commands name the Netrex staff member running them (Q-193, Q-197).
+        if (in_array($command, ['tenants:create', 'tenants:paid-through', 'catalog:import', 'staff:create', 'staff:disable'], true) && ! array_key_exists('--staff', $arguments)) {
+            $arguments['--staff'] = $this->operatorStaff();
+        }
+
         try {
             $exit = Artisan::call($command, $arguments);
 

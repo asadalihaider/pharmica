@@ -2,6 +2,7 @@
 
 namespace App\Modules\Users;
 
+use App\Modules\Audit\Audit;
 use App\Modules\Tenancy\TenantContext;
 use App\Modules\Tenancy\TenantTransaction;
 use Illuminate\Support\Facades\DB;
@@ -43,6 +44,8 @@ final class CashierPins
                     ? 'No user with that email in this tenant.'
                     : 'That user is disabled and cannot have a PIN.');
             }
+            $user = DB::selectOne('select id from users where email = ?', [$email]);
+            app(Audit::class)->record('user.pin', 'user', (int) $user->id, after: ['set_by' => 'operator']);
         });
     }
 }

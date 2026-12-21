@@ -45,6 +45,9 @@ struct SaleDraft {
     /// Items given back in an exchange (RET-1, Q-162).
     #[serde(default)]
     exchange: Option<ExchangeCredit>,
+    /// A manager's stock override for lines beyond counted stock (STK-5, Q-194).
+    #[serde(default)]
+    stock_override_approval_id: Option<String>,
 }
 
 /// A return against a bill from the Returns screen (RET-1, Q-162).
@@ -179,6 +182,7 @@ async fn complete_sale(
             bill_name: sale.bill_name,
             promo_code: sale.promo_code,
             exchange: sale.exchange,
+            stock_override_approval_id: sale.stock_override_approval_id,
         };
         let done = pos.complete_sale(&input)?;
         Ok(Completed {

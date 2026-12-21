@@ -19,6 +19,7 @@ use App\Modules\Stock\Console\ImportCatalog;
 use App\Modules\Stock\Console\RecomputeBalances;
 use App\Modules\Support\Console\CreateStaff;
 use App\Modules\Support\Console\DisableStaff;
+use App\Modules\Support\OperatorStaff;
 use App\Modules\Tenancy\Console\CreateTenant;
 use App\Modules\Tenancy\Console\SetActivitySummary;
 use App\Modules\Tenancy\Console\SetPaidThrough;
@@ -40,6 +41,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(TenantTransaction::class);
+        $this->app->singleton(OperatorStaff::class);
         $this->app->singleton(RolePermissions::class);
 
         // The audit log's second connection (AUD-1): the default connection's settings, so refusals

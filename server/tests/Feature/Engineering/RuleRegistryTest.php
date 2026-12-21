@@ -30,6 +30,10 @@ class RuleRegistryTest extends TestCase
         File::put($this->tmp.'/docs/rules/abc.md', "# ABC\n\n- **ABC-1 One:** text.\n- **ABC-2 Two:** text.\n");
         File::put($this->tmp.'/docs/rules/xyz.md', "# XYZ\n\n- **XYZ-10 Ten:** text.\n");
         File::put($this->tmp.'/docs/rules/registry.yml', $registry);
+        // Slices named in the "#" column of slices.md's tables, and the deferred list (Q-192).
+        File::put($this->tmp.'/docs/slices.md', "# Slices\n\n| # | Slice | Rules |\n|---|---|---|\n| 9 | Screens | ABC |\n\n"
+            ."| Order | # | Slice | Rules |\n|---|---|---|---|\n| 1 | 22a | Batches | XYZ |\n| 2 | 16 | Server | XYZ |\n");
+        File::put($this->tmp.'/docs/deferred.md', "# Deferred\n\n## Later\n- Warm standby, replication failover, fencing\n- Self-signup\n");
 
         foreach ($tests as $name => $body) {
             File::put($this->tmp.'/server/tests/'.$name, $body);
@@ -55,7 +59,7 @@ class RuleRegistryTest extends TestCase
     public function test_ENG_1_checker_fails_when_a_required_rule_has_no_test(): void
     {
         $root = $this->fixtureRepo(
-            "ABC-1: required\nABC-2: required\nXYZ-10: not_yet\n",
+            "ABC-1: required\nABC-2: required\nXYZ-10: not_yet # slice 9\n",
             [
                 'AbcTest.php' => "<?php\nfunction test_ABC_1_does_the_thing() {}\n// test_ABC_2_only_in_a_comment is not a test\n",
                 'OtherTest.php' => "<?php\nfunction test_ABC_20_is_not_abc_2() {}\nfunction test_XYZ_10_exists() {}\n\$s = 'function test_ABC_2_in_a_string() {}';\n",
@@ -95,7 +99,7 @@ class RuleRegistryTest extends TestCase
     private function rustFixture(string $abc2Source): string
     {
         return $this->fixtureRepo(
-            "ABC-1: required\nABC-2: required\nXYZ-10: not_yet\n",
+            "ABC-1: required\nABC-2: required\nXYZ-10: not_yet # slice 9\n",
             [],
             [
                 'src-tauri/tests/abc1.rs' => "#[test]\nfn test_ABC_1_counted() {\n    assert_eq!(1, 1);\n}\n",
@@ -186,5 +190,65 @@ class RuleRegistryTest extends TestCase
         $this->assertSame(['ABC-1'], $registry->testedRuleIds());
         $this->assertSame(['ABC-2'], $registry->requiredWithoutTests());
         $this->assertSame(1, Artisan::call('rules:check', ['--root' => $root]));
+    }
+
+    public function test_ENG_1_not_yet_rule_without_slice_fails(): void
+    {
+        $root = $this->fixtureRepo("ABC-1: required\nABC-2: not_yet\nXYZ-10: not_yet # needs a pharmacist\n", ['AbcTest.php' => "<?php\nfunction test_ABC_1_x() {}\n"]);
+
+        $this->assertSame(['ABC-2', 'XYZ-10'], RuleRegistry::forRepository($root)->unplanned());
+        $this->assertSame(1, Artisan::call('rules:check', ['--root' => $root]));
+        $output = Artisan::output();
+        $this->assertStringContainsString('ABC-2 is not_yet but names no slice', $output);
+        $this->assertStringContainsString('XYZ-10 is not_yet but names no slice', $output);
+
+        File::put($root.'/docs/rules/registry.yml', "ABC-1: required\nABC-2: not_yet # slice 22a\nXYZ-10: not_yet # slice 9\n");
+        $this->assertSame([], RuleRegistry::forRepository($root)->unplanned());
+        $this->assertSame(0, Artisan::call('rules:check', ['--root' => $root]));
+    }
+
+    public function test_ENG_1_not_yet_rule_naming_unknown_slice_fails(): void
+    {
+        // Slice 22 is not in slices.md (22a is); "1" is an Order cell, not a slice.
+        foreach (['22', '1', '99'] as $slice) {
+            $root = $this->fixtureRepo("ABC-1: required\nABC-2: not_yet # slice {$slice}\nXYZ-10: not_yet # slice 16\n", ['AbcTest.php' => "<?php\nfunction test_ABC_1_x() {}\n"]);
+
+            $this->assertSame(['ABC-2'], RuleRegistry::forRepository($root)->unplanned(), "slice {$slice}");
+            $this->assertSame(1, Artisan::call('rules:check', ['--root' => $root]));
+            $this->assertStringContainsString("ABC-2 names slice {$slice}, which is not in docs/slices.md", Artisan::output());
+            File::deleteDirectory($root);
+        }
+    }
+
+    public function test_ENG_1_deferred_status_only_for_deferred_rules(): void
+    {
+        $root = $this->fixtureRepo(
+            "ABC-1: required\nABC-2: deferred # Warm standby, replication failover, fencing\nXYZ-10: deferred # Hard-block QP mode\n",
+            ['AbcTest.php' => "<?php\nfunction test_ABC_1_x() {}\n"],
+        );
+
+        $registry = RuleRegistry::forRepository($root);
+        $this->assertSame('deferred', $registry->statuses()['ABC-2']);
+        $this->assertSame(['XYZ-10'], $registry->unplanned());
+        $this->assertSame(1, Artisan::call('rules:check', ['--root' => $root]));
+        $this->assertStringContainsString('XYZ-10 is deferred but names no item of docs/deferred.md', Artisan::output());
+
+        File::put($root.'/docs/rules/registry.yml', "ABC-1: required\nABC-2: deferred # Warm standby, replication failover, fencing\nXYZ-10: deferred # Self-signup\n");
+        $this->assertSame(0, Artisan::call('rules:check', ['--root' => $root]));
+    }
+
+    public function test_ENG_1_repository_registry_passes(): void
+    {
+        $registry = RuleRegistry::forRepository(base_path('..'));
+
+        $this->assertSame([], $registry->errors());
+        $this->assertSame([], $registry->unplanned(), 'every not_yet rule names a slice, every deferred one a deferred.md item');
+        foreach (['TXN-3', 'TXN-4', 'STK-4', 'STK-5', 'STK-8', 'STK-9', 'ACC-3', 'RET-4'] as $id) {
+            $this->assertSame('required', $registry->statuses()[$id], $id);
+        }
+        foreach (['RX-3', 'REC-6', 'ACC-6'] as $id) {
+            $this->assertSame('deferred', $registry->statuses()[$id], $id);
+        }
+        $this->assertSame(0, Artisan::call('rules:check'));
     }
 }

@@ -12,11 +12,20 @@ use InvalidArgumentException;
  */
 final class DisableStaff extends Command
 {
-    protected $signature = 'staff:disable {--email= : The staff member\'s email}';
+    use RunsAsStaff;
+
+    protected $signature = 'staff:disable
+        {--email= : The staff member\'s email}
+        {--staff= : Email of the super admin running this (Q-197)}';
 
     protected $description = 'Disable a Netrex staff account as the owner role';
 
     public function handle(StaffAccounts $staff): int
+    {
+        return $this->asStaff('staff_disable', null, fn (): int => $this->disable($staff), superAdmin: true);
+    }
+
+    private function disable(StaffAccounts $staff): int
     {
         try {
             $staff->disable((string) $this->option('email'));

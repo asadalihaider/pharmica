@@ -2,6 +2,7 @@
 
 namespace App\Modules\Users\Console;
 
+use App\Modules\Support\Console\RunsAsStaff;
 use App\Modules\Users\CashierPins;
 use Illuminate\Console\Command;
 use InvalidArgumentException;
@@ -12,10 +13,13 @@ use InvalidArgumentException;
  */
 final class SetCashierPin extends Command
 {
+    use RunsAsStaff;
+
     protected $signature = 'users:set-pin
         {tenant : Tenant ID}
         {email : Email of the user in that tenant}
-        {--pin= : The PIN, 4 to 6 digits (asked for when not given)}';
+        {--pin= : The PIN, 4 to 6 digits (asked for when not given)}
+        {--staff= : Email of the Netrex staff member running this (Q-193)}';
 
     protected $description = "Set a user's POS unlock PIN (4 to 6 digits, stored as Argon2id)";
 
@@ -30,18 +34,20 @@ final class SetCashierPin extends Command
             return self::FAILURE;
         }
 
-        $pin = $this->option('pin') ?? $this->secret('PIN (4 to 6 digits)');
+        return $this->asStaff('set_pin', $tenantId, function () use ($pins, $tenantId): int {
+            $pin = $this->option('pin') ?? $this->secret('PIN (4 to 6 digits)');
 
-        try {
-            $pins->set($tenantId, (string) $this->argument('email'), (string) $pin);
-        } catch (InvalidArgumentException $e) {
-            $this->error($e->getMessage());
+            try {
+                $pins->set($tenantId, (string) $this->argument('email'), (string) $pin);
+            } catch (InvalidArgumentException $e) {
+                $this->error($e->getMessage());
 
-            return self::FAILURE;
-        }
+                return self::FAILURE;
+            }
 
-        $this->info('PIN set.');
+            $this->info('PIN set.');
 
-        return self::SUCCESS;
+            return self::SUCCESS;
+        });
     }
 }

@@ -9,7 +9,7 @@ import { type Translate, useT } from "./i18n";
 export type ApprovalUser = { user_id: number; name: string; role: string };
 
 /** Actions an approval is asked for (sync-api.yaml ApprovalRequest). */
-export type ApprovalAction = "return_without_bill" | "void_bill";
+export type ApprovalAction = "return_without_bill" | "void_bill" | "stock_override";
 
 /** Managers and owners first, then the rest, each by name. */
 const ROLE_ORDER: Record<string, number> = { owner: 0, manager: 1 };
@@ -99,7 +99,12 @@ export function ApprovalDialog({
     }
   }
 
-  const title = action === "void_bill" ? t("Approval to void a bill") : t("Approval for a return without a bill");
+  const title =
+    action === "void_bill"
+      ? t("Approval to void a bill")
+      : action === "stock_override"
+        ? t("Approval to sell beyond stock")
+        : t("Approval for a return without a bill");
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(30,34,53,.40)", display: "flex", alignItems: "center", justifyContent: "center" }} {...backdropClose(onClose)}>

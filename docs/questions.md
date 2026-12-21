@@ -1179,3 +1179,51 @@ Options (Claude). Recommended first.
 (b) Leave the existing commands as they are; only new commands require it.
 Answer (owner, 2026-12-20, taking the outside reviewer's recommendation): (a), with one addition: the `--staff` name is self-declared, so it is checked against enabled `staff_users` and the server login (the operating-system user running the command) is recorded with it in the audit entry. Each operator has their own login to the server.
 Status: answered 2026-12-20 by the owner. Built in slice 21.
+
+## Q-194 STK-5: the online half of negative stock (slice 21)
+Question (Claude, slice 21 survey, 2026-12-21): STK-5 says that online, a sale beyond stock is refused unless a manager overrides or the store has sell-through on. None of it is built. The counter does not know on-hand stock, there is no sell-through setting and no stock-override approval, and `approval_ref` is never sent for stock. The server never raises `NEGATIVE_STOCK` either, although flags.md defines it. Most pilot products start uncounted, and STK-7 says their quantity is unknown, so a refusal could not apply to them.
+Options (Claude). Recommended first.
+(a) Slice 21 raises `NEGATIVE_STOCK` on the server (a fix; offline and racing sales). It also builds the online part. The counter reads counted on-hand per product from `/sync/state`, less its own unsynced sales. Online, a counted product sold beyond it is refused unless:
+- a manager approves with a PIN (`approval_ref`, the slice 12 approval flow, new permission `override_stock`), flagged `STOCK_OVERRIDE`; or
+- the owner has switched on sell-through on the store screen (default off), flagged `SELL_THROUGH`.
+Uncounted products are never refused.
+(b) Slice 21 builds only `NEGATIVE_STOCK`. The online refusal becomes its own slice, added to slices.md before the pilot; STK-5 stays `required` with a registry comment naming that slice.
+(c) As (b), with the online refusal after pilots.
+Answer (owner, 2026-12-21): (a), all in slice 21.
+Status: answered 2026-12-21 by the owner. Built in slice 21.
+
+## Q-195 ACC-3: output tax for a registered store (slice 21)
+Question (Claude, slice 21 survey, 2026-12-21): Q-094 built input tax for registered stores and left output tax on sales for "a later tax slice", which slices.md never planned. The counter always sends `tax_treatment = unregistered_retailer, 0`, even for a store set to `registered`. Computing output tax needs a tax rate per product (many medicines are exempt), which needs the accountant (ENG-2) and catalog data.
+Options (Claude). Recommended first.
+(a) Slice 21 tests what is built (unregistered bills show no tax line; purchase tax into cost; each line's snapshot never changes when the profile changes). It also adds slice 26 "Output tax for registered stores" to slices.md, blocking any registered pilot store. Until then, choosing `registered` on the store screen warns that sales still record no output tax. A pilot gate says every pilot store is unregistered.
+(b) Build output tax in slice 21 with a per-product rate, after the accountant's examples.
+Answer (owner, 2026-12-21): (a). Slice 26 is added to slices.md, and a pilot gate says every pilot store is unregistered.
+Status: answered 2026-12-21 by the owner. Tests and the warning in slice 21; output tax in slice 26.
+
+## Q-196 STK-9: the posting lock timeout (slice 21)
+Question (Claude, slice 21 survey, 2026-12-21): STK-9 says "posting uses a short lock timeout" without a number. None is set today; stock rows are locked in sorted order and deadlocks retry (Q-042).
+Options (Claude). Recommended first.
+(a) Every posting transaction, stage 2 and back-office stock documents, runs `SET LOCAL lock_timeout = '2s'`. A timeout (55P03) counts as temporary like a deadlock: retried with the same document ID and not counted towards the 5 failures. A back-office user sees "busy, try again".
+(b) The same with 5 seconds.
+Answer (owner, 2026-12-21): (a), 2 seconds.
+Status: answered 2026-12-21 by the owner. Built in slice 21.
+
+## Q-197 PRM-4, AUD-1: details of staff identity on commands (slice 21)
+Question (Claude, slice 21 survey, 2026-12-21): Q-193 names six commands and says the server login is recorded. Left open: the staff commands themselves, and where the login is stored.
+Options (Claude). Recommended first.
+(a)
+- `staff:create` and `staff:disable` also require `--staff` of an enabled super admin. `staff:create` is the one exception: it may run without `--staff` while no staff user exists, to create the first one.
+- `stock:recompute`, `inbox:sweep` and the nightly jobs are maintenance and take no `--staff`.
+- The server login (the operating-system user running the command) goes in a new nullable `audit_events.server_login` column. It is added to the chained hash line only when not null, so windows already closed still verify.
+- A command refused for an unknown or disabled staff email writes a refusal event.
+(b) As (a), but the login goes inside the event's `after` JSON, with no new column.
+Answer (owner, 2026-12-21): (a), a new `audit_events.server_login` column.
+Status: answered 2026-12-21 by the owner. Built in slice 21.
+
+## Q-198 STK-5, TXN-4: how a sale line carries a stock-override approval (slice 21)
+Question (Claude, slice 21, 2026-12-21): Q-194 uses the slice 12 approval flow for stock overrides. But `sale.schema.json` v1 types a line's `approval_ref` as an integer server ID, while `approvals.id` is a UUID. No counter has ever sent a non-null `approval_ref`. The return schema's new lines have the same field.
+Options (Claude). Recommended first.
+(a) Sale schema version 2: a line's `approval_ref` becomes the UUID of a `stock_override` approval, and one approval may cover several lines of the same bill. The v1 decoder stays (TXN-4); an integer `approval_ref` in v1 never counts as an override. Returns keep v1: an exchange's new lines are not refused at the counter and post flagged `NEGATIVE_STOCK` when they go below zero.
+(b) Keep v1 and give `approvals` a second, integer ID for `approval_ref`.
+Answer (owner, 2026-12-21): (a), sale schema version 2.
+Status: answered 2026-12-21 by the owner. Built in slice 21.

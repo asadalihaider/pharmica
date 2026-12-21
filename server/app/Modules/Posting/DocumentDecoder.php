@@ -18,7 +18,7 @@ final class DocumentDecoder
 {
     /** doc_type => schema_version => schema file under resources/contracts. */
     private const BODY_SCHEMAS = [
-        'sale' => [1 => 'sale.v1.schema.json'],
+        'sale' => [1 => 'sale.v1.schema.json', 2 => 'sale.v2.schema.json'],
         'payout' => [1 => 'payout.v1.schema.json'],
         'shift_close' => [1 => 'shift_close.v1.schema.json', 2 => 'shift_close.v2.schema.json', 3 => 'shift_close.v3.schema.json', 4 => 'shift_close.v4.schema.json'],
         'khata_payment' => [1 => 'khata_payment.v1.schema.json'],

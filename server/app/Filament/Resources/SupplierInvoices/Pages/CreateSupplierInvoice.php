@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\SupplierInvoices\Pages;
 
+use App\Filament\Concerns\SaysBusy;
 use App\Filament\Resources\SupplierInvoices\BatchFields;
 use App\Filament\Resources\SupplierInvoices\SupplierInvoiceResource;
 use App\Modules\Stock\Data\PurchaseInvoiceData;
@@ -19,6 +20,8 @@ use InvalidArgumentException;
 /** Keys a supplier invoice and posts it through PurchasePoster (STK-6, Q-093). */
 class CreateSupplierInvoice extends CreateRecord
 {
+    use SaysBusy;
+
     protected static string $resource = SupplierInvoiceResource::class;
 
     protected static bool $canCreateAnother = false;

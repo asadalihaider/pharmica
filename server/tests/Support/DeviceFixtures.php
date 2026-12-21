@@ -32,7 +32,7 @@ trait DeviceFixtures
     /** @return array{0: int, 1: string} exit code and output of the enrolment-code command */
     protected function runEnrolmentCommand(array $tenant, ?int $userId, ?int $deviceId = null, ?int $branchId = null): array
     {
-        $arguments = ['tenant' => (string) $tenant['tenant_id'], 'branch' => (string) ($branchId ?? $tenant['branch_id'])];
+        $arguments = ['tenant' => (string) $tenant['tenant_id'], 'branch' => (string) ($branchId ?? $tenant['branch_id']), '--staff' => $this->operatorStaff()];
 
         if ($userId !== null) {
             $arguments['--user'] = (string) $userId;
@@ -160,11 +160,11 @@ trait DeviceFixtures
     }
 
     /** Makes every insert into $table hold its transaction open for a second. */
-    protected function slowInserts(string $table): void
+    protected function slowInserts(string $table, float $seconds = 1): void
     {
         $this->fixture()->unprepared(<<<SQL
             CREATE FUNCTION test_slow_insert() RETURNS trigger LANGUAGE plpgsql AS \$\$
-            BEGIN PERFORM pg_sleep(1); RETURN NEW; END \$\$;
+            BEGIN PERFORM pg_sleep({$seconds}); RETURN NEW; END \$\$;
             CREATE TRIGGER test_slow_insert BEFORE INSERT ON {$table} FOR EACH ROW EXECUTE FUNCTION test_slow_insert();
         SQL);
     }

@@ -64,6 +64,24 @@ abstract class TestCase extends BaseTestCase
     }
 
     /**
+     * The email of an enabled Netrex super admin for operator commands' `--staff` (Q-193, Q-197),
+     * created on first use.
+     */
+    protected function operatorStaff(): string
+    {
+        $email = 'operator@netrex.example';
+
+        if ($this->fixture()->selectOne('select 1 as x from staff_users where email = ?', [$email]) === null) {
+            $this->fixture()->insert(
+                "insert into staff_users (email, name, password_hash, role, created_at) values (?, 'Operator (Netrex)', ?, 'super_admin', now())",
+                [$email, bcrypt('operator-pass-1')],
+            );
+        }
+
+        return $email;
+    }
+
+    /**
      * @return array{tenant_id: int, legal_entity_id: int, branch_id: int, slug: string}
      */
     protected function makeTenant(string $slug): array

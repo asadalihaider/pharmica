@@ -190,7 +190,7 @@ trait HardeningFixtures
     protected function setPin(array $tenant, string $email, string $pin): array
     {
         try {
-            $exit = Artisan::call('users:set-pin', ['tenant' => (string) $tenant['tenant_id'], 'email' => $email, '--pin' => $pin]);
+            $exit = Artisan::call('users:set-pin', ['tenant' => (string) $tenant['tenant_id'], 'email' => $email, '--pin' => $pin, '--staff' => $this->operatorStaff()]);
 
             return [$exit, Artisan::output()];
         } catch (\Throwable $e) {

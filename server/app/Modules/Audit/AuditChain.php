@@ -14,9 +14,16 @@ final class AuditChain
 {
     public const TIME_ZONE = 'Asia/Karachi';
 
-    /** An audit row's line, as the contract gives it. */
-    private const LINE = "json_build_array(id, to_char(occurred_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US'), actor_user_id,
-        staff_user_id, device_id, action, outcome, reason, subject_type, subject_id, before, after)::text";
+    /**
+     * An audit row's line, as the contract gives it. An operator command's server login is
+     * appended when there is one, so rows without one hash as they did before (Q-197).
+     */
+    private const LINE = "(case when server_login is null
+        then json_build_array(id, to_char(occurred_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US'), actor_user_id,
+            staff_user_id, device_id, action, outcome, reason, subject_type, subject_id, before, after)
+        else json_build_array(id, to_char(occurred_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US'), actor_user_id,
+            staff_user_id, device_id, action, outcome, reason, subject_type, subject_id, before, after, server_login)
+        end)::text";
 
     private const FROM = "(?::date)::timestamp at time zone 'Asia/Karachi'";
 

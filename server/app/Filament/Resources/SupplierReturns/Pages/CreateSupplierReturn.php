@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\SupplierReturns\Pages;
 
+use App\Filament\Concerns\SaysBusy;
 use App\Filament\Resources\SupplierInvoices\SupplierInvoiceResource;
 use App\Filament\Resources\SupplierReturns\SupplierReturnResource;
 use App\Modules\Stock\Data\SupplierReturnData;
@@ -19,6 +20,8 @@ use InvalidArgumentException;
 /** Keys a return to a distributor and posts it through SupplierReturns (RET-4, Q-171). */
 class CreateSupplierReturn extends CreateRecord
 {
+    use SaysBusy;
+
     protected static string $resource = SupplierReturnResource::class;
 
     protected static bool $canCreateAnother = false;

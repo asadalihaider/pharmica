@@ -4,6 +4,7 @@ namespace App\Modules\Devices\Console;
 
 use App\Modules\Devices\EnrolmentCodes;
 use App\Modules\Devices\Exceptions\EnrolmentRefused;
+use App\Modules\Support\Console\RunsAsStaff;
 use Illuminate\Console\Command;
 
 /**
@@ -13,11 +14,14 @@ use Illuminate\Console\Command;
  */
 final class CreateEnrolmentCode extends Command
 {
+    use RunsAsStaff;
+
     protected $signature = 'devices:enrolment-code
         {tenant : Tenant ID}
         {branch : Branch ID the device enrols into}
         {--user= : ID of the manager or owner creating the code (required)}
-        {--device= : ID of an existing device in the branch to re-enrol}';
+        {--device= : ID of an existing device in the branch to re-enrol}
+        {--staff= : Email of the Netrex staff member running this (Q-193)}';
 
     protected $description = 'Create a one-time device enrolment code, valid for 15 minutes';
 
@@ -35,18 +39,20 @@ final class CreateEnrolmentCode extends Command
             return self::FAILURE;
         }
 
-        try {
-            $code = $codes->create($tenantId, $branchId, $userId, $deviceId);
-        } catch (EnrolmentRefused $e) {
-            $this->error($e->getMessage());
+        return $this->asStaff('enrolment_code', $tenantId, function () use ($codes, $tenantId, $branchId, $userId, $deviceId): int {
+            try {
+                $code = $codes->create($tenantId, $branchId, $userId, $deviceId);
+            } catch (EnrolmentRefused $e) {
+                $this->error($e->getMessage());
 
-            return self::FAILURE;
-        }
+                return self::FAILURE;
+            }
 
-        $this->line($code);
-        $this->line('Single use, valid for 15 minutes.');
+            $this->line($code);
+            $this->line('Single use, valid for 15 minutes.');
 
-        return self::SUCCESS;
+            return self::SUCCESS;
+        });
     }
 
     private static function id(mixed $value): ?int
