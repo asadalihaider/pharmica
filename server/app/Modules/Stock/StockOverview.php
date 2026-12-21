@@ -9,7 +9,7 @@ use Illuminate\Database\DatabaseManager;
  * The web Stock screen's figures (STK-2, STK-4, SAF-2; Q-173 to Q-176), for an owner or manager
  * of the user's branch, read inside the back-office tenant transaction:
  * - one row per activated product: stock in each state, the estimated nearest expiry among
- *   batches not presumed gone, and a status (uncounted, negative, out, or expiring within 90 days);
+ *   batches not presumed gone, and a status (uncounted, negative, out, or expiring within the store's expiry margin);
  * - the date from which expiry is known (the branch's first receipt lot);
  * - products whose counter price is below their newest batch's MRP, with the reason;
  * - batch search: who supplied a batch, when and how much, and what went back; with no such
@@ -18,8 +18,6 @@ use Illuminate\Database\DatabaseManager;
  */
 final class StockOverview
 {
-    public const EXPIRING_DAYS = 90;
-
     public function __construct(
         private readonly DatabaseManager $db,
         private readonly ReceivingAccess $access,
@@ -61,7 +59,11 @@ final class StockOverview
             "select product_id, to_char(min(expiry), 'YYYY-MM-DD') as expiry from batches where id = any(?::bigint[]) group by product_id",
             ['{'.implode(',', $live).'}'],
         ))->mapWithKeys(fn ($r) => [(int) $r->product_id => $r->expiry]);
-        $soon = $db->selectOne("select to_char((now() at time zone 'Asia/Karachi')::date + ?::int, 'YYYY-MM-DD') as d", [self::EXPIRING_DAYS])->d;
+        // Within the store's expiry margin (SAF-1, Q-200).
+        $soon = $db->selectOne(
+            "select to_char((now() at time zone 'Asia/Karachi')::date + t.expiry_margin_days, 'YYYY-MM-DD') as d from tenants t where t.id = ?",
+            [(int) $by->tenant_id],
+        )->d;
 
         return array_map(function (object $r) use ($expiries, $soon) {
             $onHand = (int) $r->on_hand;
