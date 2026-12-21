@@ -5,6 +5,7 @@ namespace Tests\Feature\Monitoring;
 use App\Modules\Monitoring\Mail\MonitorAlert;
 use App\Modules\Monitoring\Monitor;
 use Carbon\CarbonImmutable;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Mail;
 use Tests\Support\CostingFixtures;
 use Tests\Support\MonitoringFixtures;
@@ -49,7 +50,9 @@ class MonitorCommandTest extends TestCase
 
     public function test_REC_5_schedule_runs_every_5_minutes(): void
     {
-        $this->artisan('schedule:list')->expectsOutputToContain('*/5 * * * *  php artisan monitor:check');
+        $this->artisan('schedule:list')->expectsOutputToContain('php artisan monitor:check');
+        $this->assertMatchesRegularExpression('#^\*/5 \s*\* \s*\* \s*\* \s*\*$#', collect(app(Schedule::class)->events())
+            ->first(fn ($e) => str_contains($e->command, 'monitor:check'))?->expression ?? '');
     }
 
     public function test_REC_5_alert_sent_once_when_check_starts_failing(): void

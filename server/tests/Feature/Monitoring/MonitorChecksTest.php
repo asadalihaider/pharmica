@@ -7,6 +7,7 @@ use App\Modules\Monitoring\Probes\QueueSize;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Tests\Support\MonitoringFixtures;
 use Tests\TestCase;
 
@@ -173,12 +174,12 @@ class MonitorChecksTest extends TestCase
     public function test_REC_5_review_queue_growth_alerts(): void
     {
         for ($i = 1; $i <= 9; $i++) {
-            $this->inboxRow($this->acme, $this->device, $i, 'review', CarbonImmutable::now()->subHours(2), 'UNKNOWN_PRODUCT');
+            $this->inboxRow($this->acme, $this->device, $i, 'review', CarbonImmutable::now()->subHours(2), 'POSTING_FAILED');
         }
-        $this->inboxRow($this->acme, $this->device, 10, 'review', CarbonImmutable::now()->subHours(30), 'UNKNOWN_PRODUCT');
+        $this->inboxRow($this->acme, $this->device, 10, 'review', CarbonImmutable::now()->subHours(30), 'POSTING_FAILED');
         $this->assertSame([], $this->failing('review_growth'), '9 in the last 24 hours');
 
-        $this->inboxRow($this->acme, $this->device, 11, 'review', CarbonImmutable::now()->subHour(), 'UNKNOWN_PRODUCT');
+        $this->inboxRow($this->acme, $this->device, 11, 'review', CarbonImmutable::now()->subHour(), 'POSTING_FAILED');
         $this->assertArrayHasKey("review_growth:{$this->acme['tenant_id']}", $this->failures(), '10 in the last 24 hours');
     }
 
@@ -224,11 +225,11 @@ class MonitorChecksTest extends TestCase
     {
         $this->assertSame([], $this->failing('failed_jobs'));
 
-        app('queue.failer')->log('redis', 'default', '{"displayName":"App\\\\Jobs\\\\Probe"}', new \RuntimeException('boom'));
+        app('queue.failer')->log('redis', 'default', json_encode(['uuid' => (string) Str::uuid(), 'displayName' => 'Probe']), new \RuntimeException('boom'));
         $this->assertArrayHasKey('failed_jobs', $this->failures(), 'a job failed since the last check');
         $this->assertSame([], $this->failing('failed_jobs'), 'already reported, nothing new');
 
-        app('queue.failer')->log('redis', 'default', '{"displayName":"App\\\\Jobs\\\\Probe"}', new \RuntimeException('again'));
+        app('queue.failer')->log('redis', 'default', json_encode(['uuid' => (string) Str::uuid(), 'displayName' => 'Probe']), new \RuntimeException('again'));
         $this->assertArrayHasKey('failed_jobs', $this->failures());
     }
 

@@ -89,9 +89,12 @@ trait MonitoringFixtures
     protected function reconciliationRun(array $tenant, array $checks, CarbonImmutable $at, string $trigger = 'nightly'): int
     {
         $runId = $this->fixture()->selectOne(
-            'insert into reconciliation_runs (tenant_id, legal_entity_id, branch_id, started_at, finished_at, trigger, difference_count)
-             values (?, ?, ?, ?, ?, ?, ?) returning id',
-            [$tenant['tenant_id'], $tenant['legal_entity_id'], $tenant['branch_id'], $at->toIso8601String(), $at->toIso8601String(), $trigger, count($checks)],
+            'insert into reconciliation_runs (tenant_id, legal_entity_id, branch_id, started_at, finished_at, trigger, started_by_user_id, difference_count)
+             values (?, ?, ?, ?, ?, ?, ?, ?) returning id',
+            [
+                $tenant['tenant_id'], $tenant['legal_entity_id'], $tenant['branch_id'], $at->toIso8601String(), $at->toIso8601String(), $trigger,
+                $trigger === 'manual' ? $this->makeUser($tenant, 'owner', 'owner-'.uniqid().'@'.$tenant['slug'].'.example') : null, count($checks),
+            ],
         )->id;
 
         foreach ($checks as $check) {
@@ -108,7 +111,7 @@ trait MonitoringFixtures
     /** @param  array<string, mixed>  $columns */
     protected function hostReport(string $host, array $columns = []): void
     {
-        $columns = ['reported_at' => CarbonImmutable::now()->toIso8601String()] + $columns;
+        $columns += ['reported_at' => CarbonImmutable::now()->toIso8601String()];
         $names = implode(', ', array_keys($columns));
         $marks = implode(', ', array_fill(0, count($columns), '?'));
         $updates = implode(', ', array_map(fn ($c) => "{$c} = excluded.{$c}", array_keys($columns)));
