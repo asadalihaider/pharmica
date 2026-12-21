@@ -1,6 +1,7 @@
 // Banners for the shell's journal and licence lease (slice 7; SYN-2, SYN-4; Q-077, Q-078), and the
 // warning 3 days before the lease ends (slice 16a; REC-5, Q-191, Q-206). A
 // missing or failing journal never blocks a sale; a lapsed lease blocks new sales until a sync.
+// An unpaid store blocks new sales while the last sync says so (slice 20; PRM-6, Q-219).
 // A journal on this computer's own disk shows only in the sync popover (Q-143), not here.
 import { dateLabel, instantDateLabel } from "./format";
 import { useT } from "./i18n";
@@ -19,6 +20,8 @@ export type ShellStatus = {
   /** The store's name from the last sync (Q-146); null before one has carried it. */
   store_name?: string | null;
   lease_lapsed: boolean;
+  /** The last sync said the store is unpaid: new sales and pay-outs are blocked (PRM-6, Q-219). */
+  store_unpaid?: boolean;
   /** Documents held that the server has not acknowledged (SYN-5, slice 9). */
   bills_waiting?: number;
   /** The store's bill discount limit, a whole percent (PRM-2, slice 9). */
@@ -59,6 +62,11 @@ export function StatusBanners({ status, now = Date.now() }: { status: ShellStatu
           {t("Sync soon: the licence lease ends on {date}. Sync with the server (a phone hotspot works) so sales do not stop.", {
             date: instantDateLabel(status.lease_expires_at),
           })}
+        </p>
+      )}
+      {status.store_unpaid && (
+        <p className="banner" data-testid="unpaid-banner" role="status">
+          {t("Store unpaid: new sales are blocked. Syncing still works.")}
         </p>
       )}
       {status.lease_lapsed && (

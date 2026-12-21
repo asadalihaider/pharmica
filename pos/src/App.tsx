@@ -950,6 +950,7 @@ export function App() {
               <SaleScreen
                 api={saleApi}
                 leaseLapsed={shellStatus?.lease_lapsed ?? false}
+                storeUnpaid={shellStatus?.store_unpaid ?? false}
                 maxDiscountPercent={shellStatus?.max_discount_percent ?? 0}
                 businessDate={saleBusinessDate}
                 medicinesOnScreen={medicinesOnScreen}
