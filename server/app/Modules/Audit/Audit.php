@@ -2,6 +2,7 @@
 
 namespace App\Modules\Audit;
 
+use App\Modules\Support\OperatorStaff;
 use App\Modules\Tenancy\Exceptions\MissingTenantContext;
 use App\Modules\Tenancy\TenantContext;
 use App\Modules\Tenancy\TenantTransaction;
@@ -101,16 +102,20 @@ final class Audit
             ? $db->selectOne('select legal_entity_id, id from branches where tenant_id = ? order by id limit 1', [$context->tenantId])
             : (object) ['legal_entity_id' => $context->legalEntityId, 'id' => $context->branchId];
 
+        // An operator command records its staff member and server login (Q-193, Q-197).
+        $operator = app(OperatorStaff::class);
+
         $db->insert(
             'insert into audit_events (tenant_id, legal_entity_id, branch_id, actor_user_id, staff_user_id, device_id,
-                action, outcome, reason, subject_type, subject_id, before, after)
-             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)',
+                action, outcome, reason, subject_type, subject_id, before, after, server_login)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?)',
             [
                 $context->tenantId, $branch->legal_entity_id, $branch->id,
-                $actorUserId ?? $context->userId, $context->staffUserId, $context->deviceId,
+                $actorUserId ?? $context->userId, $context->staffUserId ?? $operator->staffUserId(), $context->deviceId,
                 $action, $outcome, $reason, $subjectType, $subjectId === null ? null : (string) $subjectId,
                 $before === null ? null : json_encode($before, JSON_THROW_ON_ERROR),
                 $after === null ? null : json_encode($after, JSON_THROW_ON_ERROR),
+                $operator->currentServerLogin(),
             ],
         );
     }

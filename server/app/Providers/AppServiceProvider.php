@@ -40,6 +40,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(TenantTransaction::class);
+        $this->app->singleton(\App\Modules\Support\OperatorStaff::class);
         $this->app->singleton(RolePermissions::class);
 
         // The audit log's second connection (AUD-1): the default connection's settings, so refusals
