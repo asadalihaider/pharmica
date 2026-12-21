@@ -132,6 +132,22 @@ class MonitorCommandTest extends TestCase
         $this->assertStringNotContainsString('licence lease ends', $this->pageText($other, $otherOwner, '/admin'), 'another store sees nothing');
     }
 
+    public function test_REC_5_manager_sees_only_own_branch_leases(): void
+    {
+        $acme = $this->makeTenant('acme');
+        $owner = $this->makeUser($acme, 'owner');
+        $manager = $this->makeUser($acme, 'manager');
+        $b2 = $this->fixture()->selectOne(
+            "insert into branches (tenant_id, legal_entity_id, code) values (?, ?, 'B2') returning id",
+            [$acme['tenant_id'], $acme['legal_entity_id']],
+        )->id;
+        $w7 = $this->makeDevice(['branch_id' => $b2] + $acme, 'W7');
+        $this->syncedAt($acme, $w7, CarbonImmutable::now()->subDays(12));
+
+        $this->assertStringContainsString('Counter W7', $this->pageText($acme, $owner, '/admin'), 'the owner sees every branch');
+        $this->assertStringNotContainsString('Counter W7', $this->pageText($acme, $manager, '/admin'), "a manager sees only their own branch's counters, as on the device screen");
+    }
+
     public function test_REC_5_lease_notice_hidden_from_cashier(): void
     {
         $acme = $this->makeTenant('acme');
