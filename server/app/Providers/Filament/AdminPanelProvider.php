@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\BillingNotice;
 use App\Filament\LeaseNotice;
 use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\BatchSearch;
@@ -103,6 +104,8 @@ class AdminPanelProvider extends PanelProvider
             ->authMiddleware([
                 Authenticate::class,
             ])
+            // Payment due or the store unpaid, for owners and managers (PRM-6, Q-221).
+            ->renderHook(PanelsRenderHook::CONTENT_START, fn () => app(BillingNotice::class)->render())
             // Counters whose licence lease ends within 3 days, for owners and managers (REC-5, Q-191, Q-206).
             ->renderHook(PanelsRenderHook::CONTENT_START, fn () => app(LeaseNotice::class)->render());
     }
