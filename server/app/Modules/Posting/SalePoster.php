@@ -79,6 +79,7 @@ final class SalePoster
         $override = fn (object $line): bool => $document->schema_version >= 2 && is_string($line->approval_ref ?? null)
             && $this->approvals->useStockOverride($db, $row, $line->approval_ref, (int) $documentRow->id);
         $billLines = $this->postLines($db, $row, $documentRow, $body->lines, $flags, $sellThrough, $override);
+        $this->flagCatalog($db, $row, $body, $flags);
         $this->flagExpiry($db, $row, $document, $billLines, $flags);
 
         $tendered = 0;
@@ -311,9 +312,8 @@ final class SalePoster
 
     /**
      * A known product posts as itself. An unknown product posts against the suspense product
-     * with UNKNOWN_PRODUCT (TXN-1). A provisional item posts against the suspense product with
-     * no flag until the CAT slice; its client_uuid and scan code or name stay traceable through
-     * source_line_id and the inbox's raw bytes (Q-038, Q-040).
+     * with UNKNOWN_PRODUCT (TXN-1). A provisional item posts against the suspense product (Q-038),
+     * flagged by flagCatalog (CAT-3).
      *
      * @param  list<array{0: ?string, 1: string, 2: ?array}>  $flags
      */
@@ -330,6 +330,55 @@ final class SalePoster
         }
 
         return $db->selectOne('select id from products where is_suspense')->id;
+    }
+
+    /**
+     * Catalog flags on a sale's lines (CAT-3; Q-214, Q-215; flags.md). A line of a catalog product
+     * with no concept is UNLINKED_PRODUCT. A provisional line is PROVISIONAL_ITEM, and also
+     * PROVISIONAL_NAME_ONLY without a scan code; it still posts against the suspense product as
+     * sent, even when its scan code now names a catalog pack (`matches_product_id`). Each
+     * provisional item joins the linking queue, once per open scan code or store and name.
+     *
+     * @param  list<array{0: ?string, 1: string, 2: ?array}>  $flags
+     */
+    private function flagCatalog(Connection $db, object $row, object $body, array &$flags): void
+    {
+        foreach ($body->lines as $line) {
+            if ($line->item->kind === 'product') {
+                $product = $db->selectOne('select concept_id, is_suspense from products where id = ?', [(int) $line->item->product_id]);
+
+                if ($product !== null && $product->concept_id === null && ! $product->is_suspense) {
+                    $flags[] = [$line->line_id, 'UNLINKED_PRODUCT', ['product_id' => (int) $line->item->product_id]];
+                }
+
+                continue;
+            }
+
+            $scanCode = isset($line->item->scan_code) ? (string) $line->item->scan_code : null;
+            $name = isset($line->item->name) ? (string) $line->item->name : null;
+            $matches = $scanCode === null ? null : $db->selectOne(
+                'select k.product_id from packs k join products p on p.id = k.product_id
+                 where k.gtin = ? and not p.is_suspense order by k.id limit 1',
+                [$scanCode],
+            )?->product_id;
+
+            $flags[] = [$line->line_id, 'PROVISIONAL_ITEM', [
+                'client_uuid' => (string) $line->item->client_uuid,
+                'scan_code' => $scanCode,
+                'name' => $name,
+                'quantity_base_units' => (int) $line->quantity_base_units,
+                'pack_mrp_paisa' => (int) $line->pack_mrp_paisa,
+                'matches_product_id' => $matches === null ? null : (int) $matches,
+            ]];
+            if ($scanCode === null) {
+                $flags[] = [$line->line_id, 'PROVISIONAL_NAME_ONLY', ['name' => $name]];
+            }
+
+            $db->statement(
+                'select queue_provisional_item(?, ?, ?::uuid, ?, ?)',
+                [$row->branch_id, (int) $body->cashier_user_id, (string) $line->item->client_uuid, $scanCode, $name],
+            );
+        }
     }
 
     /**
