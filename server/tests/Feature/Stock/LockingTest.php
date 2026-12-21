@@ -82,7 +82,8 @@ class LockingTest extends TestCase
     public function test_STK_9_overlapping_multi_line_documents_never_deadlock(): void
     {
         $other = $this->makeDevice($this->acme, 'W2');
-        $this->slowInserts('stock_movements');
+        // Slow enough to overlap, short enough that the waiting one stays under the lock timeout.
+        $this->slowInserts('stock_movements', 0.4);
 
         try {
             // The same two products in opposite line orders, posted at the same time.
