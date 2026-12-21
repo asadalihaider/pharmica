@@ -43,10 +43,12 @@ class BackupScriptsTest extends TestCase
         if (self::$root !== null) {
             foreach (['data', 'restore'] as $dir) {
                 if (is_dir(self::$root.'/'.$dir.'/base')) {
-                    self::run([self::$pgBin.'/pg_ctl', '-D', self::$root.'/'.$dir, '-m', 'immediate', 'stop'], allowFailure: true);
+                    self::exec([self::$pgBin.'/pg_ctl', '-D', self::$root.'/'.$dir, '-m', 'immediate', 'stop'], allowFailure: true);
                 }
             }
-            self::run(['rm', '-rf', self::$root]);
+            if (getenv('OPS_KEEP') === false) {
+                self::exec(['rm', '-rf', self::$root]);
+            }
             self::$root = null;
         }
 
@@ -71,23 +73,24 @@ class BackupScriptsTest extends TestCase
         file_put_contents("{$root}/pgbackrest.conf", strtr(file_get_contents("{$ops}/pgbackrest.conf.template"), $replace));
         file_put_contents("{$root}/backup.conf", strtr(file_get_contents("{$ops}/postgresql.backup.conf.template"), $replace));
 
-        self::run([self::$pgBin.'/initdb', '-D', "{$root}/data", '-U', 'postgres', '--auth=trust', '--no-instructions']);
-        file_put_contents("{$root}/data/postgresql.conf", "\nport = ".self::PORT."\nunix_socket_directories = '{$root}'\nlisten_addresses = ''\ninclude '{$root}/backup.conf'\n", FILE_APPEND);
-        self::run([self::$pgBin.'/pg_ctl', '-D', "{$root}/data", '-l', "{$root}/log/postgres.log", '-w', 'start']);
-        self::run(['pgbackrest', '--config='.$root.'/pgbackrest.conf', '--stanza=pharmica', 'stanza-create']);
+        self::exec([self::$pgBin.'/initdb', '-D', "{$root}/data", '-U', 'postgres', '--auth=trust', '--no-instructions']);
+        file_put_contents("{$root}/data/postgresql.conf", "\nport = ".self::PORT."\nunix_socket_directories = '{$root}'\nlisten_addresses = ''\ncheckpoint_timeout = 30s\ninclude '{$root}/backup.conf'\n", FILE_APPEND);
+        self::exec([self::$pgBin.'/pg_ctl', '-D', "{$root}/data", '-l', "{$root}/log/postgres.log", '-w', 'start']);
+        self::exec(['pgbackrest', '--config='.$root.'/pgbackrest.conf', '--stanza=pharmica', 'stanza-create']);
         self::sql('create table drill (id int primary key, note text)');
 
         // The Netrex backup key pair; restores use a copy of the private key, which the server never holds.
-        self::run(['gpg', '--homedir', "{$root}/gnupg", '--batch', '--passphrase', '', '--quick-generate-key', 'Netrex backups <backups@netrex.example>', 'default', 'default', 'never']);
+        self::exec(['gpg', '--homedir', "{$root}/gnupg", '--batch', '--passphrase', '', '--quick-generate-key', 'Netrex backups <backups@netrex.example>', 'default', 'default', 'never']);
         mkdir("{$root}/gnupg-public", 0700);
-        $public = self::run(['gpg', '--homedir', "{$root}/gnupg", '--armor', '--export', 'backups@netrex.example']);
+        $public = self::exec(['gpg', '--homedir', "{$root}/gnupg", '--armor', '--export', 'backups@netrex.example']);
         $import = new Process(['gpg', '--homedir', "{$root}/gnupg-public", '--batch', '--import']);
         $import->setInput($public);
-        $import->mustRun();
+        $import->run(); // gpg may exit 2 only because no agent is running; the listing below is what counts.
+        self::exec(['gpg', '--homedir', "{$root}/gnupg-public", '--batch', '--list-keys', 'backups@netrex.example']);
     }
 
     /** @param list<string> $command */
-    private static function run(array $command, array $env = [], bool $allowFailure = false): string
+    private static function exec(array $command, array $env = [], bool $allowFailure = false): string
     {
         $process = new Process($command, null, ['LC_ALL' => 'en_US.UTF-8'] + $env, null, 180);
         $allowFailure ? $process->run() : $process->mustRun();
@@ -97,7 +100,7 @@ class BackupScriptsTest extends TestCase
 
     private static function sql(string $sql, int $port = self::PORT, string $database = 'postgres'): string
     {
-        return trim(self::run([self::$pgBin.'/psql', '-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1', '-h', self::$root, '-p', (string) $port, '-U', 'postgres', '-d', $database, '-c', $sql]));
+        return trim(self::exec([self::$pgBin.'/psql', '-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1', '-h', self::$root, '-p', (string) $port, '-U', 'postgres', '-d', $database, '-c', $sql]));
     }
 
     /** The scripts' environment: this cluster, the test database's host_status as the owner role. */
@@ -159,8 +162,10 @@ class BackupScriptsTest extends TestCase
         $before = $this->archivedCount();
         self::sql("insert into drill values (1000, 'quiet write')");
 
-        // No pg_switch_wal(): the timeout alone must ship the segment within about a minute.
-        $this->assertTrue($this->waitFor(fn () => $this->archivedCount() > $before, 90), 'a segment was archived within 90 seconds');
+        // No pg_switch_wal(): the timeout alone must ship the segment. The checkpointer starts during
+        // startup recovery and first sleeps a whole checkpoint_timeout (30 s on this test cluster,
+        // 5 minutes by default) before it honours archive_timeout, so allow both.
+        $this->assertTrue($this->waitFor(fn () => $this->archivedCount() > $before, 120), 'a segment was archived within 120 seconds');
         $this->assertSame('0', self::sql('select failed_count from pg_stat_archiver'));
     }
 
@@ -183,13 +188,13 @@ class BackupScriptsTest extends TestCase
         $restore = $this->script('restore-pitr.sh', [$restoreDir, '--time', $target]);
         $this->assertSame(0, $restore->getExitCode(), $restore->getErrorOutput());
 
-        self::run([self::$pgBin.'/pg_ctl', '-D', $restoreDir, '-l', self::$root.'/log/restore.log', '-w', '-t', '120',
+        self::exec([self::$pgBin.'/pg_ctl', '-D', $restoreDir, '-l', self::$root.'/log/restore.log', '-w', '-t', '120',
             '-o', '-p '.self::RESTORE_PORT.' -c archive_mode=off', 'start']);
         $this->assertTrue($this->waitFor(fn () => self::sql('select pg_is_in_recovery()', self::RESTORE_PORT) === 'f', 60), 'recovery finished and promoted');
 
         $this->assertSame('1', self::sql('select string_agg(id::text, \',\' order by id) from drill where id < 1000', self::RESTORE_PORT));
 
-        self::run([self::$pgBin.'/pg_ctl', '-D', $restoreDir, '-m', 'fast', 'stop']);
+        self::exec([self::$pgBin.'/pg_ctl', '-D', $restoreDir, '-m', 'fast', 'stop']);
     }
 
     public function test_REC_2_encrypted_dump_round_trip(): void
