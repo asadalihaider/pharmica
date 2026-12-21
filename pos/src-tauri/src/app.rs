@@ -14,9 +14,9 @@ use crate::transport::HttpTransport;
 use crate::{
     Bill, BillDetail, BillDiscount, Cashier, CatalogPack, ClockCheck, CompletedKhataPayment,
     CompletedPayout, CompletedRefund, CustomerInput, CustomerRow, CustomerSummary, ExchangeCredit,
-    FoundBill, Identity, KhataPaymentInput, NoBillReturnInput, PayoutInput, Pos, PromoCode,
-    ReturnInput, ReturnLineInput, SaleInput, SaleLineInput, Shift, ShiftClosing, ShiftSummary,
-    TenderInput, TodaySales,
+    FoundBill, Identity, KhataPaymentInput, NoBillReturnInput, PayoutInput, PickBatch, Pos,
+    PromoCode, ReturnInput, ReturnLineInput, SaleInput, SaleLineInput, Shift, ShiftClosing,
+    ShiftSummary, TenderInput, TodaySales,
 };
 
 type Shell = Arc<Mutex<Pos>>;
@@ -160,6 +160,18 @@ async fn with_shell<T: Send + 'static>(
 #[tauri::command]
 async fn catalog(shell: tauri::State<'_, Shell>) -> Result<Vec<CatalogPack>, String> {
     with_shell(shell.inner().clone(), |pos| pos.catalog()).await
+}
+
+/// The product's batches for the counter's pick, soonest expiry first (SAF-1, Q-204).
+#[tauri::command]
+async fn batches_for_pick(
+    shell: tauri::State<'_, Shell>,
+    product_id: i64,
+) -> Result<Vec<PickBatch>, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.batches_for_pick(product_id)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -643,6 +655,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             catalog,
+            batches_for_pick,
             complete_sale,
             bills,
             reprint,
