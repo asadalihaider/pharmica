@@ -5,6 +5,7 @@ namespace App\Modules\Sync;
 use App\Modules\Devices\RecoveryKeys;
 use App\Modules\Stock\BatchFacts;
 use App\Modules\Stock\ShelfEstimate;
+use App\Modules\Tenancy\StoreBilling;
 use App\Modules\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 
@@ -50,7 +51,7 @@ final class StateFeed
     /**
      * Must run inside the device's tenant transaction.
      *
-     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>, recovery_public_key: string, lease_public_key: string, max_discount_percent: int, store_name: string, offline_refund_cap_paisa: int, return_window_days: int, branch_code: string, sell_through: bool, expiry_margin_days: int, lease: array{bytes: string, signature: string}}
+     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>, recovery_public_key: string, lease_public_key: string, max_discount_percent: int, store_name: string, offline_refund_cap_paisa: int, return_window_days: int, branch_code: string, sell_through: bool, expiry_margin_days: int, lease: array{bytes: string, signature: string}, store_unpaid: bool}
      */
     public function pull(TenantContext $device, ?string $cursor): array
     {
@@ -90,6 +91,8 @@ final class StateFeed
             // The store's expiry margin for the counter's batch question (SAF-1, Q-190, Q-200).
             'expiry_margin_days' => (int) DB::selectOne('select expiry_margin_days from tenants where id = ?', [$device->tenantId])->expiry_margin_days,
             'lease' => $this->leases->issue($device),
+            // While true the counter refuses new sales and pay-outs (PRM-6, Q-219).
+            'store_unpaid' => app(StoreBilling::class)->unpaid($device->tenantId),
         ];
     }
 

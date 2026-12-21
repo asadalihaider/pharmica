@@ -3,6 +3,7 @@
 namespace App\Modules\Users;
 
 use App\Modules\Audit\Audit;
+use App\Modules\Tenancy\StoreBilling;
 use App\Modules\Tenancy\TenantContext;
 use App\Modules\Users\Exceptions\ApprovalRefused;
 use Illuminate\Database\Connection;
@@ -23,6 +24,7 @@ final class Approvals
         private readonly ProfileLimits $limits,
         private readonly RolePermissions $permissions,
         private readonly Audit $audit,
+        private readonly StoreBilling $billing,
     ) {}
 
     /**
@@ -71,6 +73,11 @@ final class Approvals
         $approverId = $request['approver_user_id'];
 
         $audited = ['action' => $request['action'], 'started_by_user_id' => $request['started_by_user_id']];
+
+        // An approval is for a new return or void: refused while the store is unpaid (PRM-6, Q-219).
+        if ($this->billing->unpaid($device->tenantId)) {
+            throw new ApprovalRefused(403, 'store_unpaid', 'This store is unpaid: new entries are blocked.');
+        }
 
         if (! $this->limits->allows($device->tenantId, $approverId, (int) $device->deviceId)) {
             $this->audit->refused('approval', 'too_many_attempts', after: $audited);
