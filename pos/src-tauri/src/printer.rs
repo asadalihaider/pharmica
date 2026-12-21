@@ -11,6 +11,9 @@ pub struct ReceiptLine {
     pub name: String,
     pub quantity_base_units: i64,
     pub amount_paisa: i64,
+    /// The batch sold, when known, as `(number, expiry YYYY-MM-DD)`: printed under the line so a
+    /// wrong pick is visible to the customer (SAF-1, Q-190).
+    pub batch: Option<(String, String)>,
 }
 
 /// What the receipt shows. The date is the shift's business date, which is the date the cashier
@@ -58,6 +61,14 @@ pub fn escpos(receipt: &Receipt, kick_drawer: bool) -> Vec<u8> {
             rupees(line.amount_paisa)
         );
         out.extend_from_slice(text.as_bytes());
+        if let Some((number, expiry)) = &line.batch {
+            let month = format!(
+                "{}/{}",
+                expiry.get(5..7).unwrap_or_default(),
+                expiry.get(0..4).unwrap_or_default()
+            );
+            out.extend_from_slice(format!("  Batch {} Exp {month}\n", ascii(number)).as_bytes());
+        }
     }
     if receipt.discount_paisa > 0 {
         out.extend_from_slice(
