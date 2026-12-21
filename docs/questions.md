@@ -1368,6 +1368,7 @@ Options (Claude). Recommended first.
 (c) As (a), with the cap per business day per branch instead of per shift (needs the counter to know other counters' lines).
 Answer (owner, 2026-12-21): (a).
 Status: answered 2026-12-21 by the owner. Built in slice 18.
+Note (Claude, slice 18): the counter sends a provisional line with rx `capture_level` `none`, as it sends every line until slice 22b builds rx capture, not `acknowledgement`. The cap is per shift, and a shift is one counter's.
 
 ## Q-215 CAT-3: "listed for the owner daily", and linking a provisional item later
 Question (Claude, slice 18, 2026-12-21): CAT-3 lists name-only items for the owner daily and links provisional items later. Q-040 already traces each provisional line through `source_line_id` and the inbox's raw bytes.
@@ -1377,6 +1378,7 @@ Options (Claude). Recommended first.
 (c) The page only, and provisional items are never queued for Netrex.
 Answer (owner, 2026-12-21): (a).
 Status: answered 2026-12-21 by the owner. Built in slice 18.
+Note (Claude, slice 18): the audit digest is weekly by default (slice 15), so its line counts the name-only items sold over the digest's days: "Items sold by name only, not in the catalog: N". The page lists the latest 200 provisional lines, newest first, with no date filter.
 
 ## Q-216 CAT-3: "linked before go-live" for each pilot store
 Question (Claude, slice 18, 2026-12-21): there is no go-live flag or date in the system; STK-7 uses "go-live" for the first sale or receipt.
