@@ -27,11 +27,11 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 14 | Reports and reconciliation | merged (asadalihaider/pharmica#20) | 16fae9c |
 | 15 | Users, permissions and audit | merged (asadalihaider/pharmica#21) | df91716 |
 | 21 | Rule coverage | merged (asadalihaider/pharmica#24) | ed9bbf0 |
-| 22a | Batch pick and expiry block | questions Q-199 to Q-204 open; waiting for the owner | |
+| 22a | Batch pick and expiry block | built; waiting for the owner's test on the dev server | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 22a (branch `slice-22a-batch-pick-expiry`, base ed9bbf0; stopped for the owner's answers to Q-199 to Q-204, then rules, contracts, plan and tests). Then 16, 17, 18 and 20, with 19 in parallel (order agreed 2026-12-20 after an outside review; docs/slices.md). Q-189 to Q-193 are answered (owner, 2026-12-20); each slice changes its rules first. The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 22a (branch `slice-22a-batch-pick-expiry`, base ed9bbf0; built and tested; the owner tests on the dev server, then Claude pushes and opens the PR). Then 16, 17, 18 and 20, with 19 in parallel (order agreed 2026-12-20 after an outside review; docs/slices.md). Q-189 to Q-193 are answered (owner, 2026-12-20); each slice changes its rules first. The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -1754,5 +1754,23 @@ Counter (vitest, `src/BatchPick.test.tsx`, `src/gs1.test.ts`):
 - `test_SAF_1_not_in_this_list_adds_line`
 - `test_STK_2_gs1_scan_sets_batch`
 - `test_STK_2_gs1_parse_month_end_and_separator`
+
+Manual acceptance pending (Windows): a real DataMatrix scanner sends the group separator; batch and expiry print legibly on the thermal receipt.
+
+#### Result
+
+Built 2026-12-21. All tests named in the test list pass, with no change to their meaning: one rustfmt-only test commit ("Slice 22a tests (fix 1)").
+
+- Server: `composer test` 483 passed; `pint --test`, `rules:check` (48 required rules, SAF-1 now among them) and `migrations:checksums --check` clean.
+- Shell: `cargo test` all suites pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` clean.
+- Counter: `npm test` 92 passed (26 files); `tsc --noEmit` clean.
+
+Notes:
+- Existing shell tests that build `SaleLineInput` gained `batch: None` (a new field; no other change).
+- Exchanges price their new lines through the same path, so the batch question and the expiry block apply to them too; the server raises the expiry flags on sales only (flags.md).
+- The receipt reprint shows the batch from the held document.
+- The Urdu texts for the new screen words are drafts, like the rest, for the owner to check.
+
+For the owner on the dev server: switch on "Batches at receiving", receive a product with a batch expiring within the margin, then on the counter add it (the pick opens; an expired batch cannot be chosen; "Not in this list" sells and the web review list shows `BATCH_NOT_CONFIRMED`), and set the margin on the Store screen.
 
 Manual acceptance pending (Windows): a real DataMatrix scanner sends the group separator; batch and expiry print legibly on the thermal receipt.
