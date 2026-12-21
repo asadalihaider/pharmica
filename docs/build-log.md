@@ -1794,7 +1794,8 @@ Branch: `slice-16a-monitoring-backups`, base commit 50d2efd (main after PR #25).
 
 Rules first: REC-5 gains the Q-191 alerts (reconciliation differences in product quantity and khata; leases ending within 3 days, shown to the store too; the uptime check outside the hosting provider, which is built in 16b). Registry: REC-5 `required`; REC-2 stays `not_yet # slice 16b`.
 
-Server (`App\Modules\Monitoring`, no new tables):
+Server (`App\Modules\Monitoring`):
+- **Migration `000035`:** `host_status` (core-tables.md 19g; Q-210), written by the owner role, read by the app role.
 - **Checks**, one class each, returning ok or a failure with a message: `DatabaseHealth`, `WalArchiveAge`, `BackupFreshness` and `HostReports` (from `host_status`), `QueueBacklog`, `InboxBacklog`, `ReviewQueueGrowth`, `DiskUsage` (from `host_status`), `FailedJobs`, `UnsyncedCounters`, `ReconciliationDifferences`, `LeasesEndingSoon`. Store-level checks run per tenant through `TenantTransaction`. Limits in `config/monitoring.php` (Q-207).
 - **`monitor:check`**, scheduled every 5 minutes: runs the checks, emails `MONITOR_ALERT_EMAIL` when a check starts failing, every 6 hours while it fails, and once when it clears; state in the cache (Q-206).
 - **`LeaseWarnings`** (Sync): counters of the store whose lease ends within 3 days; a notice on Store settings for owners and managers.
