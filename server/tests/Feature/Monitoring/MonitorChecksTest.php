@@ -159,6 +159,23 @@ class MonitorChecksTest extends TestCase
         $this->assertArrayHasKey('queue_backlog', $this->failures());
     }
 
+    public function test_REC_5_unreachable_queue_alerts_and_failed_jobs_still_checked(): void
+    {
+        $this->app->instance(QueueSize::class, new class extends QueueSize
+        {
+            public function size(): int
+            {
+                throw new \RedisException('Connection refused');
+            }
+        });
+        app('queue.failer')->log('redis', 'default', json_encode(['uuid' => (string) Str::uuid(), 'displayName' => 'Probe']), new \RuntimeException('boom'));
+
+        $failures = $this->failures();
+        $this->assertArrayHasKey('queue_backlog', $failures);
+        $this->assertStringContainsString('Connection refused', $failures['queue_backlog']);
+        $this->assertArrayHasKey('failed_jobs', $failures);
+    }
+
     public function test_REC_5_inbox_pending_over_10_minutes_alerts(): void
     {
         $this->inboxRow($this->acme, $this->device, 1, 'pending', CarbonImmutable::now()->subMinutes(9));

@@ -6,6 +6,7 @@ use App\Modules\Monitoring\Mail\MonitorAlert;
 use App\Modules\Monitoring\Monitor;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Mail;
 use Tests\Support\CostingFixtures;
 use Tests\Support\MonitoringFixtures;
@@ -108,6 +109,28 @@ class MonitorCommandTest extends TestCase
         $this->check();
         $this->assertSame(['disk:db1'], array_keys($this->sent()[2]->started), 'failing again starts anew');
         $this->assertSame(['queue_backlog'], array_keys($this->sent()[2]->cleared));
+    }
+
+    public function test_REC_5_alerts_still_sent_when_redis_is_down(): void
+    {
+        // The app's cache is Redis, and Redis is down: the monitor keeps its state in the file cache.
+        config()->set('database.redis.cache.port', 1);
+        config()->set('database.redis.default.port', 1);
+        config()->set('cache.default', 'redis');
+        config()->set('cache.stores.file.path', $dir = sys_get_temp_dir().'/monitor-cache-'.bin2hex(random_bytes(4)));
+        config()->set('monitoring.cache_store', 'file');
+        $this->app->forgetInstance('cache');
+        $this->app->forgetInstance('cache.store');
+        $this->app->forgetInstance('redis');
+
+        $this->now = ['check:Queues' => 'The Queues check could not run: Connection refused'];
+        $this->check();
+        $this->check();
+
+        $this->assertCount(1, $this->sent(), 'sent once; the state survived between runs without Redis');
+        $this->assertSame(['check:Queues'], array_keys($this->sent()[0]->started));
+
+        (new Filesystem)->deleteDirectory($dir);
     }
 
     public function test_REC_5_store_sees_leases_ending_soon(): void
