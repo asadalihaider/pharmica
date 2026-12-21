@@ -2,11 +2,13 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\BillingNotice;
 use App\Filament\LeaseNotice;
 use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\BatchSearch;
 use App\Filament\Pages\DailyReport;
 use App\Filament\Pages\DistributorDues;
+use App\Filament\Pages\ExportData;
 use App\Filament\Pages\KhataReport;
 use App\Filament\Pages\NewItemsSold;
 use App\Filament\Pages\PermissionsPage;
@@ -68,6 +70,7 @@ class AdminPanelProvider extends PanelProvider
                 DistributorDues::class,
                 ReconciliationPage::class,
                 NewItemsSold::class, // owner and manager (CAT-3, Q-215)
+                ExportData::class, // owner only, paid or unpaid (PRM-6, Q-220)
                 PermissionsPage::class, // owner only (Q-186)
                 SupportAccessPage::class, // owner only (Q-187)
             ])
@@ -103,6 +106,8 @@ class AdminPanelProvider extends PanelProvider
             ->authMiddleware([
                 Authenticate::class,
             ])
+            // Payment due or the store unpaid, for owners and managers (PRM-6, Q-221).
+            ->renderHook(PanelsRenderHook::CONTENT_START, fn () => app(BillingNotice::class)->render())
             // Counters whose licence lease ends within 3 days, for owners and managers (REC-5, Q-191, Q-206).
             ->renderHook(PanelsRenderHook::CONTENT_START, fn () => app(LeaseNotice::class)->render());
     }

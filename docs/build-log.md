@@ -28,11 +28,13 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 15 | Users, permissions and audit | merged (asadalihaider/pharmica#21) | df91716 |
 | 21 | Rule coverage | merged (asadalihaider/pharmica#24) | ed9bbf0 |
 | 22a | Batch pick and expiry block | merged (asadalihaider/pharmica#25) | 50d2efd |
-| 16a | Monitoring, backup scripts and runbook | tested by the owner on the dev server; PR open, waiting for review and merge | |
+| 16a | Monitoring, backup scripts and runbook | merged (asadalihaider/pharmica#26) | |
+| 18 | Catalog linking and provisional items | merged (asadalihaider/pharmica#27) | 5c2f90f |
+| 20 | Unpaid stores | tested by the owner on the dev server; PR open, waiting for review and merge | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 16a (branch `slice-16a-monitoring-backups`, base 50d2efd; tested by the owner on the dev server 2026-12-21; PR open, waiting for the owner's review and merge). Then 18 and 20; 16b and 17 once the VPS is bought (Q-205, 2026-12-21); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 20 (branch `slice-20-unpaid-stores`, base 5c2f90f; tested by the owner on the dev server 2026-12-21; PR open, waiting for the owner's review and merge). Then 16b and 17 once the VPS is bought (Q-205, 2026-12-21); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -1958,3 +1960,81 @@ Built 2026-12-21. Server suite 539 passed; POS vitest 98 passed; cargo tests all
 
 Manual acceptance pending: the "New item" dialog with a real barcode scanner on Windows, and the provisional line on the printed receipt.
 
+
+### Slice 20: Unpaid stores (PRM-6; Q-218 to Q-221)
+
+Branch: `slice-20-unpaid-stores`, base commit 5c2f90f (main after PR #27). Built in the main session (Q-157).
+
+#### What the survey found
+
+- `tenants.paid_through_date` and `tenants:paid-through <slug> <date> --staff` exist (Q-078, Q-110, Q-193); `LeaseIssuer` ends leases at the paid-through date plus `LICENCE_GRACE_DAYS`; `LeaseWarnings::storeLapsed()` already tells whether a store is past it. No billing status column.
+- Every back-office document goes through `Stock\BackOfficeDocument::create`.
+- `/sync/documents` accepts every valid document; `/approvals` authorises counter returns and voids online.
+- The counter blocks new sales and pay-outs once its lease lapses at a shift close (SYN-4); nothing tells it the store is unpaid.
+- Nothing exports a store's data.
+- Registry: PRM-6 `not_yet # slice 20`.
+
+#### Plan
+
+Q-218 to Q-221 answered (a) by the owner, 2026-12-21. No new tables, columns or dependencies.
+
+Contracts first: core-tables.md defines "unpaid" and what it refuses under `tenants`; sync-api.yaml adds `store_unpaid` (required) to StateResponse and DocumentBatchResult and the 403 `store_unpaid` to `/approvals`. Registry: PRM-6 `required`.
+
+Server:
+- **`Tenancy\StoreBilling`:** `unpaid()` and `notice()` for the current tenant from `paid_through_date` and `LeaseIssuer::expiresAt`; `refuseIfUnpaid()` throws `Tenancy\Exceptions\StoreUnpaid`.
+- **Back-office documents:** `BackOfficeDocument::create` calls `refuseIfUnpaid()`, so supplier invoices, quick-receive, counts and opening stock, supplier returns and payments and quarantine are refused. A Livewire exception listener turns `StoreUnpaid` into a danger notification. Master data stays editable.
+- **Sync:** `/sync/documents` unchanged (every document accepted); `store_unpaid` in both responses; `/approvals` refuses with 403 `store_unpaid`.
+- **Banner:** `BillingNotice` on every back-office page for owners and managers (due, then unpaid).
+- **Export data page** (owner only, paid or unpaid): CSV downloads of products with stock on hand, customers with khata balances, suppliers with dues, and sales lines and purchase lines for a date range; each an audit event `export.<dataset>`.
+
+Counter: `store_unpaid` from each state and documents response kept in the device database (absent: unchanged); `admit_new_document` refuses new sales and pay-outs with `store_unpaid`; status carries it; the sale screen shows "Store unpaid: new sales are blocked. Syncing still works." and disables Pay (Urdu too).
+
+#### Test list
+
+Server (`tests/Feature/Billing/UnpaidStoreTest.php`):
+- `test_PRM_6_unpaid_from_end_of_paid_through_plus_grace`
+- `test_PRM_6_null_paid_through_is_never_unpaid`
+- `test_PRM_6_unpaid_store_refuses_back_office_documents`
+- `test_PRM_6_refusal_shown_on_supplier_invoice_page`
+- `test_PRM_6_master_data_stays_editable`
+- `test_PRM_6_new_paid_through_date_lifts_read_only`
+- `test_PRM_6_pending_bills_still_sync_and_post`
+- `test_PRM_6_sync_responses_carry_store_unpaid`
+- `test_PRM_6_approvals_refused_when_unpaid`
+- `test_PRM_6_payment_due_banner_during_grace`
+- `test_PRM_6_unpaid_banner_once_unpaid`
+
+Server (`tests/Feature/Billing/ExportDataTest.php`):
+- `test_PRM_6_export_products_with_stock`
+- `test_PRM_6_export_customers_with_khata_balances`
+- `test_PRM_6_export_suppliers_with_dues`
+- `test_PRM_6_export_sales_lines_for_date_range`
+- `test_PRM_6_export_purchase_lines_for_date_range`
+- `test_PRM_6_export_works_when_unpaid`
+- `test_PRM_6_only_owner_can_export`
+- `test_PRM_6_each_export_is_audited`
+
+Counter (cargo, `tests/unpaid.rs`):
+- `test_PRM_6_unpaid_response_blocks_new_sales`
+- `test_PRM_6_paid_response_lifts_the_block`
+- `test_PRM_6_pending_bills_sync_while_unpaid`
+- `test_PRM_6_response_without_field_leaves_state`
+
+Counter (vitest, `src/Unpaid.test.tsx`):
+- `test_PRM_6_unpaid_banner_shown_and_pay_disabled`
+
+#### Result
+
+Built 2026-12-21. Server suite 558 passed; POS vitest 99 passed; cargo tests all pass; Pint, `rules:check` (51 required rules, PRM-6 now required), migration checksums, `tsc`, `cargo fmt` and `clippy -D warnings` clean. No migration, table, column or dependency added.
+
+- `Tenancy\StoreBilling` (`unpaid`, `refuseIfUnpaid`, `notice`), using the new `LeaseIssuer::graceEnds`, so the web and the leases end at the same instant. `Tenancy\Exceptions\StoreUnpaid`.
+- `BackOfficeDocument::create` refuses while unpaid; a Livewire `exception` listener shows the refusal as a danger notification. Each poster already runs in its own savepoint, so nothing is half-written.
+- `store_unpaid` in `/sync/state` and `/sync/documents`; `/approvals` answers 403 `store_unpaid`. `/sync/documents` still accepts every document.
+- `BillingNotice` banner (owners and managers); Setup > Export data (owner): `Tenancy\DataExport` CSVs of products, customers, suppliers, sales lines and purchase lines, every branch, audit event `export.<dataset>`. Text cells starting like a spreadsheet formula get a leading apostrophe.
+- Counter: `store_unpaid` kept in the device database from each response (absent: unchanged); `admit_new_document` refuses with `Error::StoreUnpaid`; status carries it; the sale screen shows "Store unpaid: new sales are blocked. Syncing still works." (Urdu too) and disables Pay.
+- Runbook-operations section 8: billing and unpaid stores.
+- Test fix 1: Pint quote style in `ExportDataTest`.
+
+Owner's dev test (2026-12-21): passed. Steps: set a store's paid-through date to yesterday and see the "Payment due" banner; set it 8+ days back and check that a supplier invoice is refused, a customer edit still saves, a counter sale syncs but the counter then blocks Pay with the unpaid banner, and Export data downloads each CSV; then set a future date and check everything works again.
+
+Manual acceptance pending: the unpaid banner and blocked Pay on the Windows counter.

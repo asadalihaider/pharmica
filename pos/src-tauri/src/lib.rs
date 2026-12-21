@@ -61,6 +61,8 @@ pub enum Error {
     /// The licence lease lapsed at a shift close: no new sales or pay-outs until a sync renews it
     /// (SYN-4).
     LeaseLapsed,
+    /// The last sync said the store is unpaid (PRM-6, Q-219).
+    StoreUnpaid,
     /// The POS is locked until a cashier enters their PIN (SYN-7).
     Locked,
     /// The user who unlocked the POS may not do this, such as a cashier setting the journal
@@ -117,6 +119,10 @@ impl fmt::Display for Error {
             Error::LeaseLapsed => write!(
                 f,
                 "the licence lease has lapsed: sync with the server to sell again"
+            ),
+            Error::StoreUnpaid => write!(
+                f,
+                "this store is unpaid: new sales are blocked; syncing still works"
             ),
             Error::Locked => write!(f, "the POS is locked: enter a cashier PIN"),
             Error::Forbidden(e) => write!(f, "not allowed: {e}"),

@@ -133,6 +133,8 @@ struct Status {
     /// The journal is on the counter's own disk (Q-140).
     journal_same_volume: bool,
     lease_lapsed: bool,
+    /// The last sync said the store is unpaid: new sales and pay-outs are refused (PRM-6, Q-219).
+    store_unpaid: bool,
     /// Documents held that the server has not acknowledged (SYN-5).
     bills_waiting: i64,
     /// The store's bill discount limit, a whole percent (PRM-2, Q-127).
@@ -553,6 +555,7 @@ async fn status(shell: tauri::State<'_, Shell>) -> Result<Status, String> {
             journal_status_since: journal.since,
             journal_same_volume: journal.same_volume,
             lease_lapsed: pos.lease_lapsed()?,
+            store_unpaid: pos.store_unpaid()?,
             bills_waiting: pos.documents_waiting()?,
             max_discount_percent: pos.max_discount_percent()?,
             journal_folder: pos.journal_folder()?,

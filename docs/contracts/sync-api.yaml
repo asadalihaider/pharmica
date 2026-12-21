@@ -189,7 +189,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: "`wrong_pin` (as /users/profile) or `not_permitted` (the approver's role lacks the permission)"
+          description: "`wrong_pin` (as /users/profile), `not_permitted` (the approver's role lacks the permission) or `store_unpaid` (the store is unpaid, PRM-6, Q-219)"
           x-rule: [PRM-2, SYN-7]
           content:
             application/json:
@@ -489,11 +489,15 @@ components:
       allOf:
         - $ref: "#/components/schemas/ServerMeta"
         - type: object
-          required: [results, lease]
+          required: [results, lease, store_unpaid]
           properties:
             lease:
               $ref: "#/components/schemas/Lease"
               x-rule: [SYN-4]
+            store_unpaid:
+              type: boolean
+              description: True while the store is unpaid (core-tables.md tenants; Q-218, Q-219). While the last response said true, the counter refuses new sales and pay-outs; closing, syncing and viewing still work. A response without it leaves the counter's state as it was.
+              x-rule: [PRM-6]
             results:
               type: array
               items:
@@ -562,7 +566,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/ServerMeta"
         - type: object
-          required: [cursor, full, changes, posted_through, recovery_public_key, lease_public_key, lease, max_discount_percent, store_name, offline_refund_cap_paisa, return_window_days, branch_code, sell_through, expiry_margin_days]
+          required: [cursor, full, changes, posted_through, recovery_public_key, lease_public_key, lease, store_unpaid, max_discount_percent, store_name, offline_refund_cap_paisa, return_window_days, branch_code, sell_through, expiry_margin_days]
           properties:
             offline_refund_cap_paisa:
               type: integer
@@ -611,6 +615,10 @@ components:
             lease:
               $ref: "#/components/schemas/Lease"
               x-rule: [SYN-4]
+            store_unpaid:
+              type: boolean
+              description: As in DocumentBatchResult (PRM-6, Q-219).
+              x-rule: [PRM-6]
             cursor:
               type: string
               description: Opaque gap-safe cursor to send on the next call.

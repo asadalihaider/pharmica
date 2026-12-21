@@ -29,10 +29,12 @@ use App\Modules\Support\OperatorStaff;
 use App\Modules\Tenancy\Console\CreateTenant;
 use App\Modules\Tenancy\Console\SetActivitySummary;
 use App\Modules\Tenancy\Console\SetPaidThrough;
+use App\Modules\Tenancy\Exceptions\StoreUnpaid;
 use App\Modules\Tenancy\Models\User;
 use App\Modules\Tenancy\TenantTransaction;
 use App\Modules\Users\Console\SetCashierPin;
 use App\Modules\Users\RolePermissions;
+use Filament\Notifications\Notification;
 use Illuminate\Auth\Events\Authenticated;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
@@ -70,6 +72,14 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         DB::prohibitDestructiveCommands();
+
+        // A back-office document refused because the store is unpaid is shown, not an error page (PRM-6, Q-219).
+        Livewire::listen('exception', function ($component, \Throwable $e, callable $stopPropagation): void {
+            if ($e instanceof StoreUnpaid) {
+                Notification::make()->danger()->title($e->getMessage())->send();
+                $stopPropagation();
+            }
+        });
 
         // Once the session user is known, bind them to the tenant transaction and set their role (TEN-2).
         // A disabled user is never bound: TenantWebContext ends their session instead (Q-119).

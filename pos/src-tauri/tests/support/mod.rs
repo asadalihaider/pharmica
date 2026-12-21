@@ -465,6 +465,9 @@ pub struct FakeState {
     /// The store's expiry margin sent as `expiry_margin_days` on every /sync/state response
     /// (SAF-1, Q-200); not sent when None.
     pub expiry_margin_days: Option<i64>,
+    /// Sent as `store_unpaid` on every /sync/state and /sync/documents response (PRM-6, Q-219);
+    /// not sent when None.
+    pub store_unpaid: Option<bool>,
 }
 
 /// What the fake server puts in `lease` (sync-api.yaml Lease).
@@ -533,6 +536,7 @@ impl FakeServer {
             max_discount_percent: None,
             sell_through: None,
             expiry_margin_days: None,
+            store_unpaid: None,
             store_name: None,
             profile_status: 200,
             profile_error: "wrong_pin".to_string(),
@@ -642,11 +646,11 @@ impl Transport for FakeServer {
                         .map(|d| json!({ "doc_id": d["doc_id"], "status": status }))
                         .collect();
                     let lease = Self::lease_json(&state);
-                    return Ok(Self::reply(
-                        200,
-                        json!({ "results": results, "lease": lease }),
-                        &state,
-                    ));
+                    let mut body = json!({ "results": results, "lease": lease });
+                    if let Some(unpaid) = state.store_unpaid {
+                        body["store_unpaid"] = json!(unpaid);
+                    }
+                    return Ok(Self::reply(200, body, &state));
                 }
                 DocumentsReply::Ack => {
                     let batch: Value =
@@ -674,11 +678,11 @@ impl Transport for FakeServer {
                         );
                     }
                     let lease = Self::lease_json(&state);
-                    return Ok(Self::reply(
-                        200,
-                        json!({ "results": results, "lease": lease }),
-                        &state,
-                    ));
+                    let mut body = json!({ "results": results, "lease": lease });
+                    if let Some(unpaid) = state.store_unpaid {
+                        body["store_unpaid"] = json!(unpaid);
+                    }
+                    return Ok(Self::reply(200, body, &state));
                 }
             }
         }
@@ -761,6 +765,9 @@ impl Transport for FakeServer {
             }
             if let Some(days) = state.expiry_margin_days {
                 body["expiry_margin_days"] = json!(days);
+            }
+            if let Some(unpaid) = state.store_unpaid {
+                body["store_unpaid"] = json!(unpaid);
             }
             return Ok(Self::reply(200, body, &state));
         }

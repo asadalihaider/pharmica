@@ -462,6 +462,7 @@ export function SaleScreen({
   api,
   cashierUserId,
   leaseLapsed = false,
+  storeUnpaid = false,
   maxDiscountPercent = 0,
   medicinesOnScreen = DEFAULT_MEDICINES_ON_SCREEN,
   active = true,
@@ -475,6 +476,8 @@ export function SaleScreen({
   cashierUserId?: number;
   /** The licence lease lapsed (SYN-4): no new sale until a sync renews it. */
   leaseLapsed?: boolean;
+  /** The last sync said the store is unpaid (PRM-6, Q-219): no new sale until a sync says it is paid. */
+  storeUnpaid?: boolean;
   /** The store's bill discount limit, a whole percent from /sync/state (PRM-2, Q-127). */
   maxDiscountPercent?: number;
   /** How many medicines the panel shows before a search: the counter's POS setting (Q-136). */
@@ -991,7 +994,7 @@ export function SaleScreen({
   }
 
   async function complete(stockOverrideApprovalId?: string) {
-    if (empty || saving || leaseLapsed) return;
+    if (empty || saving || leaseLapsed || storeUnpaid) return;
     setToast(null);
     const draft = buildDraft();
     if ("refused" in draft) {
@@ -1076,7 +1079,7 @@ export function SaleScreen({
           : 0n;
   const changeDue = change > 0n ? change : 0n;
   const blocked = method === "credit" && customer === null;
-  const ready = !empty && !short && !blocked && !leaseLapsed;
+  const ready = !empty && !short && !blocked && !leaseLapsed && !storeUnpaid;
   const methodName = method === "transfer" ? (WALLETS.find((w) => w.value === wallet)?.label ?? "") : method === "credit" ? t("khata") : t(METHODS.find((m) => m.value === method)?.label ?? "");
   const customerTag = customer?.phone ? `${t("CUSTOMER")} · ${phoneLabel(customer.phone)}` : t("CUSTOMER");
   const customerShown = customer ? (billName ?? customer.name) : t("Walk-in");
@@ -1546,7 +1549,7 @@ export function SaleScreen({
           <button
             type="button"
             onClick={() => void complete()}
-            disabled={saving || empty || leaseLapsed}
+            disabled={saving || empty || leaseLapsed || storeUnpaid}
             style={{ width: "100%", height: 54, padding: "0 20px", display: "flex", alignItems: "center", justifyContent: "space-between", borderRadius: 14, border: 0, background: ready && !saving ? "#6D4AFF" : "#C2B6F5", color: "#FFFFFF", fontSize: 17, fontWeight: 600, boxShadow: ready && !saving ? "0 8px 18px rgba(109,74,255,.35)" : "none" }}
           >
             <span>{saving ? t("Saving…") : t("Pay")}</span>

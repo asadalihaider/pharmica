@@ -69,10 +69,7 @@ final class LeaseIssuer
         $expires = $issued->utc()->addDays(self::DAYS);
 
         if ($paidThrough !== null) {
-            // The end of paid_through_date + grace is the start of the next day in Karachi.
-            $graceEnds = CarbonImmutable::parse($paidThrough.' 00:00:00', self::ZONE)
-                ->addDays((int) config('sync.licence_grace_days') + 1)
-                ->utc();
+            $graceEnds = self::graceEnds($paidThrough);
 
             if ($graceEnds->lessThan($expires)) {
                 $expires = $graceEnds;
@@ -80,6 +77,17 @@ final class LeaseIssuer
         }
 
         return $expires;
+    }
+
+    /**
+     * The end of the paid-through date ('YYYY-MM-DD') plus the grace days: the start of the next day
+     * in Asia/Karachi. No lease runs past it, and the store is unpaid from it (PRM-6, Q-218).
+     */
+    public static function graceEnds(string $paidThrough): CarbonImmutable
+    {
+        return CarbonImmutable::parse($paidThrough.' 00:00:00', self::ZONE)
+            ->addDays((int) config('sync.licence_grace_days') + 1)
+            ->utc();
     }
 
     private static function keypair(): string
