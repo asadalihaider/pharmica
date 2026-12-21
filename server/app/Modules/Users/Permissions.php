@@ -15,6 +15,9 @@ final class Permissions
 
     public const VOID_BILL = 'void_bill';
 
+    /** Approve an online sale line beyond counted stock (STK-5, Q-194). */
+    public const OVERRIDE_STOCK = 'override_stock';
+
     public const RELEASE_QUARANTINE = 'release_quarantine';
 
     /** Suppliers, invoices, quick-receives, counts, opening stock, stock screen, batch search, products, receipt lots. */
@@ -42,6 +45,7 @@ final class Permissions
     public const LABELS = [
         self::APPROVE_RETURN_WITHOUT_BILL => 'Approve returns without a bill',
         self::VOID_BILL => 'Void bills',
+        self::OVERRIDE_STOCK => 'Sell beyond stock at the counter',
         self::RELEASE_QUARANTINE => 'Release or write off quarantine',
         self::STOCK_AND_PURCHASES => 'Stock, receiving and purchases',
         self::SUPPLIER_RETURNS => 'Returns to a distributor',
@@ -60,7 +64,7 @@ final class Permissions
     /** @var array<string, list<string>> role => permissions it has by default */
     public const DEFAULTS = [
         'manager' => [
-            self::APPROVE_RETURN_WITHOUT_BILL, self::VOID_BILL, self::RELEASE_QUARANTINE, self::STOCK_AND_PURCHASES,
+            self::APPROVE_RETURN_WITHOUT_BILL, self::VOID_BILL, self::OVERRIDE_STOCK, self::RELEASE_QUARANTINE, self::STOCK_AND_PURCHASES,
             self::SUPPLIER_RETURNS, self::SUPPLIER_PAYMENTS, self::CUSTOMERS, self::PROMO_CODES, self::REPORTS,
             self::SET_PINS, self::DEVICES,
         ],
@@ -72,6 +76,7 @@ final class Permissions
     public const FOR_ACTION = [
         'return_without_bill' => self::APPROVE_RETURN_WITHOUT_BILL,
         'void_bill' => self::VOID_BILL,
+        'stock_override' => self::OVERRIDE_STOCK,
     ];
 
     /** @return list<string> */
