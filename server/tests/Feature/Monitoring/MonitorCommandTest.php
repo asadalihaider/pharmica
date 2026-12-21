@@ -111,6 +111,19 @@ class MonitorCommandTest extends TestCase
         $this->assertSame(['queue_backlog'], array_keys($this->sent()[2]->cleared));
     }
 
+    public function test_REC_5_failures_not_marked_sent_without_alert_email(): void
+    {
+        config()->set('monitoring.alert_email', null);
+        $this->now = ['unsynced:1:1' => 'Acme Pharmacy: counter W1 has not synced since 2026-12-15'];
+        $this->check();
+        $this->assertCount(0, $this->sent());
+
+        config()->set('monitoring.alert_email', 'ops@netrex.example');
+        $this->check();
+        $this->assertCount(1, $this->sent(), 'sent as soon as there is somewhere to send it');
+        $this->assertSame(['unsynced:1:1'], array_keys($this->sent()[0]->started));
+    }
+
     public function test_REC_5_alerts_still_sent_when_redis_is_down(): void
     {
         // The app's cache is Redis, and Redis is down: the monitor keeps its state in the file cache.
