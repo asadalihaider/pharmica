@@ -1954,6 +1954,7 @@ Built 2026-12-21. Server suite 539 passed; POS vitest 98 passed; cargo tests all
 - Counter: SQLite schema 12 (`shifts.name_only_count`); `SaleInput.provisional_lines`, sent after the catalog lines with no discount share, kept out of `bill_lines` (not returnable) and local stock; a known GTIN is refused; the 6th name-only item in a shift is refused (`name_only_cap`). Sale screen: "New item" dialog on an unknown barcode, an "Item not in the catalog" button, a "Not in catalog" badge on the line, Urdu text.
 - Notes added under Q-214 (rx capture level `none` until 22b) and Q-215 (the digest is weekly by default).
 - Test fixes: fix 1 (jsonb key order; timezone of monitor times), fix 2 (the slice 9 unlinked product fixture stays unlinked, since `makeProduct` now links by default).
+- Owner's dev test (2026-12-21): passed.
 
 Manual acceptance pending: the "New item" dialog with a real barcode scanner on Windows, and the provisional line on the printed receipt.
 
