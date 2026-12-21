@@ -1297,6 +1297,7 @@ Options (Claude). Recommended first.
 (b) As (a), with the store's lease warning in the back office only.
 (c) As (a), with alerts kept in a new `monitor_alerts` table and shown on a back-office page instead of the cache.
 Answer (owner, 2026-12-21): (a).
+Note (Claude, slice 16a build): the Store settings page is the owner's alone, so the owners' and managers' notice is a banner at the top of every back-office page instead.
 Status: answered 2026-12-21 by the owner. Built in slice 16a.
 
 ## Q-207 REC-5: alert thresholds
