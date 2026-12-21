@@ -8,6 +8,7 @@ use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\BatchSearch;
 use App\Filament\Pages\DailyReport;
 use App\Filament\Pages\DistributorDues;
+use App\Filament\Pages\ExportData;
 use App\Filament\Pages\KhataReport;
 use App\Filament\Pages\NewItemsSold;
 use App\Filament\Pages\PermissionsPage;
@@ -69,6 +70,7 @@ class AdminPanelProvider extends PanelProvider
                 DistributorDues::class,
                 ReconciliationPage::class,
                 NewItemsSold::class, // owner and manager (CAT-3, Q-215)
+                ExportData::class, // owner only, paid or unpaid (PRM-6, Q-220)
                 PermissionsPage::class, // owner only (Q-186)
                 SupportAccessPage::class, // owner only (Q-187)
             ])
