@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Modules\Tenancy\BatchesAtReceiving;
+use App\Modules\Tenancy\SellThrough;
 use App\Modules\Tenancy\BranchCode;
 use App\Modules\Tenancy\DiscountLimit;
 use App\Modules\Tenancy\Models\User;
@@ -15,6 +16,7 @@ use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Actions;
@@ -61,6 +63,7 @@ class StoreSettings extends Page
             'return_window_days' => app(ReturnWindow::class)->current($this->user()),
             'branch_code' => app(BranchCode::class)->current($this->user()),
             'batches_at_receiving' => app(BatchesAtReceiving::class)->current($this->user()),
+            'sell_through' => app(SellThrough::class)->current($this->user()),
         ]);
     }
 
@@ -79,7 +82,10 @@ class StoreSettings extends Page
                         'unregistered' => 'Unregistered: purchase tax is part of cost',
                         'registered' => 'Registered: purchase tax is input tax',
                     ])
-                    ->helperText('Applies to purchase invoices posted from now on; posted invoices keep theirs.')
+                    ->helperText(fn (Get $get) => $get('tax_profile') === 'registered'
+                        ? 'Applies to purchase invoices posted from now on; posted invoices keep theirs. Sales still record no output tax: that comes in a later update, before a registered store goes live.'
+                        : 'Applies to purchase invoices posted from now on; posted invoices keep theirs.')
+                    ->live()
                     ->required()
                     ->selectablePlaceholder(false),
                 TextInput::make('max_discount_percent')
@@ -116,6 +122,9 @@ class StoreSettings extends Page
                 Toggle::make('batches_at_receiving')
                     ->label('Batches at receiving')
                     ->helperText('Purchase invoices and quick-receives ask for batch, expiry and printed MRP. Counters price from them once they run the version with the price fix; the Devices screen shows any counter that needs an update, and it keeps charging the reference price until then.'),
+                Toggle::make('sell_through')
+                    ->label('Sell beyond stock')
+                    ->helperText('Online counters may sell a counted medicine below zero without a manager\'s override. Such sales are flagged for review. Medicines never counted are never stopped.'),
             ])
             ->statePath('data');
     }
@@ -144,6 +153,7 @@ class StoreSettings extends Page
         app(RefundCap::class)->set((int) $data['offline_refund_cap_rupees'], $this->user());
         app(ReturnWindow::class)->set((int) $data['return_window_days'], $this->user());
         app(BatchesAtReceiving::class)->set((bool) ($data['batches_at_receiving'] ?? false), $this->user());
+        app(SellThrough::class)->set((bool) ($data['sell_through'] ?? false), $this->user());
         if (array_key_exists('branch_code', $data) && $data['branch_code'] !== null) {
             app(BranchCode::class)->set((string) $data['branch_code'], $this->user());
         }
