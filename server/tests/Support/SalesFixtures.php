@@ -12,13 +12,21 @@ use Illuminate\Testing\TestResponse;
  */
 trait SalesFixtures
 {
-    /** @return array{product_id: int, pack_id: int} */
-    protected function makeProduct(string $name = 'Panadol 500mg', int $packUnits = 10, int $mrpPaisa = 1000): array
+    /**
+     * A catalog product with one pack. It is linked to a medicine concept unless $linked is false,
+     * so its sale lines are not flagged UNLINKED_PRODUCT (CAT-3, slice 18).
+     *
+     * @return array{product_id: int, pack_id: int}
+     */
+    protected function makeProduct(string $name = 'Panadol 500mg', int $packUnits = 10, int $mrpPaisa = 1000, bool $linked = true): array
     {
         $db = $this->fixture();
+        $conceptId = $linked
+            ? $db->selectOne("insert into concepts (ingredients, strength, form) values ('fixture', '1', 'tablet') returning id")->id
+            : null;
         $productId = $db->selectOne(
-            "insert into products (brand_name, manufacturer) values (?, 'GSK') returning id",
-            [$name],
+            "insert into products (brand_name, manufacturer, concept_id) values (?, 'GSK', ?) returning id",
+            [$name, $conceptId],
         )->id;
         $packId = $db->selectOne(
             'insert into packs (product_id, pack_units, conversion_version, reference_mrp_paisa) values (?, ?, 1, ?) returning id',

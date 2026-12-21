@@ -307,7 +307,8 @@ class PostingTest extends TestCase
         $this->sendSale($this->device, $sale)->assertOk();
 
         $this->assertSame('posted_flagged', $this->postingOf($sale['doc_id'])->status);
-        $flags = $this->fixture()->select("select line_id, code, details from document_flags where code <> 'NO_COST' order by id");
+        // The provisional line's own flags (CAT-3, slice 18) are tested in Catalog\ProvisionalPostingTest.
+        $flags = $this->fixture()->select("select line_id, code, details from document_flags where code not in ('NO_COST', 'PROVISIONAL_ITEM', 'PROVISIONAL_NAME_ONLY') order by id");
         $this->assertCount(1, $flags);
         $this->assertSame([$unknown['line_id'], 'UNKNOWN_PRODUCT'], [$flags[0]->line_id, $flags[0]->code]);
         $this->assertSame(['product_id' => 999_999], json_decode($flags[0]->details, true));
@@ -322,7 +323,7 @@ class PostingTest extends TestCase
         $this->assertEquals([
             (object) ['product_id' => $this->product['product_id'], 'quantity_base_units' => -2, 'source_line_id' => $known['line_id']],
             (object) ['product_id' => $suspense, 'quantity_base_units' => -3, 'source_line_id' => $unknown['line_id']],
-            // A provisional item moves against the suspense product, with no flag until the CAT slice (Q-038).
+            // A provisional item moves against the suspense product (Q-038).
             (object) ['product_id' => $suspense, 'quantity_base_units' => -4, 'source_line_id' => $provisional['line_id']],
         ], $movements);
         $this->assertSame(-7, $this->balance($this->acme, $suspense));
