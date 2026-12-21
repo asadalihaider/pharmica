@@ -1154,14 +1154,14 @@ Global, without row-level security, and with no grant to the application role: N
 | `scan_code` | text | yes | CAT-3 (`provisional` only) |
 | `name` | text | yes | CAT-3 (`provisional` only; at least one of `scan_code` and `name`) |
 | `client_uuid` | uuid | yes | CAT-3 (`provisional`: the first sale line's item) |
-| `tenant_id`, `branch_id`, `user_id` | bigint | yes | CAT-3 (who asked: the store user at purchase entry, the cashier of the first sale; null for `import`) |
+| `requested_tenant_id`, `requested_branch_id`, `requested_user_id` | bigint | yes | CAT-3 (who asked: the store user at purchase entry, the cashier of the first sale; null for `import`. Not named `tenant_id`: the queue is global, and a `tenant_id` column marks a tenant-owned table, TEN-1) |
 | `requested_at` | timestamptz | no | CAT-3 |
 | `due_at` | timestamptz | no | CAT-3 (`link_due_at(requested_at)`, Q-213) |
 | `linked_at` | timestamptz | yes | CAT-3 |
 | `linked_by_staff_user_id` | bigint, FK `staff_users` | yes | CAT-3, PRM-4 (Q-193) |
 
 - `CHECK (kind = 'provisional' OR (product_id IS NOT NULL AND scan_code IS NULL AND name IS NULL))`; `CHECK (kind = 'product' OR scan_code IS NOT NULL OR name IS NOT NULL)`.
-- Unique `(product_id) WHERE kind = 'product'`; unique `(scan_code) WHERE kind = 'provisional' AND linked_at IS NULL AND scan_code IS NOT NULL`; unique `(tenant_id, lower(name)) WHERE kind = 'provisional' AND linked_at IS NULL AND scan_code IS NULL`.
+- Unique `(product_id) WHERE kind = 'product'`; unique `(scan_code) WHERE kind = 'provisional' AND linked_at IS NULL AND scan_code IS NOT NULL`; unique `(requested_tenant_id, lower(name)) WHERE kind = 'provisional' AND linked_at IS NULL AND scan_code IS NULL`.
 - Linking a product (`catalog:link`) sets `products.concept_id` and closes its open `product` row. Linking a provisional item (`catalog:link-provisional`) records the product on its row and closes it; it never changes a posted document or moves suspense stock (Q-215).
 
 ### Function `link_due_at(p_requested timestamptz)`
