@@ -256,7 +256,11 @@ fn test_SYN_3_envelope_fields_and_signature_match_contract() {
     );
     assert_eq!(doc_id, sale.doc_id);
     assert_eq!(doc["doc_type"], json!("sale"));
-    assert_eq!(doc["schema_version"], json!(1));
+    assert_eq!(
+        doc["schema_version"],
+        json!(2),
+        "sale.v2.schema.json since slice 21 (Q-198)"
+    );
     assert_eq!(doc["install_epoch"], json!(2));
     assert_eq!(doc["device_sequence"], json!(1));
     assert_eq!(doc["receipt_number"], json!("B2-W3-E2-000001"));
@@ -278,7 +282,7 @@ fn test_SYN_3_envelope_fields_and_signature_match_contract() {
     assert!(business_date.starts_with("20"));
     assert!(is_uuid(doc["shift_id"].as_str().unwrap()));
 
-    // Body per sale.schema.json: integer paisa and base units, cash tender of the total.
+    // Body per sale.v2.schema.json: integer paisa and base units, cash tender of the total.
     let body = &doc["body"];
     assert_eq!(body["cashier_user_id"], json!(CASHIER_USER_ID));
     assert_eq!(body["lines"].as_array().unwrap().len(), 1);
@@ -300,6 +304,7 @@ fn test_SYN_3_envelope_fields_and_signature_match_contract() {
         json!({ "profile": "unregistered_retailer", "output_tax_paisa": 0 })
     );
     assert_eq!(line["rx"], json!({ "capture_level": "none" }));
+    assert_eq!(line["approval_ref"], Value::Null, "no stock override");
     assert_eq!(
         body["tenders"],
         json!([{ "method": "cash", "amount_paisa": 300 }])

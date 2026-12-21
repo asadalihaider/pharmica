@@ -37,10 +37,16 @@ fn rig_with_stock(saleable: i64, counted: bool, sell_through: Option<bool>) -> R
 fn assert_not_enough(rig: &mut Rig, sale: &SaleInput, why: &str) {
     let held_before = rig.pos().held_documents().unwrap().len();
     match rig.pos().complete_sale(sale) {
-        Err(Error::NotEnoughStock { product_ids }) => assert_eq!(product_ids, vec![PRODUCT_ID], "{why}"),
+        Err(Error::NotEnoughStock { product_ids }) => {
+            assert_eq!(product_ids, vec![PRODUCT_ID], "{why}")
+        }
         other => panic!("{why}: expected NotEnoughStock, got {other:?}"),
     }
-    assert_eq!(rig.pos().held_documents().unwrap().len(), held_before, "{why}: nothing saved");
+    assert_eq!(
+        rig.pos().held_documents().unwrap().len(),
+        held_before,
+        "{why}: nothing saved"
+    );
 }
 
 fn sold(rig: &mut Rig, sale: &SaleInput) -> Value {
@@ -55,7 +61,11 @@ fn test_STK_5_online_sale_beyond_counted_stock_refused() {
     assert_not_enough(&mut rig, &Rig::sale_of(30), "30 of 20 counted");
     let doc = sold(&mut rig, &Rig::sale_of(20));
     assert_eq!(doc["captured_offline"], json!(false));
-    assert_eq!(rig.pos().stock(PRODUCT_ID).unwrap(), 0, "down to exactly zero is allowed");
+    assert_eq!(
+        rig.pos().stock(PRODUCT_ID).unwrap(),
+        0,
+        "down to exactly zero is allowed"
+    );
 }
 
 #[test]
@@ -88,7 +98,11 @@ fn test_STK_5_offline_sale_beyond_stock_allowed() {
     let _ = rig.pos().sync();
 
     let doc = sold(&mut rig, &Rig::sale_of(30));
-    assert_eq!(doc["captured_offline"], json!(true), "the server flags it NEGATIVE_STOCK");
+    assert_eq!(
+        doc["captured_offline"],
+        json!(true),
+        "the server flags it NEGATIVE_STOCK"
+    );
     assert_eq!(rig.pos().stock(PRODUCT_ID).unwrap(), -10);
 }
 
@@ -113,20 +127,34 @@ fn test_STK_5_manager_override_lets_line_through() {
         .request_approval("stock_override", MANAGER_USER_ID, MANAGER_PIN)
         .expect("approved online");
     assert_eq!(approval, APPROVAL_ID);
-    let sent = rig.server.requests().into_iter().filter(|r| r.path.ends_with("/approvals")).last().expect("asked the server");
+    let sent = rig
+        .server
+        .requests()
+        .into_iter()
+        .rfind(|r| r.path.ends_with("/approvals"))
+        .expect("asked the server");
     let body: Value = serde_json::from_slice(sent.body.as_deref().unwrap()).unwrap();
     assert_eq!(body["action"], json!("stock_override"));
 
     let doc = sold(
         &mut rig,
-        &SaleInput { stock_override_approval_id: Some(approval.clone()), ..Rig::sale_of(30) },
+        &SaleInput {
+            stock_override_approval_id: Some(approval.clone()),
+            ..Rig::sale_of(30)
+        },
     );
     assert_eq!(doc["schema_version"], json!(2));
     assert_eq!(doc["body"]["lines"][0]["approval_ref"], json!(APPROVAL_ID));
 
     // A sale within stock carries no approval even when one is given.
     let mut within = rig_with_stock(20, true, Some(false));
-    let doc = sold(&mut within, &SaleInput { stock_override_approval_id: Some(approval), ..Rig::sale_of(5) });
+    let doc = sold(
+        &mut within,
+        &SaleInput {
+            stock_override_approval_id: Some(approval),
+            ..Rig::sale_of(5)
+        },
+    );
     assert_eq!(doc["body"]["lines"][0]["approval_ref"], Value::Null);
 }
 
