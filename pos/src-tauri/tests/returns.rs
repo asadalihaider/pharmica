@@ -639,6 +639,7 @@ fn test_RET_2_return_without_bill_needs_reason_and_approval() {
         lines: vec![SaleLineInput {
             pack_id: PACK_ID,
             quantity_base_units: 3,
+            batch: None,
         }],
         reason: reason.to_string(),
         reason_note: Some("strip unopened".to_string()),
