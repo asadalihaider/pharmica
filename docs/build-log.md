@@ -28,7 +28,9 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 15 | Users, permissions and audit | merged (asadalihaider/pharmica#21) | df91716 |
 | 21 | Rule coverage | merged (asadalihaider/pharmica#24) | ed9bbf0 |
 | 22a | Batch pick and expiry block | merged (asadalihaider/pharmica#25) | 50d2efd |
-| 16a | Monitoring, backup scripts and runbook | tested by the owner on the dev server; PR open, waiting for review and merge | |
+| 16a | Monitoring, backup scripts and runbook | merged (asadalihaider/pharmica#26) | |
+| 18 | Catalog linking and provisional items | merged (asadalihaider/pharmica#27) | 5c2f90f |
+| 20 | Unpaid stores | planning: questions Q-218 to Q-221 open | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
@@ -1958,3 +1960,20 @@ Built 2026-12-21. Server suite 539 passed; POS vitest 98 passed; cargo tests all
 
 Manual acceptance pending: the "New item" dialog with a real barcode scanner on Windows, and the provisional line on the printed receipt.
 
+
+### Slice 20: Unpaid stores (PRM-6; Q-218 to Q-221)
+
+Branch: `slice-20-unpaid-stores`, base commit 5c2f90f (main after PR #27). Built in the main session (Q-157).
+
+#### What the survey found
+
+- `tenants.paid_through_date` and `tenants:paid-through <slug> <date> --staff` exist (Q-078, Q-110, Q-193); `LeaseIssuer` ends leases at the paid-through date plus `LICENCE_GRACE_DAYS`; `LeaseWarnings::storeLapsed()` already tells whether a store is past it. No billing status column.
+- Every back-office document goes through `Stock\BackOfficeDocument::create`.
+- `/sync/documents` accepts every valid document; `/approvals` authorises counter returns and voids online.
+- The counter blocks new sales and pay-outs once its lease lapses at a shift close (SYN-4); nothing tells it the store is unpaid.
+- Nothing exports a store's data.
+- Registry: PRM-6 `not_yet # slice 20`.
+
+#### Plan
+
+Waiting on Q-218 to Q-221.
