@@ -126,6 +126,7 @@ The store sees one alert itself: owners and managers get a banner on every back-
 | `unsynced:<store>:<counter>` | A counter has not synced for over 24 hours | Call the store: is the counter on, and online? A phone hotspot syncs it. |
 | `lease:<store>:<counter>` | A counter's lease ends within 3 days | The store sees it too. Call if it is not synced within a day; check the paid-through date if the lease is short because of billing. |
 | `reconciliation:<store>` | Last night's reconciliation found a product-quantity or khata difference | Open the store's Reconciliation page; nothing is corrected automatically (ACC-2). Investigate before the store's next count. |
+| `link_queue` | A catalog linking queue row is past its due time (23:59 Karachi the same day if requested before 18:00, else 12:00 the next day) | `php artisan catalog:queue --staff=<email>`; link the oldest rows (runbook-mac-herd section 9). |
 | `check:<name>` | A check itself could not run | Read the logged exception; the check's subject is unwatched until it is fixed. |
 
 ### 5.3 Host reports
