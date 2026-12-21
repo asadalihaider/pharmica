@@ -26,11 +26,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 13b | Stock screen, batch search, shelf checks and returns to a distributor | merged (asadalihaider/pharmica#19) | 2a254bc |
 | 14 | Reports and reconciliation | merged (asadalihaider/pharmica#20) | 16fae9c |
 | 15 | Users, permissions and audit | merged (asadalihaider/pharmica#21) | df91716 |
-| 21 | Rule coverage | built; waiting for the owner's test on the dev server | |
+| 21 | Rule coverage | merged (asadalihaider/pharmica#24) | ed9bbf0 |
+| 22a | Batch pick and expiry block | questions Q-199 to Q-204 open; waiting for the owner | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 21 (built and tested; the owner tests on the dev server, then Claude pushes and opens the PR). Then 22a, 16, 17, 18 and 20, with 19 in parallel (order agreed 2026-12-20 after an outside review; docs/slices.md). Q-189 to Q-193 are answered (owner, 2026-12-20); each slice changes its rules first. The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 22a (branch `slice-22a-batch-pick-expiry`, base ed9bbf0; stopped for the owner's answers to Q-199 to Q-204, then rules, contracts, plan and tests). Then 16, 17, 18 and 20, with 19 in parallel (order agreed 2026-12-20 after an outside review; docs/slices.md). Q-189 to Q-193 are answered (owner, 2026-12-20); each slice changes its rules first. The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
