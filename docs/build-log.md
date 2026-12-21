@@ -26,10 +26,11 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 13b | Stock screen, batch search, shelf checks and returns to a distributor | merged (asadalihaider/pharmica#19) | 2a254bc |
 | 14 | Reports and reconciliation | merged (asadalihaider/pharmica#20) | 16fae9c |
 | 15 | Users, permissions and audit | merged (asadalihaider/pharmica#21) | df91716 |
+| 21 | Rule coverage | in progress | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: none. Next is slice 21, then 22a, 16, 17, 18 and 20, with 19 in parallel (order agreed 2026-12-20 after an outside review; docs/slices.md). Q-189 to Q-193 are answered (owner, 2026-12-20); each slice changes its rules first. The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 21 (plan and test list written, awaiting the owner's approval). Then 22a, 16, 17, 18 and 20, with 19 in parallel (order agreed 2026-12-20 after an outside review; docs/slices.md). Q-189 to Q-193 are answered (owner, 2026-12-20); each slice changes its rules first. The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -1542,3 +1543,111 @@ Result of the Q-188 changes: the tests above pass after fix 4 and fix 5. Fix 5 d
 - `tenant:activity-summary` is itself an audit event, `netrex.activity_summary`.
 
 Checks: server 432 tests, pint, `rules:check` and migration checksums pass. The dev database has migration 000032.
+
+### Slice 21: Rule coverage (TXN-3, TXN-4, STK-5, STK-8, STK-9, ACC-3, ENG-1; Q-192 to Q-197)
+
+Branch: `slice-21-rule-coverage`, base commit 056ec40 (main after PR #23). Built in the main session (Q-157). Questions from the survey: Q-194 to Q-197, all answered by the owner on 2026-12-21 with the recommended option.
+
+#### What the survey found
+
+- **STK-5:** none of the online half is built. The counter does not check stock, there is no stock-override approval and no sell-through setting. The server never raises `NEGATIVE_STOCK`, which flags.md defines. Q-194 (a): all of it is built here.
+- **ACC-3:** output tax on sales was never planned. The counter always sends `unregistered_retailer, 0`. Q-195 (a): this slice tests what is built and adds slice 26.
+- **STK-9:** stock rows are written in sorted order and deadlocks retry, but no lock timeout is set. Q-196 (a): 2 seconds.
+- **TXN-3, TXN-4, STK-8:** these look built. Tests only, plus any fixes the tests show.
+- **Q-193:** six commands do not take `--staff`. Q-197 (a): a new `audit_events.server_login` column.
+
+#### Plan
+
+Docs and contracts first (one commit each):
+- **registry.yml:**
+  - The rules in scope become `required`, as do STK-4 and RET-4.
+  - A new status `deferred` covers RX-3, REC-6 and ACC-6.
+  - Every other `not_yet` rule carries `# slice N`.
+- **slices.md:** a new slice 26, "Output tax for registered stores" (ACC-3), blocking any registered pilot store. A new pilot gate: every pilot store is unregistered.
+- **sync-api.yaml:**
+  - `StockItem.counted` (boolean);
+  - `sell_through` (boolean) on every state response;
+  - the approval action `stock_override`.
+- **core-tables.md:**
+  - `tenants.sell_through` (boolean, default false; only the owner sets it);
+  - `audit_events.server_login` (text, null);
+  - the `stock_override` approval action.
+
+Server:
+- **Migration `000033`:** `tenants.sell_through` and `audit_events.server_login`.
+- **`SalePoster`:** a line of a counted product that leaves saleable stock below zero is flagged with one of these:
+  - `STOCK_OVERRIDE` when it carries a valid `stock_override` approval;
+  - `SELL_THROUGH` when it was captured online with the store's sell-through on;
+  - otherwise `NEGATIVE_STOCK`.
+- **`Approvals`:** gains `stock_override`, with a new permission `override_stock` (default: manager).
+- **Store screen:** the owner switches sell-through on or off, which is an audit event. Choosing `registered` shows a warning that sales record no output tax until slice 26.
+- **Posting transactions:**
+  - Stage 2 and the back-office stock documents run `SET LOCAL lock_timeout = '2s'`.
+  - In stage 2, 55P03 counts as temporary: it is retried with the same document ID and not counted.
+  - In the back office it shows "Busy, try again".
+- **`rules:check`:** fails on a `not_yet` rule with no `# slice N`, or naming a slice not in slices.md. It accepts `deferred` only for rules that deferred.md lists.
+- **Operator commands:**
+  - These require `--staff=<email>` of an enabled staff user: `tenants:create`, `tenants:paid-through`, `tenant:activity-summary`, `devices:enrolment-code`, `catalog:import` and `users:set-pin`.
+  - `staff:create` and `staff:disable` require a super admin. The first `staff:create` needs none.
+  - Each writes an audit event with `staff_user_id` and `server_login` (the operating-system user). An unknown or disabled email is refused, and the refusal is logged.
+  - `server_login` enters the chained hash line only when it is not null.
+
+Counter (POS and shell):
+- From `stock_snapshot`, the counter keeps counted saleable on-hand per product, less its own unsynced sales.
+- Online, a line that takes a counted product below zero is refused with "Not enough stock". A manager's PIN (`stock_override`) or the store's sell-through lets it through.
+- Offline, nothing is refused.
+- Uncounted products are never refused.
+
+#### Test list
+
+Server (PHPUnit):
+- `test_TXN_3_app_role_cannot_update_or_delete_posted_rows`
+- `test_TXN_3_sale_line_keeps_price_mrp_tax_batch_conversion_and_cost`
+- `test_TXN_3_correction_is_a_new_document_original_unchanged`
+- `test_TXN_4_every_contract_schema_version_has_a_decoder`
+- `test_TXN_4_old_schema_versions_still_post`
+- `test_TXN_4_unknown_schema_version_goes_to_review`
+- `test_TXN_1_shuffled_duplicated_delayed_delivery_gives_same_stock_and_khata`
+- `test_TXN_2_replayed_duplicates_change_nothing`
+- `test_STK_4_only_saleable_stock_counts_as_on_hand_for_the_counter`
+- `test_STK_5_offline_sale_beyond_stock_posts_flagged_negative_stock`
+- `test_STK_5_racing_online_sales_flag_negative_stock`
+- `test_STK_5_uncounted_product_never_flagged`
+- `test_STK_5_override_approval_flags_stock_override`
+- `test_STK_5_override_approval_needs_permission`
+- `test_STK_5_sell_through_flags_sell_through`
+- `test_STK_5_only_owner_switches_sell_through_and_it_is_audited`
+- `test_STK_5_state_sends_counted_and_sell_through`
+- `test_STK_8_stock_kept_per_branch`
+- `test_STK_8_prices_kept_per_branch`
+- `test_STK_8_reports_per_branch`
+- `test_STK_8_device_state_covers_its_branch_only`
+- `test_STK_9_overlapping_multi_line_documents_never_deadlock`
+- `test_STK_9_posting_runs_with_two_second_lock_timeout`
+- `test_STK_9_lock_timeout_retries_same_document_uncounted`
+- `test_STK_9_back_office_lock_timeout_says_busy`
+- `test_ACC_3_unregistered_sale_posts_no_output_tax`
+- `test_ACC_3_unregistered_purchase_tax_goes_into_cost`
+- `test_ACC_3_registered_purchase_records_input_tax`
+- `test_ACC_3_profile_change_never_changes_posted_lines`
+- `test_ACC_3_choosing_registered_warns_no_output_tax`
+- `test_ENG_1_not_yet_rule_without_slice_fails`
+- `test_ENG_1_not_yet_rule_naming_unknown_slice_fails`
+- `test_ENG_1_deferred_status_only_for_deferred_rules`
+- `test_ENG_1_repository_registry_passes`
+- `test_PRM_4_operator_commands_require_enabled_staff`
+- `test_PRM_4_unknown_or_disabled_staff_refused_and_logged`
+- `test_PRM_4_first_staff_create_needs_no_staff`
+- `test_AUD_1_operator_command_records_staff_and_server_login`
+- `test_AUD_1_server_login_hashed_only_when_present`
+
+POS (Vitest):
+- `test_STK_5_online_sale_beyond_counted_stock_refused`
+- `test_STK_5_manager_override_lets_line_through`
+- `test_STK_5_sell_through_lets_line_through`
+- `test_STK_5_offline_sale_beyond_stock_allowed`
+- `test_STK_5_uncounted_product_never_refused`
+- `test_STK_5_own_unsynced_sales_count_against_stock`
+- `test_ACC_3_unregistered_receipt_has_no_tax_line`
+
+Manual acceptance pending: none beyond earlier slices.

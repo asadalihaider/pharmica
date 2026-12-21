@@ -1189,18 +1189,24 @@ Options (Claude). Recommended first.
 Uncounted products are never refused.
 (b) Slice 21 builds only `NEGATIVE_STOCK`. The online refusal becomes its own slice, added to slices.md before the pilot; STK-5 stays `required` with a registry comment naming that slice.
 (c) As (b), with the online refusal after pilots.
+Answer (owner, 2026-12-21): (a), all in slice 21.
+Status: answered 2026-12-21 by the owner. Built in slice 21.
 
 ## Q-195 ACC-3: output tax for a registered store (slice 21)
 Question (Claude, slice 21 survey, 2026-12-21): Q-094 built input tax for registered stores and left output tax on sales for "a later tax slice", which slices.md never planned. The counter always sends `tax_treatment = unregistered_retailer, 0`, even for a store set to `registered`. Computing output tax needs a tax rate per product (many medicines are exempt), which needs the accountant (ENG-2) and catalog data.
 Options (Claude). Recommended first.
 (a) Slice 21 tests what is built (unregistered bills show no tax line; purchase tax into cost; each line's snapshot never changes when the profile changes). It also adds slice 26 "Output tax for registered stores" to slices.md, blocking any registered pilot store. Until then, choosing `registered` on the store screen warns that sales still record no output tax. A pilot gate says every pilot store is unregistered.
 (b) Build output tax in slice 21 with a per-product rate, after the accountant's examples.
+Answer (owner, 2026-12-21): (a). Slice 26 is added to slices.md, and a pilot gate says every pilot store is unregistered.
+Status: answered 2026-12-21 by the owner. Tests and the warning in slice 21; output tax in slice 26.
 
 ## Q-196 STK-9: the posting lock timeout (slice 21)
 Question (Claude, slice 21 survey, 2026-12-21): STK-9 says "posting uses a short lock timeout" without a number. None is set today; stock rows are locked in sorted order and deadlocks retry (Q-042).
 Options (Claude). Recommended first.
 (a) Every posting transaction, stage 2 and back-office stock documents, runs `SET LOCAL lock_timeout = '2s'`. A timeout (55P03) counts as temporary like a deadlock: retried with the same document ID and not counted towards the 5 failures. A back-office user sees "busy, try again".
 (b) The same with 5 seconds.
+Answer (owner, 2026-12-21): (a), 2 seconds.
+Status: answered 2026-12-21 by the owner. Built in slice 21.
 
 ## Q-197 PRM-4, AUD-1: details of staff identity on commands (slice 21)
 Question (Claude, slice 21 survey, 2026-12-21): Q-193 names six commands and says the server login is recorded. Left open: the staff commands themselves, and where the login is stored.
@@ -1211,3 +1217,5 @@ Options (Claude). Recommended first.
 - The server login (the operating-system user running the command) goes in a new nullable `audit_events.server_login` column. It is added to the chained hash line only when not null, so windows already closed still verify.
 - A command refused for an unknown or disabled staff email writes a refusal event.
 (b) As (a), but the login goes inside the event's `after` JSON, with no new column.
+Answer (owner, 2026-12-21): (a), a new `audit_events.server_login` column.
+Status: answered 2026-12-21 by the owner. Built in slice 21.
