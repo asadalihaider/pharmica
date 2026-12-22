@@ -247,6 +247,22 @@ pub struct PickBatch {
     pub expired: bool,
     /// Not expired, but within the store's expiry margin.
     pub expiring: bool,
+    /// Under a recall: shown, never sold (SAF-1, RX-5, Q-224).
+    pub recalled: bool,
+}
+
+/// A batch number of a product under a recall, on record or not (RX-5, Q-223).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RecalledNumber {
+    pub number: String,
+    /// The shelf has not been checked for it yet: the counter warns when the product is added.
+    pub to_pull: bool,
+}
+
+/// The form in which batch numbers are compared with a recall's: capitals and outer spaces do not
+/// matter (Q-222).
+fn recall_key(number: &str) -> String {
+    number.trim().to_uppercase()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -601,9 +617,12 @@ pub struct CatalogPack {
     /// The pack's catalogue name ("Strip", "Box", "Bottle"); None shows "Pack of N" (CAT-1, Q-147).
     pub pack_name: Option<String>,
     /// The counter must ask for a batch scan or pick: the product has a synced batch, not
-    /// confirmed gone, expiring on or before the trusted date plus the store's margin (SAF-1,
-    /// Q-190).
+    /// confirmed gone, that is recalled or expires on or before the trusted date plus the store's
+    /// margin (SAF-1, Q-190, Q-224).
     pub batch_question: bool,
+    /// The product's batch numbers under a recall: never sold, and a warning while still to pull
+    /// (SAF-1, RX-5, Q-223, Q-224).
+    pub recalls: Vec<RecalledNumber>,
 }
 
 /// The batch a priced line is sent with (sale.v2.schema.json line `batch`, `batch_source`).
@@ -824,6 +843,7 @@ impl Pos {
             ))
         })?;
         let (_, soon) = self.expiry_dates()?;
+        let recalls = self.recalls()?;
         let mut packs = Vec::new();
         for row in rows {
             let (
@@ -851,9 +871,42 @@ impl Pos {
                 form,
                 pack_name,
                 batch_question: self.batch_question(product_id, &soon)?,
+                recalls: recalls.get(&product_id).cloned().unwrap_or_default(),
             });
         }
         Ok(packs)
+    }
+
+    /// The batch numbers under a recall, by product (RX-5, Q-223).
+    fn recalls(&self) -> Result<HashMap<i64, Vec<RecalledNumber>>, Error> {
+        let mut stmt = self
+            .db
+            .conn
+            .prepare("SELECT product_id, number, to_pull FROM recalls ORDER BY rowid")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                RecalledNumber {
+                    number: r.get(1)?,
+                    to_pull: r.get(2)?,
+                },
+            ))
+        })?;
+        let mut by_product: HashMap<i64, Vec<RecalledNumber>> = HashMap::new();
+        for row in rows {
+            let (product_id, recalled) = row?;
+            by_product.entry(product_id).or_default().push(recalled);
+        }
+        Ok(by_product)
+    }
+
+    /// Whether a recall of the product names this batch number (SAF-1, Q-222).
+    fn is_recalled(&self, product_id: i64, number: &str) -> Result<bool, Error> {
+        Ok(self.db.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM recalls WHERE product_id = ?1 AND number_key = ?2)",
+            params![product_id, recall_key(number)],
+            |r| r.get(0),
+        )?)
     }
 
     /// The trusted date and the last date within the store's expiry margin, local: the later of
@@ -874,18 +927,18 @@ impl Pos {
         Ok((today, soon))
     }
 
-    /// Whether the product has a synced batch, not confirmed gone, expiring on or before `soon`;
-    /// the estimate (`presumed_gone`) is ignored (SAF-1, Q-190).
+    /// Whether the product has a synced batch, not confirmed gone, recalled or expiring on or
+    /// before `soon`; the estimate (`presumed_gone`) is ignored (SAF-1, Q-190, Q-224).
     fn batch_question(&self, product_id: i64, soon: &str) -> Result<bool, Error> {
         Ok(self.db.conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM batches WHERE product_id = ?1 AND confirmed_gone = 0 AND expiry <= ?2)",
+            "SELECT EXISTS (SELECT 1 FROM batches WHERE product_id = ?1 AND confirmed_gone = 0 AND (recalled = 1 OR expiry <= ?2))",
             params![product_id, soon],
             |r| r.get(0),
         )?)
     }
 
     /// The product's batches not confirmed gone, soonest expiry first, for the counter's pick
-    /// (SAF-1, Q-204). Expired ones are listed but cannot be sold.
+    /// (SAF-1, Q-204). Expired and recalled ones are listed but cannot be sold.
     pub fn batches_for_pick(&self, product_id: i64) -> Result<Vec<PickBatch>, Error> {
         let (today, soon) = self.expiry_dates()?;
         let mut stmt = self.db.conn.prepare(
@@ -905,6 +958,7 @@ impl Pos {
             let (batch_id, number, expiry, printed_mrp_paisa) = row?;
             let expired = expiry.as_str() < today.as_str();
             list.push(PickBatch {
+                recalled: self.is_recalled(product_id, &number)?,
                 batch_id,
                 expiring: !expired && expiry.as_str() <= soon.as_str(),
                 expired,
@@ -917,7 +971,8 @@ impl Pos {
     }
 
     /// The batch a line is sold with, and its printed MRP when the counter knows the batch.
-    /// Refuses a missing answer to the batch question and an expired batch (SAF-1, Q-190).
+    /// Refuses a missing answer to the batch question, and a recalled or expired batch (SAF-1,
+    /// Q-190, Q-224).
     fn line_batch(
         &self,
         product_id: i64,
@@ -991,6 +1046,11 @@ impl Pos {
                 }
             }
         };
+        if self.is_recalled(product_id, &sent.0.number)? {
+            return Err(Error::RecalledBatch {
+                product_ids: vec![product_id],
+            });
+        }
         if sent.0.expiry.as_str() < today.as_str() {
             return Err(Error::ExpiredBatch {
                 product_ids: vec![product_id],
@@ -3034,6 +3094,23 @@ impl Pos {
                     boolean(b, "confirmed_gone")
                 ],
             )?;
+        }
+        // The whole recall list comes with every response, so a withdrawn recall just leaves it; an
+        // older server sends none, which changes nothing (SAF-1, RX-5, Q-223).
+        if let Some(recalls) = reply.get("recalls").and_then(Value::as_array) {
+            tx.execute("DELETE FROM recalls", [])?;
+            for r in recalls {
+                let number = string(r, "number")?;
+                tx.execute(
+                    "INSERT OR REPLACE INTO recalls (product_id, number_key, number, to_pull) VALUES (?1, ?2, ?3, ?4)",
+                    params![
+                        int(r, "product_id")?,
+                        recall_key(&number),
+                        number,
+                        boolean(r, "to_pull")
+                    ],
+                )?;
+            }
         }
         // The server's shelf estimate, which prices unconfirmed batches (Q-176).
         for m in list(changes, "shelf_mrps") {
