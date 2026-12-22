@@ -77,6 +77,7 @@ final class StateFeed
                 'credit_limits' => $this->creditLimits($cursor),
                 'cashiers' => $this->cashiers($device->branchId, $cursor),
                 'promo_codes' => $this->promoCodes($cursor),
+                'prescribers' => $this->prescribers($cursor),
                 'bills' => $this->bills($device->branchId, $cursor),
                 'deletions' => $this->cashierDeletions($device->branchId, $cursor),
             ],
@@ -337,6 +338,21 @@ final class StateFeed
              from promo_codes {$where} order by id",
             $bindings,
         ));
+    }
+
+    /**
+     * Every prescriber of the tenant, re-sent when the row changed (RX-4, Q-237). Patients are never
+     * sent, and row-level security hides them from a device (SAF-5, PRM-5).
+     */
+    private function prescribers(?string $cursor): array
+    {
+        [$where, $bindings] = $this->since($cursor, 'where');
+
+        return array_map(fn (object $p) => [
+            'id' => (int) $p->id,
+            'name' => (string) $p->name,
+            'registration_number' => (string) $p->registration_number,
+        ], DB::select("select id, name, registration_number from prescribers {$where} order by id", $bindings));
     }
 
     /**
