@@ -64,7 +64,7 @@ final class QuickReceivePoster
                 if (blank($line->batchNumber) !== blank($line->expiryMonth)) {
                     throw new ReceivingRefused('batch_incomplete');
                 }
-                array_push($warnings, ...$this->lots->warnings($db, $tenancy, $line->productId, $packUnits, $rate, $line->mrpPaisa, blank($line->expiryMonth) ? null : $line->expiryMonth));
+                array_push($warnings, ...$this->lots->warnings($db, $tenancy, $line->productId, $packUnits, $rate, $line->mrpPaisa, blank($line->expiryMonth) ? null : $line->expiryMonth, $line->batchNumber));
             }
 
             $lines[] = ['line' => $line, 'rate' => $rate, 'pack_units' => $packUnits, 'units' => CostLedger::multiply($line->packs, $packUnits), 'cost' => CostLedger::multiply($line->packs, $rate)];

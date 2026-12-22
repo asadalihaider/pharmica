@@ -17,7 +17,7 @@ use crate::Error;
 /// Name of the database key in secure storage.
 pub const DATABASE_KEY: &str = "pharmica-pos-database-key";
 
-const SCHEMA_VERSION: i64 = 12;
+const SCHEMA_VERSION: i64 = 13;
 
 const SCHEMA: &str = "
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -246,6 +246,18 @@ const SCHEMA_V12: &str = "
     ALTER TABLE shifts ADD COLUMN name_only_count INTEGER NOT NULL DEFAULT 0;
 ";
 
+/// The batch numbers under a recall, on record here or not, replaced by every pull; number_key is
+/// the form compared (SAF-1, RX-5, Q-222, Q-223).
+const SCHEMA_V13: &str = "
+    CREATE TABLE recalls (
+        product_id INTEGER NOT NULL,
+        number_key TEXT NOT NULL,
+        number TEXT NOT NULL,
+        to_pull INTEGER NOT NULL,
+        PRIMARY KEY (product_id, number_key)
+    );
+";
+
 /// A document the shell holds (SYN-5).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeldDocument {
@@ -323,7 +335,7 @@ impl LocalDb {
                 ""
             };
             conn.execute_batch(&format!(
-                "BEGIN IMMEDIATE; {} {} {} {} {} {} {} {} {} {} {} {} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;",
+                "BEGIN IMMEDIATE; {} {} {} {} {} {} {} {} {} {} {} {} {} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;",
                 step(1, SCHEMA),
                 step(2, SCHEMA_V2),
                 step(3, SCHEMA_V3),
@@ -336,6 +348,7 @@ impl LocalDb {
                 step(10, SCHEMA_V10),
                 step(11, SCHEMA_V11),
                 step(12, SCHEMA_V12),
+                step(13, SCHEMA_V13),
             ))?;
         }
 

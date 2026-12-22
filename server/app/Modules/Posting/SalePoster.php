@@ -9,6 +9,7 @@ use App\Modules\Stock\BatchFacts;
 use App\Modules\Stock\CostLedger;
 use App\Modules\Stock\CostState;
 use App\Modules\Stock\CountAdjustments;
+use App\Modules\Stock\RecalledBatches;
 use App\Modules\Stock\StockLedger;
 use App\Modules\Users\Approvals;
 use Carbon\CarbonImmutable;
@@ -56,6 +57,7 @@ final class SalePoster
         private readonly SaleBills $bills,
         private readonly Approvals $approvals,
         private readonly BatchFacts $batchFacts,
+        private readonly RecalledBatches $recalled,
     ) {}
 
     /**
@@ -80,7 +82,7 @@ final class SalePoster
             && $this->approvals->useStockOverride($db, $row, $line->approval_ref, (int) $documentRow->id);
         $billLines = $this->postLines($db, $row, $documentRow, $body->lines, $flags, $sellThrough, $override);
         $this->flagCatalog($db, $row, $body, $flags);
-        $this->flagExpiry($db, $row, $document, $billLines, $flags);
+        $this->flagBatches($db, $row, $document, $billLines, $flags);
 
         $tendered = 0;
         $entries = [];
@@ -408,16 +410,18 @@ final class SalePoster
     }
 
     /**
-     * Expiry flags on a sale's lines (SAF-1, Q-190, Q-202; flags.md), against the sale's date in
+     * Expiry and recall flags on a sale's lines (SAF-1, Q-190, Q-202, Q-224; flags.md), against the sale's date in
      * Asia/Karachi. A line naming a batch that expired before that date is
      * EXPIRED_BATCH_SOLD_OFFLINE (a scanned batch the server does not know uses its scanned expiry).
      * A line without a batch, for a product that had a batch in the store at the sale, not confirmed
-     * gone, expired or within the store's margin on that date, is BATCH_NOT_CONFIRMED. Both post.
+     * gone, recalled by then, expired or within the store's margin on that date, is
+     * BATCH_NOT_CONFIRMED. A line naming a batch, by id or scanned number, that a recall covered when
+     * it sold is RECALLED_BATCH_SOLD_OFFLINE. All post.
      *
      * @param  list<array{line_id: string, product_id: int, batch_id: ?int}>  $billLines
      * @param  list<array{0: ?string, 1: string, 2: ?array}>  $flags
      */
-    private function flagExpiry(Connection $db, object $row, object $document, array $billLines, array &$flags): void
+    private function flagBatches(Connection $db, object $row, object $document, array $billLines, array &$flags): void
     {
         $occurred = CarbonImmutable::parse($document->occurred_at);
         $date = $occurred->setTimezone('Asia/Karachi')->toDateString();
@@ -428,13 +432,24 @@ final class SalePoster
         foreach ($document->body->lines as $line) {
             $byLine[$line->line_id] = $line;
         }
-        $facts = $this->batchFacts->forBranch((int) $row->branch_id, array_values(array_unique(array_map(fn ($l) => $l['product_id'], $billLines))));
+        $productIds = array_values(array_unique(array_map(fn ($l) => $l['product_id'], $billLines)));
+        $facts = $this->batchFacts->forBranch((int) $row->branch_id, $productIds);
+        $recalled = $this->recalled->at((int) $row->branch_id, $productIds, $occurred);
+        $recallOf = fn (int $productId, ?string $number): ?object => $number === null ? null : ($recalled[$productId][RecalledBatches::key($number)] ?? null);
 
         foreach ($billLines as $billLine) {
             $line = $byLine[$billLine['line_id']] ?? null;
             if ($line === null) {
                 continue;
             }
+            $number = $billLine['batch_id'] !== null
+                ? ($facts[$billLine['batch_id']]->number ?? null)
+                : (isset($line->batch->number) ? (string) $line->batch->number : null);
+            $recall = $recallOf($billLine['product_id'], $number);
+            if ($recall !== null) {
+                $flags[] = [$billLine['line_id'], 'RECALLED_BATCH_SOLD_OFFLINE', ['recall_id' => $recall->recall_id, 'number' => $recall->number]];
+            }
+
             $expiry = $billLine['batch_id'] !== null
                 ? ($facts[$billLine['batch_id']]->expiry ?? null)
                 : (isset($line->batch->number, $line->batch->expiry) ? (string) $line->batch->expiry : null);
@@ -452,7 +467,8 @@ final class SalePoster
 
             $asking = [];
             foreach ($facts as $batchId => $f) {
-                if ($f->product_id === $billLine['product_id'] && ! $f->confirmed_gone && $f->expiry <= $soon
+                if ($f->product_id === $billLine['product_id'] && ! $f->confirmed_gone
+                    && ($f->expiry <= $soon || $recallOf($f->product_id, $f->number) !== null)
                     && $f->first_at !== null && $f->first_at <= $occurred->getTimestamp()) {
                     $asking[] = $batchId;
                 }

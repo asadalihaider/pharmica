@@ -4,6 +4,7 @@ namespace App\Modules\Sync;
 
 use App\Modules\Devices\RecoveryKeys;
 use App\Modules\Stock\BatchFacts;
+use App\Modules\Stock\RecalledBatches;
 use App\Modules\Stock\ShelfEstimate;
 use App\Modules\Tenancy\StoreBilling;
 use App\Modules\Tenancy\TenantContext;
@@ -28,7 +29,10 @@ use Illuminate\Support\Facades\DB;
  * batches and shelf_mrps go only to a device whose latest call reported the `shelf-mrp`
  * capability, whole when it first reported it at or after the cursor; otherwise a batch and the
  * product's shelf_mrps item are re-sent when the product's lots, batches, saleable balance or
- * counted state changed, since presumed_gone and the shelf MRPs follow from them (Q-174 to Q-176).
+ * counted state changed, or a recall of it was recorded or withdrawn, since presumed_gone, recalled
+ * and the shelf MRPs follow from them (Q-174 to Q-176, Q-222).
+ * recalls is the whole list of numbers under a standing recall of the branch on every response, to
+ * every device, on record or not (RX-5, SAF-1, Q-223).
  */
 final class StateFeed
 {
@@ -38,6 +42,7 @@ final class StateFeed
         private readonly PostedThrough $postedThrough,
         private readonly ShelfEstimate $shelf,
         private readonly BatchFacts $batchFacts,
+        private readonly RecalledBatches $recalled,
     ) {}
 
     private const CURSOR = '/^[0-9]{1,19}$/';
@@ -51,12 +56,13 @@ final class StateFeed
     /**
      * Must run inside the device's tenant transaction.
      *
-     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>, recovery_public_key: string, lease_public_key: string, max_discount_percent: int, store_name: string, offline_refund_cap_paisa: int, return_window_days: int, branch_code: string, sell_through: bool, expiry_margin_days: int, lease: array{bytes: string, signature: string}, store_unpaid: bool}
+     * @return array{cursor: string, full: bool, changes: array<string, list<array<string, mixed>>>, posted_through: list<array<string, int>>, recovery_public_key: string, lease_public_key: string, max_discount_percent: int, store_name: string, offline_refund_cap_paisa: int, return_window_days: int, branch_code: string, sell_through: bool, expiry_margin_days: int, recalls: list<array{recall_id: int, product_id: int, number: string, to_pull: bool}>, lease: array{bytes: string, signature: string}, store_unpaid: bool}
      */
     public function pull(TenantContext $device, ?string $cursor): array
     {
         $next = DB::selectOne('select pg_snapshot_xmin(pg_current_snapshot())::text as c')->c;
-        [$batches, $shelfMrps] = $this->shelfState($device, $cursor);
+        $recalls = $this->recalled->standing($device->branchId);
+        [$batches, $shelfMrps] = $this->shelfState($device, $cursor, $recalls);
 
         return [
             'cursor' => $next,
@@ -90,6 +96,10 @@ final class StateFeed
             'sell_through' => (bool) DB::selectOne('select sell_through from tenants where id = ?', [$device->tenantId])->sell_through,
             // The store's expiry margin for the counter's batch question (SAF-1, Q-190, Q-200).
             'expiry_margin_days' => (int) DB::selectOne('select expiry_margin_days from tenants where id = ?', [$device->tenantId])->expiry_margin_days,
+            // Batch numbers never sold, and which of them the shelf is still to be checked for (RX-5, SAF-1).
+            'recalls' => array_map(fn (object $r) => [
+                'recall_id' => $r->recall_id, 'product_id' => $r->product_id, 'number' => $r->number, 'to_pull' => $r->to_pull,
+            ], $recalls),
             'lease' => $this->leases->issue($device),
             // While true the counter refuses new sales and pay-outs (PRM-6, Q-219).
             'store_unpaid' => app(StoreBilling::class)->unpaid($device->tenantId),
@@ -162,12 +172,13 @@ final class StateFeed
     /**
      * batches and shelf_mrps for the device (Q-176): empty without the price fix; whole when the
      * fix was first reported at or after the cursor; otherwise those of products whose lots,
-     * batches, saleable balance or counted state changed. recalled stays false until recall
-     * records exist (RX-5).
+     * batches, saleable balance, counted state or recalls changed. recalled: a standing recall
+     * names the batch's number, whatever its expiry (RX-5, Q-222).
      *
+     * @param  list<object>  $recalls  RecalledBatches::standing
      * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>}
      */
-    private function shelfState(TenantContext $device, ?string $cursor): array
+    private function shelfState(TenantContext $device, ?string $cursor, array $recalls): array
     {
         $since = DB::selectOne('select shelf_mrp_since_xid::text as x from devices where id = ?', [$device->deviceId])?->x;
         if ($since === null) {
@@ -181,12 +192,18 @@ final class StateFeed
              union select product_id from batches where branch_id = ? and change_xid >= ?::xid8
              union select product_id from stock_balances where branch_id = ? and stock_state = 'saleable' and change_xid >= ?::xid8
              union select product_id from product_costs where branch_id = ? and change_xid >= ?::xid8
-             union select product_id from stock_marks where branch_id = ? and change_xid >= ?::xid8",
-            [$branchId, $cursor, $branchId, $cursor, $branchId, $cursor, $branchId, $cursor, $branchId, $cursor],
+             union select product_id from stock_marks where branch_id = ? and change_xid >= ?::xid8
+             union select product_id from recalls where branch_id = ? and change_xid >= ?::xid8",
+            [$branchId, $cursor, $branchId, $cursor, $branchId, $cursor, $branchId, $cursor, $branchId, $cursor, $branchId, $cursor],
         ));
 
         $estimate = $this->shelf->forProducts($branchId, $products);
         $facts = $this->batchFacts->forBranch($branchId, $products);
+
+        $recalled = [];
+        foreach ($recalls as $r) {
+            $recalled[$r->product_id][$r->number_key] = true;
+        }
 
         $batchFilter = $products === null ? '' : ' and (product_id = any(?::bigint[]))';
         $batchBindings = $products === null ? [$branchId] : [$branchId, '{'.implode(',', $products).'}'];
@@ -199,7 +216,7 @@ final class StateFeed
             'presumed_gone' => $estimate[(int) $b->product_id]['batches'][(int) $b->id] ?? false,
             // A known fact, not the estimate: the counter's expiry question skips only these (Q-201).
             'confirmed_gone' => $facts[(int) $b->id]->confirmed_gone ?? false,
-            'recalled' => false,
+            'recalled' => isset($recalled[(int) $b->product_id][RecalledBatches::key((string) $b->number)]),
         ], DB::select(
             "select id, product_id, number, to_char(expiry, 'YYYY-MM-DD') as expiry, printed_mrp_paisa
              from batches where branch_id = ?{$batchFilter} order by id",

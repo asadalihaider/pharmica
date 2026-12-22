@@ -566,7 +566,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/ServerMeta"
         - type: object
-          required: [cursor, full, changes, posted_through, recovery_public_key, lease_public_key, lease, store_unpaid, max_discount_percent, store_name, offline_refund_cap_paisa, return_window_days, branch_code, sell_through, expiry_margin_days]
+          required: [cursor, full, changes, posted_through, recovery_public_key, lease_public_key, lease, store_unpaid, max_discount_percent, store_name, offline_refund_cap_paisa, return_window_days, branch_code, sell_through, expiry_margin_days, recalls]
           properties:
             offline_refund_cap_paisa:
               type: integer
@@ -594,6 +594,14 @@ components:
               maximum: 365
               description: The store's expiry margin in days (`tenants.expiry_margin_days`, default 90); sent on every response, full or incremental. The counter asks for a batch scan or pick for a product with a batch, not confirmed gone, whose expiry is on or before the trusted date plus this margin (SAF-1, Q-190, Q-200).
               x-rule: [SAF-1]
+            recalls:
+              type: array
+              description: |
+                Every batch number under a recall of the device's branch that is not withdrawn; the whole
+                list on every response, full or incremental, so a withdrawn recall simply leaves it. The
+                counter replaces its list with it; a response without the field leaves the list unchanged.
+              items: { $ref: "#/components/schemas/RecallItem" }
+              x-rule: [SAF-1, RX-5]
             max_discount_percent:
               type: integer
               minimum: 0
@@ -959,14 +967,38 @@ components:
           type: boolean
           description: |
             A known fact, not the estimate (Q-201): a shelf check marked the batch gone at or after its
-            latest receipt lot and its latest sighting, or returns to distributors from saleable stock that
+            latest receipt lot and its latest sighting (a recall pull marks it so, Q-225), or returns to distributors from saleable stock that
             name it, less cancelled units, cover every unit of its live receipt lots. A write-off counts once
             a document writes off saleable stock by batch. The counter's expiry question skips these batches
             and no others (SAF-1, Q-190).
           x-rule: [STK-2, SAF-1]
         recalled:
           type: boolean
+          description: A recall of the product, not withdrawn, names this batch's number, whatever its expiry (Q-222). Re-sent when a recall of the product is recorded, pulled or withdrawn.
           x-rule: [SAF-1, RX-5]
+
+    RecallItem:
+      type: object
+      required: [recall_id, product_id, number, to_pull]
+      description: |
+        A recalled batch number of a product (Q-222 to Q-224). Numbers are compared with spaces at the ends
+        removed and capitals ignored; the expiry does not matter. The counter never sells a scanned or picked
+        batch with this number, whether or not the store has the batch on record.
+      properties:
+        recall_id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          x-rule: [RX-5]
+        product_id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          x-rule: [RX-5]
+        number:
+          type: string
+          minLength: 1
+          x-rule: [RX-5, CAT-1]
+        to_pull:
+          type: boolean
+          description: The shelf has not been checked for it since the recall, or since the batch last arrived. While true, adding the product at the counter shows a warning with the number.
+          x-rule: [RX-5, SAF-1]
 
     ShelfMrpItem:
       type: object

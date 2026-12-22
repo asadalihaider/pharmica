@@ -260,7 +260,7 @@ Primary key `id`. Classification is not stored on the concept; it lives per rule
 | `printed_mrp_paisa` | bigint | no | CAT-1, SAF-2 (authoritative MRP) |
 
 - Primary key `(tenant_id, id)`; unique `(tenant_id, branch_id, product_id, number, expiry)`.
-- `presumed_gone` and `recalled` in `/sync/state` are derived (STK-2, RX-5), not stored here.
+- `presumed_gone` and `recalled` in `/sync/state` are derived (STK-2, RX-5; §19i), not stored here.
 
 ### `customers`
 
@@ -382,7 +382,7 @@ Insert-only. One row per posted document of any type, from a device or the back 
 |---|---|---|---|
 | tenancy columns | | no | TEN-3, ACC-1 |
 | `id` | bigint | no | TXN-5 |
-| `doc_type` | text, `CHECK IN ('sale','payout','shift_close','khata_payment','return','sale_void','sale_cancel','purchase','quick_receive','opening_stock','stock_count','quarantine_release','quarantine_write_off','supplier_return','supplier_return_credit','supplier_return_cancel','supplier_payment')` | no | TXN-1 (later slices add their types; Q-063, Q-064, Q-158, Q-162; the `supplier_return` types are back-office documents, RET-4, slice 13b; `supplier_payment` is a back-office document, Q-182, slice 14; `purchase`, `quick_receive`, `opening_stock` and `stock_count` are back-office documents, Q-093) |
+| `doc_type` | text, `CHECK IN ('sale','payout','shift_close','khata_payment','return','sale_void','sale_cancel','purchase','quick_receive','opening_stock','stock_count','quarantine_release','quarantine_write_off','supplier_return','supplier_return_credit','supplier_return_cancel','supplier_payment','recall_pull')` | no | TXN-1 (`recall_pull` is a back-office document, Q-225, slice 25; later slices add their types; Q-063, Q-064, Q-158, Q-162; the `supplier_return` types are back-office documents, RET-4, slice 13b; `supplier_payment` is a back-office document, Q-182, slice 14; `purchase`, `quick_receive`, `opening_stock` and `stock_count` are back-office documents, Q-093) |
 | `source` | text, `CHECK IN ('device','back_office')` | no | TXN-1 |
 | `inbox_id` | bigint | yes | TXN-1 (set for device documents) |
 | `created_by_user_id` | bigint | yes | AUD-1 (set for back-office documents) |
@@ -736,7 +736,7 @@ One row per sale line (and per exchange new line), written with its `sale_bills`
 
 ### `return_lines`
 
-Quarantine lots: one row per returned line of a posted `return` (RET-1, RET-2). Voided and cancelled units go straight back to saleable and have no row.
+Quarantine lots: one row per returned line of a posted `return` (RET-1, RET-2), and one per `recall_pull` that found units (Q-225; `original_line_id` null, `cost_paisa` the average cost, or the rate for an uncounted product, when pulled). Voided and cancelled units go straight back to saleable and have no row.
 
 | Column | Type | Null | Rule |
 |---|---|---|---|
@@ -753,7 +753,7 @@ Quarantine lots: one row per returned line of a posted `return` (RET-1, RET-2). 
 | `resolved_document_id` | bigint | yes | RET-1 (the `quarantine_release`, `quarantine_write_off` or `supplier_return` back-office document) |
 
 - Primary key `(tenant_id, id)`; index `(tenant_id, document_id)`. The application role may `UPDATE (state, resolved_document_id)` only, from `quarantine`, or from `with_supplier` back to `quarantine` with `resolved_document_id` null when a return to a distributor is cancelled (Q-179; a trigger refuses any other change).
-- Release (permission `release_quarantine`): a back-office `quarantine_release` document moves the units from `quarantine` to `saleable` and adds them to the product's cost state at `cost_paisa`, as a receipt (STK-3). Write-off: a `quarantine_write_off` document moves them from `quarantine` to `written_off` and posts a `WRITE_OFF` fact of `cost_paisa`. A whole lot at a time.
+- Release (permission `release_quarantine`): a back-office `quarantine_release` document moves the units from `quarantine` to `saleable` and adds them to the product's cost state at `cost_paisa`, as a receipt (STK-3). Write-off: a `quarantine_write_off` document moves them from `quarantine` to `written_off` and posts a `WRITE_OFF` fact of `cost_paisa`. A whole lot at a time. A lot pulled by a recall, or whose batch is recalled, is not released while the recall stands (§19i).
 
 ### `approvals`
 
@@ -1080,6 +1080,7 @@ Tenant-level. The owner's choices per role (PRM-1, Q-186). A missing row means t
   - `stock_and_purchases` (suppliers, invoices, quick-receives, counts, opening stock, stock screen, batch search, products, receipt lots): yes / no / no;
   - `supplier_returns`, `supplier_payments`, `customers`, `promo_codes`, `reports` (including the reconciliation screen), `set_pins`, `devices`: yes / no / no;
   - `run_reconciliation`: no / no / no;
+  - `recalls` (record, pull and withdraw recalls, RX-5, Q-227): yes / no / no;
   - `override_stock` (approve an online sale line beyond counted stock, STK-5, Q-194): yes / no / no.
 - Owner-only, and never in this table: store settings, users and roles, permissions and support access. The audit trail is not a tenant screen (Q-188).
 - The `support` role holds every permission in the list and none of the owner-only screens (PRM-4).
@@ -1178,7 +1179,69 @@ Called by sale posting for each provisional line (Q-215). `SECURITY DEFINER` as 
 ### Function `overdue_link_queue()`
 For `monitor:check` (Q-213). `SECURITY DEFINER`, `EXECUTE` only to the application role. Returns one row `(overdue bigint, oldest_due_at timestamptz)` over the open rows whose `due_at` is past.
 
+## 19i. Recalls (slice 25)
+
+RX-5, SAF-1; Q-222 to Q-227. Recorded for the user's branch by a user with the `recalls` permission. Nothing here is ever deleted.
+
+### `recalls`
+
+Insert-only, except the withdrawal, set once.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | RX-5 |
+| `product_id` | bigint | no | RX-5 (any catalog product but the suspense product) |
+| `issued_by` | text, `CHECK IN ('drap','manufacturer','distributor','other')` | no | RX-5 |
+| `issued_on` | date | no | RX-5 (not after today, Asia/Karachi) |
+| `reference` | text | yes | RX-5 (the notice's number) |
+| `reason` | text, not empty | no | RX-5 |
+| `recorded_at` | timestamptz | no | RX-5 |
+| `recorded_by_user_id` | bigint | no | AUD-1 |
+| `withdrawn_at` | timestamptz | yes | Q-227 |
+| `withdrawn_by_user_id` | bigint | yes | Q-227 |
+| `withdrawn_reason` | text, not empty | yes | Q-227 |
+| `change_xid` | xid8 | no | SYN-5 |
+
+Primary key `(tenant_id, id)`. The three withdrawal columns are set together. The application role has `SELECT, INSERT` and column `UPDATE (withdrawn_at, withdrawn_by_user_id, withdrawn_reason)`; a trigger refuses any other change and a second withdrawal.
+
+### `recall_batches`
+
+Insert-only. One row per batch number of a recall.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | RX-5 |
+| `recall_id` | bigint | no | RX-5 |
+| `number` | text | no | RX-5 (as entered, spaces at the ends removed) |
+| `number_key` | text | no | Q-222 (`upper(number)`; compared with `upper(btrim(batches.number))`) |
+
+Primary key `(tenant_id, id)`; unique `(tenant_id, recall_id, number_key)`; index `(tenant_id, branch_id, number_key)`. A number already under a standing recall of the same product and branch is refused.
+
+### `recall_pulls`
+
+Insert-only. One row per shelf check of a recalled number (Q-225).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | RX-5 |
+| `recall_batch_id` | bigint | no | RX-5 |
+| `document_id` | bigint | no | TXN-5 (the back-office `recall_pull` document) |
+| `units_base_units` | bigint, `CHECK (>= 0)` | no | RX-5 (0: none found) |
+| `pulled_at` | timestamptz | no | RX-5 |
+| `pulled_by_user_id` | bigint | no | AUD-1 |
+| `change_xid` | xid8 | no | SYN-5 |
+
+- Primary key `(tenant_id, id)`; unique `(tenant_id, document_id)`.
+- A pull with units moves them from `saleable` to `quarantine` at average cost (the rate for an uncounted product), with no posting fact, and creates one quarantine lot in `return_lines`. More units than the saleable stock on hand of a counted product is refused. The movement and lot name the batch when exactly one batch on record has the number, else no batch.
+- Every pull, zero included, marks every batch on record with the number `batch_gone` (`stock_marks`).
+- A number is **to pull** until it has a pull and every batch on record with the number is confirmed gone. A batch received or seen again after the pull makes it to pull again.
+- Releasing a lot that a since-withdrawn recall pulled records a `batch_seen` mark for its batch (units: the lot's), so the counter knows the batch is on the shelf again.
+- Receiving a batch under a recalled number raises the receiving warning `batch_recalled`, which needs the user's tick.
+
 ## 20. Not in this contract
 
 - Users, sessions and device tokens: slice 2 (TEN). `created_by_user_id` references the users table defined there.
-- Branch pack selling prices (`pack_prices` in `/sync/state`), prescribers, patients and recall records: their own slices.
+- Branch pack selling prices (`pack_prices` in `/sync/state`), prescribers and patients: their own slices.

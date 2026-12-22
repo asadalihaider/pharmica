@@ -6,6 +6,7 @@ use App\Filament\Resources\Quarantine\Pages\ListQuarantine;
 use App\Modules\Customers\CustomerAdmin;
 use App\Modules\Returns\Models\QuarantineLot;
 use App\Modules\Returns\Quarantine;
+use App\Modules\Stock\Exceptions\RecallRefused;
 use App\Modules\Tenancy\Models\User;
 use App\Modules\Users\Permissions;
 use App\Modules\Users\RolePermissions;
@@ -21,7 +22,7 @@ use Illuminate\Database\Eloquent\Model;
 use UnitEnum;
 
 /**
- * Returned medicines waiting in quarantine (RET-1, STK-4, PRM-2; Q-162), for users whose role has
+ * Returned and recalled medicines waiting in quarantine (RET-1, RX-5, STK-4, PRM-2; Q-162, Q-225), for users whose role has
  * `release_quarantine` (owner and manager): each lot with its product, units, cost and the
  * return's receipt, and two actions, Release to saleable stock and Write off. Every change goes
  * through App\Modules\Returns\Quarantine; this screen only maps input.
@@ -62,8 +63,8 @@ class QuarantineResource extends Resource
                 TextColumn::make('product_name')->label('Medicine'),
                 TextColumn::make('quantity_base_units')->label('Units'),
                 TextColumn::make('cost_paisa')->label('Cost')->formatStateUsing(fn ($state) => CustomerAdmin::rupees((int) $state)),
-                TextColumn::make('receipt_number')->label('Return')->placeholder('—'),
-                TextColumn::make('returned_at')->label('Returned')->date('M j, Y', 'Asia/Karachi'),
+                TextColumn::make('receipt_number')->label('Return')->placeholder('Recall'),
+                TextColumn::make('returned_at')->label('Since')->date('M j, Y', 'Asia/Karachi'),
             ])
             ->defaultSort('id')
             ->emptyStateHeading('Nothing in quarantine')
@@ -73,7 +74,14 @@ class QuarantineResource extends Resource
                     ->requiresConfirmation()
                     ->modalDescription('The units go back to saleable stock at their cost.')
                     ->action(function (QuarantineLot $record): void {
-                        app(Quarantine::class)->release((int) $record->id, self::actor());
+                        try {
+                            app(Quarantine::class)->release((int) $record->id, self::actor());
+                        } catch (RecallRefused) {
+                            Notification::make()->danger()->title('This batch is under a recall')
+                                ->body('Return it to the distributor or write it off. It can be released only if the recall is withdrawn.')->send();
+
+                            return;
+                        }
                         Notification::make()->success()->title('Released to stock')->send();
                     }),
                 Action::make('writeOff')

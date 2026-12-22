@@ -83,7 +83,7 @@ final class StockValueReplay
                 'sale_void', 'sale_cancel' => $this->restoreEach($state, $moves, fn ($m) => $in['reversals'][$documentId][$m->source_line_id] ?? 0),
                 'quarantine_release' => $this->restoreEach($state, $moves, fn ($m) => $in['lots'][$documentId][$m->source_line_id] ?? 0),
                 'supplier_return_cancel' => $this->restoreEach($state, $moves, fn ($m) => $in['cancels'][$documentId] ?? 0),
-                'supplier_return' => $this->issueEach($state, $moves),
+                'supplier_return', 'recall_pull' => $this->issueEach($state, $moves),
                 'purchase' => $receipts += $this->purchased($state, $in['invoice'][$productId][$documentId] ?? []),
                 'quick_receive' => $receipts += $this->quickReceived($state, $in['quick'][$productId][$documentId] ?? []),
                 'opening_stock', 'stock_count' => $this->counted($state, $in['count'][$productId][$documentId], $row === null, ($in['opening'][$documentId][$productId] ?? 0) + $receipts - $cogs),

@@ -301,6 +301,22 @@ class RowLevelSecurityTest extends TestCase
             [...$tenancy, $product['product_id'], $userId],
         );
 
+        // Slice 25 (RX-5; Q-222 to Q-227): a recall with one batch number and its shelf check.
+        $recallId = $db->selectOne(
+            "insert into recalls (tenant_id, legal_entity_id, branch_id, product_id, issued_by, issued_on, reason, recorded_at, recorded_by_user_id, change_xid)
+             values (?, ?, ?, ?, 'drap', current_date, 'Test', now(), ?, pg_current_xact_id()) returning id",
+            [...$tenancy, $product['product_id'], $userId],
+        )->id;
+        $recallBatchId = $db->selectOne(
+            "insert into recall_batches (tenant_id, legal_entity_id, branch_id, recall_id, number, number_key) values (?, ?, ?, ?, 'r1', 'R1') returning id",
+            [...$tenancy, $recallId],
+        )->id;
+        $db->insert(
+            'insert into recall_pulls (tenant_id, legal_entity_id, branch_id, recall_batch_id, document_id, units_base_units, pulled_at, pulled_by_user_id, change_xid)
+             values (?, ?, ?, ?, ?, 0, now(), ?, pg_current_xact_id())',
+            [...$tenancy, $recallBatchId, $document('recall_pull'), $userId],
+        );
+
         // Slice 14 (ACC-1, ACC-2, ACC-5; Q-181 to Q-183): a closed day, a payment to the
         // distributor with its sub-ledger entry and balance, and a reconciliation run with a difference.
         $db->insert(

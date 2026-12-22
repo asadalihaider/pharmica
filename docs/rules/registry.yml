@@ -53,7 +53,7 @@ PRM-4: required # owner-granted support access (Q-187)
 PRM-5: not_yet # slice 22b
 PRM-6: required # unpaid stores read-only for new documents online; pending bills sync; owner export (Q-218 to Q-221)
 
-SAF-1: required # expiry (slice 22a); recalls in slice 25
+SAF-1: required # expiry (slice 22a); recalls (slice 25)
 SAF-2: required # line rounding only so far (Q-059); MRP blocking and flags in their own slice
 SAF-3: not_yet # slice 24
 SAF-4: not_yet # slice 22c
@@ -67,7 +67,7 @@ RX-1: not_yet # slice 22b
 RX-2: not_yet # slice 19
 RX-3: deferred # QP duty tracking, QP passkeys, cross-tenant QP registry
 RX-4: not_yet # slice 22b
-RX-5: not_yet # slice 22c
+RX-5: required # recalls and pull list (slice 25); retention of register entries comes with slice 22c
 
 AUD-1: required # events, refusals, daily hash chain, fingerprint email, Netrex-only trail (Q-184, Q-185, Q-188)
 

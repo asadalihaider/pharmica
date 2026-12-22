@@ -11,14 +11,13 @@ use Illuminate\Support\Facades\DB;
  * A batch is confirmed gone when a shelf check marked it gone at or after its latest live receipt
  * lot and its latest sighting, or when returns to distributors from saleable stock that name it,
  * less cancelled units, cover every unit of its live lots with no sighting after the last of those
- * returns. Nothing writes off saleable stock by batch yet; such a document joins here when it
- * exists. A batch is in the store from its first live lot or sighting.
+ * returns. A recall pull marks its batches gone (Q-225). A batch is in the store from its first live lot or sighting.
  */
 final class BatchFacts
 {
     /**
      * @param  list<int>|null  $productIds  null: every product of the branch
-     * @return array<int, object{product_id: int, expiry: string, confirmed_gone: bool, first_at: ?int}> by batch id; first_at in Unix seconds
+     * @return array<int, object{product_id: int, number: string, expiry: string, confirmed_gone: bool, first_at: ?int}> by batch id; first_at in Unix seconds
      */
     public function forBranch(int $branchId, ?array $productIds = null): array
     {
@@ -29,7 +28,7 @@ final class BatchFacts
         $bindings = $productIds === null ? [$branchId] : [$branchId, '{'.implode(',', $productIds).'}'];
 
         $rows = DB::select(
-            "select b.id, b.product_id, to_char(b.expiry, 'YYYY-MM-DD') as expiry,
+            "select b.id, b.product_id, b.number, to_char(b.expiry, 'YYYY-MM-DD') as expiry,
                     (g.last_gone is not null
                        and (l.last_received is null or g.last_gone >= l.last_received)
                        and (s.last_seen is null or g.last_gone >= s.last_seen))
@@ -66,6 +65,7 @@ final class BatchFacts
         foreach ($rows as $r) {
             $facts[(int) $r->id] = (object) [
                 'product_id' => (int) $r->product_id,
+                'number' => (string) $r->number,
                 'expiry' => (string) $r->expiry,
                 'confirmed_gone' => (bool) $r->confirmed_gone,
                 'first_at' => $r->first_at === null ? null : (int) floor((float) $r->first_at),

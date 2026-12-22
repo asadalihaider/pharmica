@@ -465,6 +465,9 @@ pub struct FakeState {
     /// The store's expiry margin sent as `expiry_margin_days` on every /sync/state response
     /// (SAF-1, Q-200); not sent when None.
     pub expiry_margin_days: Option<i64>,
+    /// The recalled numbers sent as `recalls` on every /sync/state response (SAF-1, RX-5, Q-223);
+    /// not sent when None.
+    pub recalls: Option<Value>,
     /// Sent as `store_unpaid` on every /sync/state and /sync/documents response (PRM-6, Q-219);
     /// not sent when None.
     pub store_unpaid: Option<bool>,
@@ -536,6 +539,7 @@ impl FakeServer {
             max_discount_percent: None,
             sell_through: None,
             expiry_margin_days: None,
+            recalls: None,
             store_unpaid: None,
             store_name: None,
             profile_status: 200,
@@ -765,6 +769,9 @@ impl Transport for FakeServer {
             }
             if let Some(days) = state.expiry_margin_days {
                 body["expiry_margin_days"] = json!(days);
+            }
+            if let Some(recalls) = &state.recalls {
+                body["recalls"] = recalls.clone();
             }
             if let Some(unpaid) = state.store_unpaid {
                 body["store_unpaid"] = json!(unpaid);

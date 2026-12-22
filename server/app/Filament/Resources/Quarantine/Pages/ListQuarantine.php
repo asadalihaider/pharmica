@@ -6,7 +6,7 @@ use App\Filament\Concerns\SaysBusy;
 use App\Filament\Resources\Quarantine\QuarantineResource;
 use Filament\Resources\Pages\ListRecords;
 
-/** Lots arrive from counter returns, so the list has no create action. */
+/** Lots arrive from counter returns and recall pulls, so the list has no create action. */
 class ListQuarantine extends ListRecords
 {
     use SaysBusy;

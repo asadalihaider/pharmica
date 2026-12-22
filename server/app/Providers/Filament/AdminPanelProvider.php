@@ -12,6 +12,7 @@ use App\Filament\Pages\ExportData;
 use App\Filament\Pages\KhataReport;
 use App\Filament\Pages\NewItemsSold;
 use App\Filament\Pages\PermissionsPage;
+use App\Filament\Pages\RecallsPage;
 use App\Filament\Pages\ReconciliationPage;
 use App\Filament\Pages\ReturnsReport;
 use App\Filament\Pages\Stock;
@@ -70,6 +71,7 @@ class AdminPanelProvider extends PanelProvider
                 DistributorDues::class,
                 ReconciliationPage::class,
                 NewItemsSold::class, // owner and manager (CAT-3, Q-215)
+                RecallsPage::class, // by default owner and manager (RX-5, Q-227)
                 ExportData::class, // owner only, paid or unpaid (PRM-6, Q-220)
                 PermissionsPage::class, // owner only (Q-186)
                 SupportAccessPage::class, // owner only (Q-187)
