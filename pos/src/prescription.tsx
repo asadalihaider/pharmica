@@ -61,7 +61,7 @@ const MAX_FIELD = 200;
 const SEARCH_LETTERS = 2;
 const SEARCH_DEBOUNCE_MS = 150;
 
-const card: CSSProperties = {
+export const card: CSSProperties = {
   width: 480,
   maxHeight: "92vh",
   overflow: "auto",
@@ -73,11 +73,11 @@ const card: CSSProperties = {
   gap: 10,
   boxShadow: "0 30px 70px rgba(0,0,0,.22)",
 };
-const overlay: CSSProperties = { position: "fixed", inset: 0, zIndex: 45, background: "rgba(30,34,53,.40)", display: "flex", alignItems: "center", justifyContent: "center" };
-const input: CSSProperties = { height: 40, boxSizing: "border-box", border: "1px solid #E3E6EF", borderRadius: 10, padding: "0 12px", fontSize: 15, background: "#FFFFFF", color: "#1E2235" };
-const labelled: CSSProperties = { display: "flex", flexDirection: "column", gap: 4, fontSize: 13, color: "#4A5068" };
-const quiet: CSSProperties = { height: 42, padding: "0 16px", border: "1px solid #E3E6EF", borderRadius: 12, background: "#FFFFFF", fontSize: 14, fontWeight: 500 };
-const primary: CSSProperties = { height: 42, padding: "0 22px", border: 0, borderRadius: 12, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14, fontWeight: 600 };
+export const overlay: CSSProperties = { position: "fixed", inset: 0, zIndex: 45, background: "rgba(30,34,53,.40)", display: "flex", alignItems: "center", justifyContent: "center" };
+export const input: CSSProperties = { height: 40, boxSizing: "border-box", border: "1px solid #E3E6EF", borderRadius: 10, padding: "0 12px", fontSize: 15, background: "#FFFFFF", color: "#1E2235" };
+export const labelled: CSSProperties = { display: "flex", flexDirection: "column", gap: 4, fontSize: 13, color: "#4A5068" };
+export const quiet: CSSProperties = { height: 42, padding: "0 16px", border: "1px solid #E3E6EF", borderRadius: 12, background: "#FFFFFF", fontSize: 14, fontWeight: 500 };
+export const primary: CSSProperties = { height: 42, padding: "0 22px", border: 0, borderRadius: 12, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14, fontWeight: 600 };
 
 export function PrescriptionDialog({
   medicines,
@@ -191,8 +191,8 @@ export function PrescriptionDialog({
   );
 }
 
-/** The shell's refusal of a dispenser's PIN, in words the cashier can act on. */
-function pinRefusal(e: unknown, t: Translate): string {
+/** The shell's refusal of a user's PIN, in words the cashier can act on. */
+export function pinRefusal(e: unknown, t: Translate): string {
   const text = e instanceof Error ? e.message : String(e);
   if (text.includes("too many wrong PINs")) return t("Too many tries. Wait a few minutes, then try again.");
   if (text.includes("wrong cashier or PIN")) return t("Wrong PIN. Check it and try again.");
