@@ -1009,7 +1009,7 @@ Insert-only. One run per branch each night, or when the owner runs it (ACC-2, Q-
 
 `reconciliation_runs`: tenancy columns, `id`, `started_at`, `finished_at`, `trigger` (`CHECK IN ('nightly','manual')`), `started_by_user_id` (null when nightly), `difference_count` (integer). Primary key `(tenant_id, id)`.
 
-`reconciliation_differences`: tenancy columns, `id`, `run_id`, `check_name` (`CHECK IN ('stock_quantity','stock_value','lots','khata','distributor','shift_closing')`), `subject` (text, for example `product 12 saleable`), `expected` (text), `found` (text), `details` (jsonb). Primary key `(tenant_id, id)`; FK `(tenant_id, run_id)` → `reconciliation_runs`.
+`reconciliation_differences`: tenancy columns, `id`, `run_id`, `check_name` (`CHECK IN ('stock_quantity','stock_value','lots','khata','distributor','shift_closing','register')`), `subject` (text, for example `product 12 saleable`), `expected` (text), `found` (text), `details` (jsonb). Primary key `(tenant_id, id)`; FK `(tenant_id, run_id)` → `reconciliation_runs`.
 
 The checks, per branch:
 
@@ -1019,6 +1019,7 @@ The checks, per branch:
 - `khata`: each `khata_balances` row against the sum of its entries, and each sale's, return's, void's, cancellation's and khata payment's entries against the document (its `udhaar` tenders, or −`amount_paisa`).
 - `distributor`: each `supplier_balances` row against the sum of its entries, and each purchase's, credit's and payment's entry against the document.
 - `shift_closing`: each posted shift closing against its shift's posted documents: expected cash against the opening float plus the shift's `cash` tender entries; each method in `tender_totals` against the shift's sale and exchange tenders of that method (`udhaar` from the khata entries); each method in `khata_payment_totals` against the shift's khata payment tenders; `sale_count` against the shift's posted sales.
+- `register`: per medicine controlled now and with register entries, the balance of its last entry against its stock on the shelf and in quarantine (SAF-4, slice 22c).
 
 ## 19f. Audit, permissions and support access (slice 15)
 
@@ -1357,6 +1358,60 @@ For posting's `CAPTURE_INCOMPLETE` flag: returns which of `prescriber` and `pati
 - `signed_document(p_inbox_id bigint) RETURNS jsonb`: the signed document of the current tenant, with `rx` and `dispensed_by_user_id` removed from every line. For screens, reports and nightly checks, for every role. Null when the bytes are not UTF-8 JSON.
 - `signed_bytes(p_inbox_id bigint) RETURNS bytea`: the exact bytes, only when `app.user_role` is `device` (posting); refuses every other role.
 - Both `SECURITY DEFINER` as above, `EXECUTE` only to the application role.
+
+## 19k. Controlled register (slice 22c)
+
+SAF-4, PRM-3, PRM-5, RX-5, STK-7; Q-242 to Q-248. A numbered record of every movement of a controlled product, written by `StockLedger` in the movement's own transaction. A product is controlled when its concept's classification under the rule version in force at posting says so (`concept_classifications.controlled`).
+
+### `register_entries`
+
+Insert-only.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | SAF-4 |
+| `number` | bigint, `CHECK (> 0)` | no | SAF-4 (one series per branch from 1, in posting order, no gaps; Q-243) |
+| `kind` | text, `CHECK IN ('movement','opening','discrepancy')` | no | SAF-4 (Q-244, Q-245) |
+| `product_id` | bigint | no | SAF-4 |
+| `document_id` | bigint | no | TXN-5 (the document that moved the stock; for `opening` and `discrepancy`, the one that caused the entry) |
+| `line_id` | uuid | yes | TXN-3 (the movement's `source_line_id`) |
+| `batch_id` | bigint | yes | STK-2 |
+| `quantity_base_units` | bigint | no | SAF-4 (signed; not 0 for `movement`, 0 for `discrepancy`) |
+| `missing_base_units` | bigint, `CHECK (> 0)` | yes | SAF-4 (`discrepancy` only) |
+| `balance_base_units` | bigint | no | SAF-4 (after the entry; may be negative, STK-5) |
+| `counted` | boolean | no | STK-7 (the product had been counted, or this is its count) |
+| `late` | boolean | no | SAF-4 (Q-243) |
+| `reissued` | boolean | no | SAF-4 (Q-247) |
+| `occurred_at` | timestamptz | no | ACC-5 (the document's) |
+| `numbered_at` | timestamptz | no | SAF-4 (when it was numbered; never earlier than a lower number's) |
+
+Primary key `(tenant_id, id)`; unique `(tenant_id, branch_id, number)`; index `(tenant_id, branch_id, product_id, number)`.
+
+- The balance counts what the store holds: `saleable` plus `quarantine` (Q-242). A movement in another state is no entry, and neither is a line that moves units between those two.
+- `opening`: before a product's first entry, and whenever the last balance is not the stock before the movement because the product was not controlled for a while. Its quantity brings the balance to that stock.
+- `discrepancy`: after a sale line that leaves a counted product's saleable stock below zero (the condition of `NEGATIVE_STOCK`, `STOCK_OVERRIDE` and `SELL_THROUGH`), with the units of the line the stock did not show. It moves nothing.
+- `late`: a movement of the same product in the branch that happened later, in another document, already has a number. An entry's time is never taken as later than when it was numbered, so a counter's fast clock does not mark everything after it.
+- `reissued`: the document happened before `SERVER_EPOCH_STARTED_AT` and the entry is numbered after it. The setting is an RFC 3339 time with its offset, empty before any restore, and is set with `SERVER_EPOCH`.
+- Numbering takes an advisory lock per branch, held to the end of the transaction and taken after the cost and balance locks (STK-9).
+- Row-level security: tenant, and for the application role only `owner`, `manager` and `qp` (PRM-5). The application role has `SELECT` only. The table holds no patient detail; those stay in section 19j and are joined by document and line.
+
+### Function `record_register_entries(p_document_id bigint, p_movements jsonb, p_epoch_started_at timestamptz)`
+
+The only writer. `SECURITY DEFINER`, owned by `pharmica_owner`, fixed `search_path`, `EXECUTE` only to the application role. Refuses a document not posted by the current transaction. `p_movements` is an array in posting order of `{product_id, batch_id, line_id, quantity_base_units, missing_base_units}`, after `stock_balances` holds them. Returns `line_id`, `kind`, `number`, `missing_base_units`, `late` and `reissued` of the entries written.
+
+### Function `register_balances(p_branch_id bigint)`
+
+For the nightly `register` check, which runs without a reader's role: `product_id` and the last balance, nothing else.
+
+### The screen and the printout (Q-246)
+
+- `/admin/controlled-register`: for `owner`, `manager` and `qp`, always. No patient detail. It also lists the branch's controlled products never counted (STK-7).
+- `/admin/controlled-register/print?from=…&to=…&product=…`: entries by the Asia/Karachi day of `numbered_at`, at most 31 days, none in the future. Audit event `register.print`; `after` is `{from, to, product_id, entries}`.
+
+### Keeping records (RX-5, Q-248)
+
+The application role cannot delete register entries, prescriptions or recalls, nor change register entries or prescriptions. Nothing deletes old records, so there are no legal holds; they come with the first feature that would.
 
 ## 20. Not in this contract
 

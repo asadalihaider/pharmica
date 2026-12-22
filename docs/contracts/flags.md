@@ -40,9 +40,9 @@ A flag never blocks posting. A flagged document posts and its `document_postings
 | `SELF_APPROVAL` | The approver is the user who started the action (allowed when their role has the permission, Q-162); appears on the exception report | any approved action | document | PRM-2 (Q-162) |
 | `LATE_SHIFT_CLOSE` | A `shift_close` whose `closed_at` local date (Asia/Karachi) is later than the shift's business date; it still posts (Q-071, Q-081) | shift_close | document | SYN-8 (Q-071, Q-081) |
 | `LATE_DOCUMENT` | The document's business date is a day that has already closed: the nightly job closed it once its shifts had closed, or two days after it (core-tables.md §19e, Q-181); it still posts and is listed below the closed day | any document | document | ACC-5 (Q-181) |
-| `LATE_REGISTER_ENTRY` | A controlled register entry arrived after later entries were numbered | sale (controlled line) | line | SAF-4 |
-| `REGISTER_DISCREPANCY` | A controlled sale posted with missing stock and a discrepancy entry was written | sale (controlled line) | line | SAF-4 |
-| `REGISTER_REISSUED` | After a server restore, register numbers were reassigned and the affected printout is marked "reissued" | sale (controlled line) | line | SAF-4 |
+| `LATE_REGISTER_ENTRY` | A controlled register entry arrived after later entries were numbered: a movement of the same medicine that happened later already has a number (Q-243). `details` `{"number": …}` | sale, return (new line) (controlled line) | line | SAF-4 |
+| `REGISTER_DISCREPANCY` | A controlled sale posted with missing stock and a discrepancy entry was written (Q-244). `details` `{"number": …, "missing_base_units": …}`, the discrepancy entry's number | sale, return (new line) (controlled line) | line | SAF-4 |
+| `REGISTER_REISSUED` | After a server restore, register numbers were reassigned and the affected printout is marked "reissued": the sale happened before the current `server_epoch` started and was numbered after it (Q-247). `details` `{"number": …}` | sale, return (new line) (controlled line) | line | SAF-4 |
 
 There are no QP duty or QP presence flags (PRM-3, D5).
 
