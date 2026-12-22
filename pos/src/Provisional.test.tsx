@@ -36,6 +36,9 @@ function fillItem(fields: { name?: string; mrp: string; quantity?: string }) {
 }
 
 async function pay() {
+  // An item not in the catalog needs the "Medicines checked" tap (RX-1, Q-234, slice 22b).
+  const tap = screen.queryByRole("checkbox", { name: /medicines checked/i }) as HTMLInputElement | null;
+  if (tap !== null && !tap.checked) fireEvent.click(tap);
   fireEvent.click(screen.getByRole("button", { name: /^pay(?!ment)/i }));
   await act(async () => {});
 }
