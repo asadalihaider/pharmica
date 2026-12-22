@@ -1389,7 +1389,7 @@ Insert-only.
 Primary key `(tenant_id, id)`; unique `(tenant_id, branch_id, number)`; index `(tenant_id, branch_id, product_id, number)`.
 
 - The balance counts what the store holds: `saleable` plus `quarantine` (Q-242). A movement in another state is no entry, and neither is a line that moves units between those two.
-- `opening`: before a product's first entry, and whenever the last balance is not the stock before the movement because the product was not controlled for a while. Its quantity brings the balance to that stock.
+- `opening`: before a product's first entry, and whenever the last balance is not the stock before the movement because the product was not controlled for a while. Its quantity brings the balance to that stock. When the product's first count causes it, it is not `counted`: that stock is from before the count.
 - `discrepancy`: after a sale line that leaves a counted product's saleable stock below zero (the condition of `NEGATIVE_STOCK`, `STOCK_OVERRIDE` and `SELL_THROUGH`), with the units of the line the stock did not show. It moves nothing.
 - `late`: a movement of the same product in the branch that happened later, in another document, already has a number. An entry's time is never taken as later than when it was numbered, so a counter's fast clock does not mark everything after it.
 - `reissued`: the document happened before `SERVER_EPOCH_STARTED_AT` and the entry is numbered after it. The setting is an RFC 3339 time with its offset, empty before any restore, and is set with `SERVER_EPOCH`.
