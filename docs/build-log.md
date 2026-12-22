@@ -2157,3 +2157,14 @@ Server (`tests/Feature/Catalog/ClassificationTest.php`):
 - `test_CAT_2_history_is_never_edited_or_deleted`
 - `test_CAT_2_linked_product_inherits_classification_and_unlinked_does_not`
 - `test_CAT_2_app_role_cannot_write_regulatory_fields`
+
+#### Result
+
+Built 2026-12-22. Server suite 591 passed; POS vitest 102 passed; cargo tests all pass; Pint, `rules:check` (54 required rules, CAT-2 and RX-2 now required), migration checksums, `tsc`, `cargo fmt` and `clippy -D warnings` clean. Migration `000038`. No dependency added; nothing changed in `pos/`.
+
+- `Catalog\Classification` with `concepts:worksheet` and `concepts:classify`. A row must still name its concept's ingredients, strength and form, so a sorted or shifted column is refused. The worksheet never overwrites a file, and text that a spreadsheet would read as a formula gets a leading apostrophe.
+- `TestCase` keeps the two seeded rule versions between tests.
+- Test fix 1: a fixed in-force date in the test clean-up, since the superuser's and the app's current dates can differ.
+- No real medicine is classified: that needs the contracted pharmacist's signed worksheet.
+
+Owner's dev test: pending.
