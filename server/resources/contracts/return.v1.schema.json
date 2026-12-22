@@ -364,7 +364,7 @@
           ]
         },
         "batch": {
-          "description": "The batch sold, when known: a server batch, or a batch number and expiry read from a scan. Required by the device for controlled products (STK-2, SAF-4).",
+          "description": "The batch sold, when known: a server batch, or a batch number and expiry read from a scan or, for a controlled product, typed from the pack (Q-239). Required by the device for controlled products (STK-2, SAF-4).",
           "x-rule": [
             "STK-2",
             "SAF-4",

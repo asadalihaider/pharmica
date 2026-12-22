@@ -352,7 +352,7 @@ Insert-only. Holds the exact bytes first sent (TXN-1, TXN-2).
 | `schema_version` | integer | no | TXN-4 (clear-text copy) |
 | `install_epoch` | integer | no | SYN-3, TXN-1 (clear-text copy) |
 | `device_sequence` | bigint | no | TXN-1 (clear-text copy) |
-| `raw_bytes` | bytea | no | TXN-1 |
+| `raw_bytes` | bytea | no | TXN-1 (read only through `signed_document` and `signed_bytes`, §19j) |
 | `signature` | bytea, `CHECK (length = 64)` | no | TXN-1, SYN-7 |
 | `sha256` | bytea, `CHECK (length = 32)` | no | TXN-2 |
 | `received_at` | timestamptz | no | TXN-1 |
@@ -388,7 +388,7 @@ Insert-only. Same `doc_id`, different hash (TXN-2, Q-012). Separate from the aud
 | `doc_id` | uuid | no | TXN-2 |
 | `existing_sha256` | bytea, length 32 | no | TXN-2 |
 | `new_sha256` | bytea, length 32 | no | TXN-2 |
-| `new_raw_bytes` | bytea | no | TXN-2 |
+| `new_raw_bytes` | bytea | no | TXN-2 (no `SELECT` for the application role, §19j) |
 | `received_at` | timestamptz | no | TXN-2 |
 
 Primary key `(tenant_id, id)`.
@@ -1260,7 +1260,101 @@ Insert-only. One row per shelf check of a recalled number (Q-225).
 - Releasing a lot that a since-withdrawn recall pulled records a `batch_seen` mark for its batch (units: the lot's), so the counter knows the batch is on the shelf again.
 - Receiving a batch under a recalled number raises the receiving warning `batch_recalled`, which needs the user's tick.
 
+## 19j. Prescriptions (slice 22b)
+
+RX-1, RX-4, SAF-5, PRM-3, PRM-5; Q-234 to Q-240. Written only at posting, from the signed sale or an exchange's new lines, by `record_prescription`. Never edited or deleted. A voided bill's prescriptions stay, shown as voided (`sale_bills.voided`).
+
+Row-level security reads `app.user_role` as well as the tenant (PRM-5, TEN-2). For the application role: `patients`, `prescriptions`, `prescription_lines` and `prescription_photos` are visible only to `owner`, `manager` and `qp`; `prescribers` also to `device`, which sends them to the counters. `cashier`, `support` and a session with no role see no row. The owner cannot change this (it is not in `role_permissions`).
+
+### `prescribers`
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | RX-4 |
+| `client_uuid` | uuid | yes | RX-4 (from the document that created it) |
+| `name` | text | no | RX-4 |
+| `registration_number` | text | no | SAF-4 |
+| `match_key` | bytea, length 32 | no | Q-237 |
+| `created_at` | timestamptz | no | RX-4 |
+| `change_xid` | xid8 | no | SYN-5 |
+
+Primary key `(tenant_id, id)`; unique `(tenant_id, match_key)`. `match_key` is the SHA-256 of the registration number and name, each in lower case with outer spaces removed and inner runs of spaces made one.
+
+### `patients`
+
+As `prescribers`, with `address` (text, not null) in place of `registration_number` and no `change_xid`; `match_key` is taken over the name and address. Never sent to a counter (SAF-5, Q-237).
+
+### `prescriptions`
+
+One row per different prescription on a bill: lines with the same prescriber, number, patient and reference share it.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | RX-4 |
+| `document_id` | bigint | no | RX-4 (the sale or exchange) |
+| `level` | text, `CHECK IN ('prescription_reference','full_record')` | no | RX-1 |
+| `prescriber_name` | text | yes | RX-1 (as typed, or the known prescriber's; null only for an unknown `prescriber_id`) |
+| `prescription_number` | text | yes | RX-1 (set for `prescription_reference` only) |
+| `prescriber_id` | bigint | yes | RX-4 (`full_record`) |
+| `patient_id` | bigint | yes | RX-4 (`full_record`) |
+| `original_reference` | text | yes | RX-4 (set for `full_record` only) |
+
+Primary key `(tenant_id, id)`; index `(tenant_id, document_id)`.
+
+### `prescription_lines`
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | RX-4 |
+| `prescription_id` | bigint | no | RX-4 |
+| `line_id` | uuid | no | TXN-3 |
+| `product_id` | bigint | no | RX-4 |
+| `batch_id` | bigint | yes | STK-2 |
+| `quantity_base_units` | bigint, `CHECK (> 0)` | no | RX-4 |
+| `directions` | text | yes | RX-4 (`full_record`) |
+| `dispensed_by_user_id` | bigint | yes | PRM-3 (as sent; no foreign key, so an unknown user never stops posting) |
+
+Primary key `(tenant_id, id)`; unique `(tenant_id, prescription_id, line_id)`.
+
+### `prescription_photos`
+
+Insert-only. A photo is an attachment, not the original (RX-4, Q-236).
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `id` | bigint | no | RX-4 |
+| `prescription_id` | bigint | no | RX-4 |
+| `path` | text, unique per tenant | no | SAF-5 (on the private `prescriptions` disk; a random name) |
+| `mime` | text, `CHECK IN ('image/jpeg','image/png')` | no | SAF-5 |
+| `bytes` | bigint, `CHECK (> 0)` | no | SAF-5 |
+| `sha256` | bytea, length 32 | no | SAF-5 |
+| `added_at` | timestamptz | no | AUD-1 |
+| `added_by_user_id` | bigint | no | AUD-1 |
+
+Primary key `(tenant_id, id)`. At most 10 photos per prescription and 8 MB each. The application role has `SELECT, INSERT` for `owner`, `manager` and `qp`.
+
+### Function `record_prescription(p_document_id bigint, p_prescription jsonb)`
+
+The only writer of the first four tables. `SECURITY DEFINER`, owned by `pharmica_owner`, fixed `search_path`, `EXECUTE` only to the application role; refuses any `app.user_role` but `device`. Finds or creates the prescriber and the patient by `match_key`, writes the prescription and its lines, and returns nothing.
+
+### Access and audit (SAF-5, AUD-1, Q-240)
+
+- Opening a prescription is the audit event `prescription.open`; opening a photo `prescription.photo_open`; adding one `prescription.photo_add`; a search by patient name `prescription.patient_search`. `after` carries no patient detail and no search text.
+- The list shows no patient detail and is not an access.
+- A database error is logged without its values, so no log line carries patient data.
+
+### Reading signed bytes
+
+- The application role has no `SELECT` on `inbox.raw_bytes` or `sync_conflicts.new_raw_bytes`.
+- `signed_document(p_inbox_id bigint) RETURNS jsonb`: the signed document of the current tenant, with `rx` and `dispensed_by_user_id` removed from every line. For screens, reports and nightly checks, for every role. Null when the bytes are not UTF-8 JSON.
+- `signed_bytes(p_inbox_id bigint) RETURNS bytea`: the exact bytes, only when `app.user_role` is `device` (posting); refuses every other role.
+- Both `SECURITY DEFINER` as above, `EXECUTE` only to the application role.
+
 ## 20. Not in this contract
 
 - Users, sessions and device tokens: slice 2 (TEN). `created_by_user_id` references the users table defined there.
-- Branch pack selling prices (`pack_prices` in `/sync/state`), prescribers and patients: their own slices.
+- Branch pack selling prices (`pack_prices` in `/sync/state`): its own slice.
