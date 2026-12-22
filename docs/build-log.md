@@ -35,11 +35,11 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 19 | Medicine classification | merged (asadalihaider/pharmica#30) | 8715b85 |
 | 22b | Prescription capture and records | merged (asadalihaider/pharmica#33) | |
 | 22c | Controlled register | merged (asadalihaider/pharmica#34) | |
-| 24 | Substitute suggestions by salt | waiting for the owner on Q-249 to Q-252 | |
+| 24 | Substitute suggestions by salt | in progress | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 24 (branch `slice-24-substitutes`, base 0222209, main after PR #34), brought forward from "after pilots" by the owner asking to start it on 2026-12-22; 22d stays on hold. Q-249 to Q-252 are open. 16b and 17 follow once the VPS is bought (Q-205). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 24 (branch `slice-24-substitutes`, base 0222209, main after PR #34), brought forward from "after pilots" by the owner asking to start it on 2026-12-22; 22d stays on hold. Q-249 to Q-252 answered (a) by the owner, 2026-12-22. 16b and 17 follow once the VPS is bought (Q-205). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -2347,3 +2347,5 @@ Branch: `slice-24-substitutes`, base commit 0222209 (main after PR #34). Built i
 - The counter gets only the concept's `form`. Its search matches brand names and barcodes, so salt search needs `/sync/state` to send the ingredients and strength.
 - The counter already checks another user's PIN offline (`confirm_dispenser`, Q-238) and knows each user's role.
 - Nothing in the sale or return contract records a substitution or who confirmed it.
+
+Q-249 to Q-252 answered (a) by the owner, 2026-12-22.

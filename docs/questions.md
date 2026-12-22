@@ -1659,21 +1659,24 @@ Options (Claude). Recommended first.
 (a) Only brands of the same concept: same ingredients, strength and form. Only concepts the pharmacist has classified under the rule version in force; an unlinked or unclassified product has no suggestions. Other strengths and forms are found by salt search, never offered as a substitute.
 (b) As (a), but concepts not yet classified are suggested too.
 (c) Also other strengths and forms of the same ingredients, marked as different.
-Status: open.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.
 
 ## Q-250 SAF-3: when a QP must confirm
 Question (Claude, slice 24, 2026-12-22): the rule can be read two ways: a confirmation when one brand replaces another, or for anything found by its salt.
 Options (Claude). Recommended first.
 (a) Only when a brand is replaced: the cashier opens "Substitutes" on a medicine and chooses another brand in its place. Searching by salt is a plain search, and what it finds is added as usual, because no brand was asked for. Known gap: a cashier who types the other brand's name directly is not asked.
 (b) As (a), and also for any medicine added from a search that matched only its salt. Asking for "paracetamol" then needs a QP every time.
-Status: open.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.
 
 ## Q-251 SAF-3, PRM-1, PRM-3: who can confirm, and how
 Question (Claude, slice 24, 2026-12-22): SAF-3 says "a QP confirms". A user has one role, so an owner who is also the pharmacist has the owner role. R1 has no QP duty state (PRM-3, D5).
 Options (Claude). Recommended first.
 (a) Only a user with the QP role, with their own PIN, offline too; when the QP is the one signed in, one tap. An owner who is the pharmacist adds a QP user for themself. With no QP at the counter there is no substitution.
 (b) A QP, manager or owner, with their PIN. Needs SAF-3 changed.
-Status: open.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.
 
 ## Q-252 PRM-3, TXN-3, TXN-4: recording a substitution
 Question (Claude, slice 24, 2026-12-22): PRM-3 says substitute confirmations record the user who dispensed. Neither the sale nor the return contract has a field for it.
@@ -1681,4 +1684,5 @@ Options (Claude). Recommended first.
 (a) Sale schema version 3: a line may carry the brand asked for and the QP who confirmed, and then also who dispensed. Versions 1 and 2 still decode (TXN-4). Posting stores it in a new insert-only table and never refuses it; a confirmer who is not a QP of the store is a new flag, `SUBSTITUTE_NOT_CONFIRMED`. A read-only "Substitutions" page on the web for QP, manager and owner. Exchanges offer no substitutes, so the return contract does not change.
 (b) As (a), without the web page.
 (c) As (a), for exchanges too: a new return version as well.
-Status: open.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.
