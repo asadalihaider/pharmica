@@ -4328,6 +4328,13 @@ fn keep_bill(tx: &rusqlite::Transaction<'_>, b: &Value) -> Result<(), Error> {
         params![device_id, doc_id],
     )?;
     for l in list(b, "lines") {
+        // An item not in the catalog is kept as on this counter's own bills (record_own_bill), not
+        // under the suspense product (CAT-3, Q-241).
+        let product_id = if boolean(l, "provisional") {
+            0
+        } else {
+            int(l, "product_id")?
+        };
         tx.execute(
             "INSERT OR REPLACE INTO bill_lines (device_id, doc_id, line_id, product_id, pack_units, quantity_base_units, paid_paisa, returned_base_units)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -4335,7 +4342,7 @@ fn keep_bill(tx: &rusqlite::Transaction<'_>, b: &Value) -> Result<(), Error> {
                 device_id,
                 doc_id,
                 string(l, "line_id")?,
-                int(l, "product_id")?,
+                product_id,
                 int(l, "pack_units")?,
                 int(l, "quantity_base_units")?,
                 int(l, "paid_paisa")?,
