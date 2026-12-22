@@ -319,6 +319,19 @@ class ReturnPostingTest extends TestCase
         $this->assertSame([[$newLine['line_id'], 10, 1500]], array_map(fn ($l) => [$l->line_id, (int) $l->quantity_base_units, (int) $l->paid_paisa], $this->saleLinesOf($exchange['doc_id'])));
     }
 
+    public function test_CAT_3_state_marks_bill_lines_of_items_not_in_the_catalog(): void
+    {
+        $catalog = $this->saleLine($this->product['product_id'], $this->product['pack_id'], 10);
+        $item = $this->saleLine(0, 0, 2, ['item' => ['kind' => 'provisional', 'client_uuid' => (string) Str::uuid7(), 'name' => 'Herbal syrup']]);
+        // A product the server does not know posts against the suspense product too, but is not a provisional item.
+        $unknown = $this->saleLine(999_999_999, 999_999_999, 1);
+        $this->sendSale($this->w1, $this->sale($this->w1, 1, [$catalog, $item, $unknown]))->assertOk();
+
+        $lines = array_column($this->state($this->w2)->assertOk()->json('changes.bills.0.lines'), 'provisional', 'line_id');
+
+        $this->assertEquals([$catalog['line_id'] => false, $item['line_id'] => true, $unknown['line_id'] => false], $lines);
+    }
+
     public function test_RET_1_state_sends_store_bills_of_last_90_days_with_returned_quantities(): void
     {
         $recent = $this->postSale($this->w1, 1, 10, 1000, envelope: self::karachi(10));
@@ -343,6 +356,7 @@ class ReturnPostingTest extends TestCase
                 'quantity_base_units' => 10,
                 'paid_paisa' => 1000,
                 'returned_base_units' => 0,
+                'provisional' => false,
             ]],
         ], array_diff_key($bills[0], ['occurred_at' => true]));
         $this->assertSame(CarbonImmutable::parse(self::karachi(10)['occurred_at'])->getTimestamp(), CarbonImmutable::parse($bills[0]['occurred_at'])->getTimestamp());

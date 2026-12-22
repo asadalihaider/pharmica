@@ -4046,8 +4046,9 @@ fn record_own_bill(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)",
         params![device_id, doc_id, receipt_number, occurred_at, occurred_at_ms, customer_id, total_paisa, udhaar_paisa.max(0)],
     )?;
-    // A provisional line cannot be returned against: it has no product (CAT-3).
-    for l in lines.iter().filter(|l| l.provisional.is_none()) {
+    // A provisional line is kept with product_id 0: never returned against (Q-214), but paid back
+    // when the whole bill is reversed (RET-3).
+    for l in lines {
         tx.execute(
             "INSERT OR REPLACE INTO bill_lines (device_id, doc_id, line_id, product_id, pack_units, quantity_base_units, paid_paisa, returned_base_units)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)",
@@ -4393,6 +4394,13 @@ fn keep_bill(tx: &rusqlite::Transaction<'_>, b: &Value) -> Result<(), Error> {
         params![device_id, doc_id],
     )?;
     for l in list(b, "lines") {
+        // An item not in the catalog is kept as on this counter's own bills (record_own_bill), not
+        // under the suspense product (CAT-3, Q-241).
+        let product_id = if boolean(l, "provisional") {
+            0
+        } else {
+            int(l, "product_id")?
+        };
         tx.execute(
             "INSERT OR REPLACE INTO bill_lines (device_id, doc_id, line_id, product_id, pack_units, quantity_base_units, paid_paisa, returned_base_units)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -4400,7 +4408,7 @@ fn keep_bill(tx: &rusqlite::Transaction<'_>, b: &Value) -> Result<(), Error> {
                 device_id,
                 doc_id,
                 string(l, "line_id")?,
-                int(l, "product_id")?,
+                product_id,
                 int(l, "pack_units")?,
                 int(l, "quantity_base_units")?,
                 int(l, "paid_paisa")?,

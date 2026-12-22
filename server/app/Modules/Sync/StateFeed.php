@@ -380,7 +380,8 @@ final class StateFeed
     /**
      * The branch's bills that happened in the last 90 days, each whole with its lines: on a full
      * pull all of them, then those whose bill or any line changed since the cursor (RET-1, Q-162;
-     * sync-api.yaml BillItem).
+     * sync-api.yaml BillItem). A line of an item not in the catalog is marked `provisional` (CAT-3,
+     * Q-241).
      *
      * @return list<array<string, mixed>>
      */
@@ -402,8 +403,12 @@ final class StateFeed
 
         $lines = [];
         foreach (DB::select(
-            'select sale_bill_id, line_id, product_id, pack_units, quantity_base_units, paid_paisa, returned_base_units
-             from sale_lines where sale_bill_id = any (?::bigint[]) order by line_id',
+            "select l.sale_bill_id, l.line_id, l.product_id, l.pack_units, l.quantity_base_units, l.paid_paisa, l.returned_base_units,
+                    (b.document_id, l.line_id) in (
+                        select f.document_id, f.line_id from document_flags f where f.code = 'PROVISIONAL_ITEM'
+                    ) as provisional
+             from sale_lines l join sale_bills b on b.tenant_id = l.tenant_id and b.id = l.sale_bill_id
+             where l.sale_bill_id = any (?::bigint[]) order by l.line_id",
             ['{'.implode(',', array_map(fn (object $b) => (int) $b->id, $bills)).'}'],
         ) as $l) {
             $lines[(int) $l->sale_bill_id][] = [
@@ -413,6 +418,7 @@ final class StateFeed
                 'quantity_base_units' => (int) $l->quantity_base_units,
                 'paid_paisa' => (int) $l->paid_paisa,
                 'returned_base_units' => (int) $l->returned_base_units,
+                'provisional' => (bool) $l->provisional,
             ];
         }
 

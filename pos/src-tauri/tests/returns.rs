@@ -23,14 +23,16 @@
 //!   bill. Both refund what is left and put the units back on the shelf.
 //! - `Pos::request_approval(action, approver_user_id, pin) -> approval_id`: online only, started by
 //!   the user who unlocked the POS.
+//! - A provisional line (CAT-3, Q-214) is never offered or taken as a return, but a cancellation
+//!   refunds it with the rest of its bill, named on the slip as on the receipt.
 //! - Shift closings are version 4 with the shift's refunds and counts.
 #![allow(non_snake_case)]
 
 mod support;
 
 use pharmica_pos::{
-    Error, ExchangeCredit, NoBillReturnInput, ReturnInput, ReturnLineInput, SaleInput,
-    SaleLineInput,
+    CustomerInput, Error, ExchangeCredit, NoBillReturnInput, ProvisionalLineInput, ReturnInput,
+    ReturnLineInput, SaleInput, SaleLineInput,
 };
 use serde_json::{json, Value};
 use support::*;
@@ -965,4 +967,163 @@ fn test_SYN_6_shift_close_v4_counts_refunds() {
     );
     assert_eq!(body["expected_cash_paisa"], json!(500));
     assert_eq!(body["variance_paisa"], json!(0));
+}
+
+/// Two units of the test product (Rs 2) and one item not in the catalog (Rs 50).
+fn mixed_sale() -> SaleInput {
+    SaleInput {
+        provisional_lines: vec![ProvisionalLineInput {
+            scan_code: Some("8961234567890".into()),
+            name: Some("Imported cream".into()),
+            quantity_base_units: 1,
+            mrp_paisa: 5000,
+        }],
+        ..Rig::sale_of(2)
+    }
+}
+
+#[test]
+fn test_RET_3_cancel_refunds_items_not_in_the_catalog() {
+    let mut rig = Rig::at_t0();
+    let before = rig.pos().stock(PRODUCT_ID).unwrap();
+    let sale = rig.pos().complete_sale(&mixed_sale()).expect("sale");
+    assert_eq!(sale.total_paisa, 5200);
+
+    let done = rig
+        .pos()
+        .cancel_sale(CASHIER_USER_ID, &sale.receipt_number, "wrong customer")
+        .expect("cancel");
+
+    assert_eq!(done.refund_paisa, 5200, "the whole bill is paid back");
+    assert_eq!(done.cash_refund_paisa, 5200);
+    let doc = held_document(rig.pos(), &done.doc_id);
+    assert_eq!(doc["body"]["total_paisa"], json!(-5200));
+    assert_eq!(
+        doc["body"]["tenders"],
+        json!([{ "method": "cash", "amount_paisa": -5200 }])
+    );
+    assert_eq!(rig.pos().stock(PRODUCT_ID).unwrap(), before);
+    let slip = String::from_utf8_lossy(rig.printer.printed().last().unwrap()).into_owned();
+    assert!(slip.contains("Imported cream"), "{slip}");
+    let shift = rig.pos().shift_summary().unwrap().unwrap();
+    assert_eq!(shift.refund_total_paisa, 5200);
+
+    // A bill of such items only.
+    let only = SaleInput {
+        lines: vec![],
+        ..mixed_sale()
+    };
+    let sale = rig.pos().complete_sale(&only).expect("sale");
+    let done = rig
+        .pos()
+        .cancel_sale(CASHIER_USER_ID, &sale.receipt_number, "wrong customer")
+        .expect("cancel");
+    assert_eq!(done.refund_paisa, 5000);
+}
+
+#[test]
+fn test_RET_3_cancel_after_a_return_refunds_the_rest_of_a_mixed_bill() {
+    let mut rig = Rig::at_t0();
+    let sale = rig.pos().complete_sale(&mixed_sale()).expect("sale");
+    let line = rig
+        .pos()
+        .find_bill(&sale.receipt_number)
+        .unwrap()
+        .unwrap()
+        .lines[0]
+        .line_id
+        .clone();
+    rig.pos()
+        .record_return(&returning(&sale.receipt_number, &[(&line, 1)]))
+        .expect("one unit back");
+
+    let done = rig
+        .pos()
+        .cancel_sale(CASHIER_USER_ID, &sale.receipt_number, "wrong customer")
+        .expect("cancel");
+
+    assert_eq!(done.refund_paisa, 5100);
+}
+
+#[test]
+fn test_CAT_3_return_of_an_item_not_in_the_catalog_refused() {
+    let mut rig = Rig::at_t0();
+    let sale = rig.pos().complete_sale(&mixed_sale()).expect("sale");
+    let line = held_document(rig.pos(), &sale.doc_id)["body"]["lines"][1]["line_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let held = held_count(&mut rig);
+
+    let found = rig.pos().find_bill(&sale.receipt_number).unwrap().unwrap();
+    assert_eq!(found.lines.len(), 1, "only the catalog line is offered");
+    let refused = rig
+        .pos()
+        .record_return(&returning(&sale.receipt_number, &[(&line, 1)]));
+    assert!(matches!(refused, Err(Error::Invalid(_))), "{refused:?}");
+    assert_eq!(held_count(&mut rig), held, "nothing saved");
+}
+
+#[test]
+fn test_RET_3_cancel_of_a_mixed_bill_takes_its_udhaar_off_the_khata_first() {
+    let mut rig = Rig::at_t0();
+    serve_customers(
+        &rig.server,
+        vec![credit_limit_item(
+            IMRAN,
+            "Imran Ali",
+            None,
+            None,
+            1_000_000,
+            0,
+        )],
+    );
+    rig.pos().sync().unwrap();
+    let sale = rig
+        .pos()
+        .complete_sale(&SaleInput {
+            tenders: vec![tender("udhaar", 5000, None), tender("cash", 200, None)],
+            customer: Some(CustomerInput::Existing { customer_id: IMRAN }),
+            ..mixed_sale()
+        })
+        .expect("sale");
+
+    let done = rig
+        .pos()
+        .cancel_sale(CASHIER_USER_ID, &sale.receipt_number, "wrong customer")
+        .expect("cancel");
+
+    assert_eq!(done.khata_refund_paisa, 5000);
+    assert_eq!(done.cash_refund_paisa, 200);
+}
+
+#[test]
+fn test_CAT_3_synced_item_not_in_the_catalog_refunded_by_a_void_but_never_returned() {
+    // Another counter's bill as the server sends it: 10 units for Rs 10 and an item not in the
+    // catalog for Rs 50, against the suspense product (Q-241).
+    let mut item = bill_line(LINE_B, 1, 5000, 0);
+    item["product_id"] = json!(1);
+    item["provisional"] = json!(true);
+    let mut rig = rig_with_bills(vec![bill_item(
+        STORE_BILL,
+        STORE_DOC,
+        "2026-12-09T15:00:00+05:00",
+        None,
+        0,
+        vec![bill_line(LINE_A, 10, 1_000, 0), item],
+    )]);
+
+    let found = rig.pos().find_bill(STORE_BILL).unwrap().unwrap();
+    let offered: Vec<&str> = found.lines.iter().map(|l| l.line_id.as_str()).collect();
+    assert_eq!(offered, vec![LINE_A], "only the catalog line is offered");
+    let refused = rig
+        .pos()
+        .record_return(&returning(STORE_BILL, &[(LINE_B, 1)]));
+    assert!(matches!(refused, Err(Error::Invalid(_))), "{refused:?}");
+
+    let done = rig
+        .pos()
+        .void_sale(CASHIER_USER_ID, STORE_BILL, "left", APPROVAL_ID)
+        .expect("void");
+    assert_eq!(done.refund_paisa, 6_000, "the whole bill is paid back");
 }
