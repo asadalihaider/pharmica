@@ -202,6 +202,19 @@ class RegisterTest extends TestCase
         $this->assertSame([], $this->reconcile($this->acme));
     }
 
+    public function test_STK_7_stock_before_the_first_count_is_opened_as_not_counted(): void
+    {
+        // Sold before the pharmacist classified it, so the first count is what opens its register (Q-245).
+        $brand = $this->makeProduct('Brufen 400mg');
+        $this->activateProduct($this->acme, $brand);
+        $this->sellOne(1, $brand, 5);
+        $this->classify($brand, 'full_record');
+        $this->postCount($this->acme, $this->owner, 'stock_count', [[$brand, 30]]);
+
+        $this->assertSame([[1, 'opening', -5, -5], [2, 'movement', 35, 30]], $this->pageOf($this->acme));
+        $this->assertSame([false, true], array_column($this->registerEntries($this->acme), 'counted'));
+    }
+
     public function test_SAF_4_late_bill_after_a_count_enters_its_count_correction(): void
     {
         $xanax = $this->stock();
