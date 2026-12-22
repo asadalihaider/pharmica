@@ -3980,8 +3980,9 @@ fn record_own_bill(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)",
         params![device_id, doc_id, receipt_number, occurred_at, occurred_at_ms, customer_id, total_paisa, udhaar_paisa.max(0)],
     )?;
-    // A provisional line cannot be returned against: it has no product (CAT-3).
-    for l in lines.iter().filter(|l| l.provisional.is_none()) {
+    // A provisional line is kept with product_id 0: never returned against (Q-214), but paid back
+    // when the whole bill is reversed (RET-3).
+    for l in lines {
         tx.execute(
             "INSERT OR REPLACE INTO bill_lines (device_id, doc_id, line_id, product_id, pack_units, quantity_base_units, paid_paisa, returned_base_units)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)",

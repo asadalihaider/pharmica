@@ -6,12 +6,14 @@
 //! each line) and from this counter's own sales, kept as they are saved. This counter's returns
 //! and reversals not yet posted are counted on top, above the posted-through mark, like stock.
 
+use std::collections::HashMap;
+
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{
-    record_own_bill, sale_line_json, tender_json, tenders_for, CompletedSale, CustomerInput,
+    list, record_own_bill, sale_line_json, tender_json, tenders_for, CompletedSale, CustomerInput,
     Identity, Pos, SaleInput, SaleLineInput, Saved, MAX_MONEY, MAX_QUANTITY,
 };
 use crate::clock;
@@ -149,6 +151,12 @@ struct LineState {
 }
 
 impl LineState {
+    /// An item not in the catalog, kept with product_id 0: reversed with its bill, never returned
+    /// on its own (CAT-3, Q-214).
+    fn provisional(&self) -> bool {
+        self.product_id == 0
+    }
+
     fn remaining(&self) -> i64 {
         (self.quantity - self.returned).max(0)
     }
@@ -333,6 +341,7 @@ impl Pos {
             lines: bill
                 .lines
                 .iter()
+                .filter(|l| !l.provisional())
                 .map(|l| FoundBillLine {
                     line_id: l.line_id.clone(),
                     product_id: l.product_id,
@@ -930,7 +939,7 @@ impl Pos {
             let index = bill
                 .lines
                 .iter()
-                .position(|l| l.line_id == a.original_line_id)
+                .position(|l| l.line_id == a.original_line_id && !l.provisional())
                 .ok_or_else(|| Error::Invalid("That line is not on this bill.".into()))?;
             if taken.iter().any(|(i, _, _)| *i == index) {
                 return Err(Error::Invalid("A line is given once.".into()));
@@ -1098,7 +1107,7 @@ impl Pos {
              WHERE l.device_id = ?1 AND l.doc_id = ?2
              ORDER BY l.rowid",
         )?;
-        let lines = stmt
+        let mut lines = stmt
             .query_map(params![device_id, doc_id, own_device], |r| {
                 let quantity: i64 = r.get(4)?;
                 let paid: i64 = r.get(5)?;
@@ -1117,6 +1126,15 @@ impl Pos {
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
+        if lines.iter().any(LineState::provisional) {
+            let names = self.provisional_names(&doc_id)?;
+            for l in lines.iter_mut().filter(|l| l.provisional()) {
+                l.name = names
+                    .get(&l.line_id)
+                    .cloned()
+                    .unwrap_or_else(|| "Item not in the catalog".into());
+            }
+        }
         Ok(Some(BillState {
             device_id,
             doc_id,
@@ -1130,6 +1148,27 @@ impl Pos {
             voided: voided || reversed,
             lines,
         }))
+    }
+
+    /// The items not in the catalog on a sale this counter still holds, by line_id: the name
+    /// entered, else the scan code (CAT-3). Empty once the document is gone.
+    fn provisional_names(&self, doc_id: &str) -> Result<HashMap<String, String>, Error> {
+        let Some(doc) = self
+            .db
+            .held_documents()?
+            .into_iter()
+            .find(|d| d.doc_id == doc_id)
+        else {
+            return Ok(HashMap::new());
+        };
+        let json: Value = serde_json::from_slice(&doc.bytes)?;
+        Ok(list(&json["body"], "lines")
+            .filter_map(|l| {
+                let item = &l["item"];
+                let name = item.get("name").or_else(|| item.get("scan_code"))?;
+                Some((l["line_id"].as_str()?.into(), name.as_str()?.into()))
+            })
+            .collect())
     }
 }
 
