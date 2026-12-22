@@ -68,7 +68,7 @@ class RegisterTest extends TestCase
             [5, 'movement', 10, 130], [6, 'movement', -20, 110], [7, 'movement', 20, 130],
         ], $this->pageOf($this->acme));
         $this->assertSame(130, $this->held($this->acme, $xanax));
-        $entry = $this->register($this->acme)[3];
+        $entry = $this->registerEntries($this->acme)[3];
         $this->assertSame([(int) $this->documentOf($sale['doc_id'])->id, $sale['body']['lines'][0]['line_id']], [(int) $entry->document_id, $entry->line_id]);
         $this->assertSame([], $this->reconcile($this->acme));
     }
@@ -81,10 +81,10 @@ class RegisterTest extends TestCase
             $this->push($this->device, $this->returnDoc($this->device, $sequence, $sale, [$this->returnedLine($sale['body']['lines'][0]['line_id'], $units, $units * 100)]));
         }
         [$released, $writtenOff] = array_map('intval', array_column($this->fixture()->select('select id from return_lines order by id'), 'id'));
-        $before = count($this->register($this->acme));
+        $before = count($this->registerEntries($this->acme));
 
         $this->asUser($this->acme, $this->owner, fn (User $u) => app(Quarantine::class)->release($released, $u));
-        $this->assertCount($before, $this->register($this->acme));
+        $this->assertCount($before, $this->registerEntries($this->acme));
 
         $this->asUser($this->acme, $this->owner, fn (User $u) => app(Quarantine::class)->writeOff($writtenOff, $u));
         $page = $this->pageOf($this->acme);
@@ -101,7 +101,7 @@ class RegisterTest extends TestCase
 
         $this->sellLines($this->device, 1, array_map(fn (array $p) => $this->saleLine($p['product_id'], $p['pack_id'], 2), [$otc, $augmentin, $unlinked]));
 
-        $this->assertSame([], $this->register($this->acme));
+        $this->assertSame([], $this->registerEntries($this->acme));
     }
 
     public function test_SAF_4_one_series_per_branch_with_a_balance_per_medicine(): void
@@ -135,7 +135,7 @@ class RegisterTest extends TestCase
             $this->dropSlowInserts('register_entries');
         }
 
-        $entries = $this->register($this->acme);
+        $entries = $this->registerEntries($this->acme);
         $this->assertSame(range(1, 6), array_map(fn ($e) => (int) $e->number, $entries));
         $this->assertLessThanOrEqual($entries[5]->numbered_at, $entries[4]->numbered_at);
     }
@@ -166,7 +166,7 @@ class RegisterTest extends TestCase
 
         $this->assertSame($before, array_slice($this->pageOf($this->acme), 0, count($before)));
         $this->assertSame([[false, 95], [true, 92], [false, 39]],
-            array_map(fn ($e) => [$e->late, (int) $e->balance_base_units], array_slice($this->register($this->acme), 4)));
+            array_map(fn ($e) => [$e->late, (int) $e->balance_base_units], array_slice($this->registerEntries($this->acme), 4)));
         $this->assertContains('LATE_REGISTER_ENTRY', $this->flagsOf($late['doc_id']));
         $this->assertNotContains('LATE_REGISTER_ENTRY', $this->flagsOf($other['doc_id']));
     }
@@ -187,18 +187,30 @@ class RegisterTest extends TestCase
         $sale = $this->sellOne(1, $xanax, 25);
 
         $this->assertSame([[3, 'movement', -25, -15], [4, 'discrepancy', 0, -15]], array_slice($this->pageOf($this->acme), 2));
-        $this->assertSame(15, (int) $this->register($this->acme)[3]->missing_base_units);
+        $this->assertSame(15, (int) $this->registerEntries($this->acme)[3]->missing_base_units);
         $this->assertContains('REGISTER_DISCREPANCY', $this->flagsOf($sale['doc_id']));
         $details = json_decode($this->fixture()->selectOne("select details from document_flags where code = 'REGISTER_DISCREPANCY'")->details, true);
         $this->assertEquals(['number' => 4, 'missing_base_units' => 15], $details);
 
         // Only the units of this line that the stock did not show.
         $this->sellOne(2, $xanax, 2);
-        $this->assertSame(2, (int) $this->register($this->acme)[5]->missing_base_units);
+        $this->assertSame(2, (int) $this->registerEntries($this->acme)[5]->missing_base_units);
         // A count puts it right with an entry of its own.
         $this->postCount($this->acme, $this->owner, 'stock_count', [[$xanax, 8]]);
         $page = $this->pageOf($this->acme);
         $this->assertSame([7, 'movement', 25, 8], end($page));
+        $this->assertSame([], $this->reconcile($this->acme));
+    }
+
+    public function test_SAF_4_late_bill_after_a_count_enters_its_count_correction(): void
+    {
+        $xanax = $this->stock();
+        $this->postCount($this->acme, $this->owner, 'stock_count', [[$xanax, 95]]);
+        // Sold before that count, posted after it (STK-10).
+        $sale = $this->sellOne(1, $xanax, 5);
+
+        $this->assertSame([[3, 'movement', -5, 95], [4, 'movement', -5, 90], [5, 'movement', 5, 95]], array_slice($this->pageOf($this->acme), 2));
+        $this->assertCount(1, array_keys($this->flagsOf($sale['doc_id']), 'LATE_REGISTER_ENTRY'));
         $this->assertSame([], $this->reconcile($this->acme));
     }
 
@@ -207,8 +219,9 @@ class RegisterTest extends TestCase
         $product = $this->makeProduct('Tramal 50mg');
         $this->activateProduct($this->acme, $product);
         $this->postCount($this->acme, $this->owner, 'opening_stock', [[$product, 60]]);
+        $this->countedLongAgo();
         $this->sellLines($this->device, 1, [$this->saleLine($product['product_id'], $product['pack_id'], 10)]);
-        $this->assertSame([], $this->register($this->acme));
+        $this->assertSame([], $this->registerEntries($this->acme));
 
         $this->classify($product, 'full_record');
         $this->assertSame([], $this->reconcile($this->acme));
@@ -230,10 +243,11 @@ class RegisterTest extends TestCase
         $xanax = $this->classified($this->acme, 'Xanax 0.5mg', 'full_record');
         $sale = $this->sellOne(1, $xanax, 5);
         $this->postCount($this->acme, $this->owner, 'stock_count', [[$xanax, 30]]);
+        $this->countedLongAgo();
         $this->sellOne(2, $xanax, 1);
 
         $this->assertSame([[1, 'opening', 0, 0], [2, 'movement', -5, -5], [3, 'movement', 35, 30], [4, 'movement', -1, 29]], $this->pageOf($this->acme));
-        $this->assertSame([false, false, true, true], array_column($this->register($this->acme), 'counted'));
+        $this->assertSame([false, false, true, true], array_column($this->registerEntries($this->acme), 'counted'));
         // An unknown quantity is no discrepancy.
         $this->assertNotContains('REGISTER_DISCREPANCY', $this->flagsOf($sale['doc_id']));
     }
@@ -248,14 +262,14 @@ class RegisterTest extends TestCase
         $resent = $this->sellOne(1, $xanax, 5, $at(-30));
         $new = $this->sellOne(2, $xanax, 1, $at(-5));
 
-        $this->assertSame([true, false], array_column(array_slice($this->register($this->acme), 2), 'reissued'));
+        $this->assertSame([true, false], array_column(array_slice($this->registerEntries($this->acme), 2), 'reissued'));
         $this->assertContains('REGISTER_REISSUED', $this->flagsOf($resent['doc_id']));
         $this->assertNotContains('REGISTER_REISSUED', $this->flagsOf($new['doc_id']));
 
         // A mistyped setting never stops a sale.
         config()->set('sync.server_epoch_started_at', 'yesterday-ish');
         $this->sellOne(3, $xanax, 1, $at(-40));
-        $this->assertCount(5, $this->register($this->acme));
+        $this->assertCount(5, $this->registerEntries($this->acme));
     }
 
     public function test_TXN_5_register_entries_post_with_their_document_or_not_at_all(): void
@@ -265,7 +279,7 @@ class RegisterTest extends TestCase
         try {
             $sale = $this->sale($this->device, 1, [$this->controlledLine($xanax, 5, $this->qp)], ['schema_version' => 2]);
             $this->sendSale($this->device, $sale)->assertOk();
-            $this->assertCount(2, $this->register($this->acme));
+            $this->assertCount(2, $this->registerEntries($this->acme));
         } finally {
             $this->stopFailingLedgerWrites('sale_bills');
         }
@@ -298,9 +312,9 @@ class RegisterTest extends TestCase
             $this->assertSame($expected, $count($role), "as '{$role}'");
         }
         // Only the transaction that posts a document can enter it.
-        $document = (int) $this->register($this->acme)[1]->document_id;
+        $document = (int) $this->registerEntries($this->acme)[1]->document_id;
         $this->refusedAs($this->acme, $this->owner, "select * from record_register_entries({$document}, '[{\"product_id\": {$xanax['product_id']}, \"quantity_base_units\": 5}]', null)");
-        $this->refusedAs($this->acme, $this->owner, 'insert into register_entries select * from register_entries');
+        $this->refusedAs($this->acme, $this->owner, 'insert into register_entries (tenant_id) values (1)');
     }
 
     public function test_RX_5_register_prescriptions_and_recalls_are_never_deleted(): void

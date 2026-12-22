@@ -86,7 +86,7 @@ class RegisterScreenTest extends TestCase
     public function test_SAF_4_list_filtered_by_medicine(): void
     {
         $valium = $this->controlledStock($this->acme, $this->owner, 'Valium 5mg', 40);
-        $id = fn (int $number) => (int) $this->register($this->acme)[$number - 1]->id;
+        $id = fn (int $number) => (int) $this->registerEntries($this->acme)[$number - 1]->id;
 
         $this->onPanel($this->acme, $this->qp, fn () => Livewire::test(RegisterPage::class)
             ->assertCanSeeTableRecords([$id(2), $id(4)])
@@ -158,6 +158,15 @@ class RegisterScreenTest extends TestCase
         $text = $this->printed();
         $this->assertStringContainsString('Reissued', $text);
         $this->assertStringContainsString('4 units sold that the stock did not show', $text);
+    }
+
+    public function test_SAF_4_print_action_opens_the_print_page(): void
+    {
+        $this->onPanel($this->acme, $this->qp, fn () => Livewire::test(RegisterPage::class)
+            ->callAction('printRegister', ['from' => $this->today(40), 'to' => $this->today()])->assertHasActionErrors(['to']));
+        $this->onPanel($this->acme, $this->qp, fn () => Livewire::test(RegisterPage::class)
+            ->callAction('printRegister', ['from' => $this->today(1), 'to' => $this->today(), 'product' => $this->xanax['product_id']])->assertHasNoActionErrors()
+            ->assertRedirect(url($this->printUrl($this->today(1), $this->today(), $this->xanax))));
     }
 
     public function test_SAF_4_printout_refuses_a_bad_range(): void

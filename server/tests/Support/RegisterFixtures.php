@@ -21,12 +21,19 @@ trait RegisterFixtures
     {
         $product = $this->classified($tenant, $name, 'full_record');
         $this->postCount($tenant, $userId, 'opening_stock', [[$product, $units]]);
+        $this->countedLongAgo();
 
         return $product;
     }
 
+    /** The counts so far happened before the fixtures' sales, so none of those is a late bill (STK-10). */
+    protected function countedLongAgo(): void
+    {
+        $this->fixture()->update("update stock_counts set counted_at = '2026-12-01T09:00:00+05:00'");
+    }
+
     /** @return list<object> the tenant's register entries by number */
-    protected function register(array $tenant, ?array $product = null): array
+    protected function registerEntries(array $tenant, ?array $product = null): array
     {
         return $this->fixture()->select(
             'select * from register_entries where tenant_id = ? and (?::bigint is null or product_id = ?::bigint) order by branch_id, number',
@@ -39,7 +46,7 @@ trait RegisterFixtures
     {
         return array_map(
             fn ($e) => [(int) $e->number, $e->kind, (int) $e->quantity_base_units, (int) $e->balance_base_units],
-            $this->register($tenant, $product),
+            $this->registerEntries($tenant, $product),
         );
     }
 
