@@ -28,7 +28,7 @@ STK-2: required # pricing (Q-060), batch scan and pick (slice 22a); the open-pac
 STK-3: required
 STK-4: required
 STK-5: required # online refusal, manager override and sell-through (Q-194)
-STK-6: required # licence restriction warning waits for catalog restriction data (Q-096)
+STK-6: required # licence restriction warning is slice 22d (Q-096, Q-234)
 STK-7: required # partly built (as Q-076, Q-107): "controlled products are counted before go-live" comes with the controlled register (SAF-4)
 STK-8: required
 STK-9: required # 2-second lock timeout (Q-196)
@@ -60,11 +60,11 @@ SAF-4: not_yet # slice 22c
 SAF-5: not_yet # slice 22b
 
 CAT-1: required
-CAT-2: not_yet # slice 19
+CAT-2: required
 CAT-3: required
 
 RX-1: not_yet # slice 22b
-RX-2: not_yet # slice 19
+RX-2: required
 RX-3: deferred # QP duty tracking, QP passkeys, cross-tenant QP registry
 RX-4: not_yet # slice 22b
 RX-5: required # recalls and pull list (slice 25); retention of register entries comes with slice 22c
