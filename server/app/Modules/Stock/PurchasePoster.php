@@ -92,7 +92,7 @@ final class PurchasePoster
                 $this->lots->checkRows($line->batches, $line->billedPacks + $line->bonusPacks);
                 foreach ($line->batches as $row) {
                     if (! $row->notPrinted) {
-                        array_push($warnings, ...$this->lots->warnings($db, $tenancy, $line->productId, $r['pack_units'], $line->ratePaisa, $row->mrpPaisa, $row->expiryMonth));
+                        array_push($warnings, ...$this->lots->warnings($db, $tenancy, $line->productId, $r['pack_units'], $line->ratePaisa, $row->mrpPaisa, $row->expiryMonth, $row->number));
                     }
                 }
             }

@@ -23,6 +23,7 @@ use Illuminate\Validation\ValidationException;
 final class BatchFields
 {
     public const WARNINGS = [
+        'batch_recalled' => 'a batch number is under a recall: do not put it on the shelf',
         'expiry_past' => 'an expiry date has already passed',
         'expiry_soon' => 'an expiry date is within 6 months',
         'expiry_far' => 'an expiry date is more than 5 years away',

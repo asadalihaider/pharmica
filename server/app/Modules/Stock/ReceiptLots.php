@@ -27,6 +27,7 @@ final class ReceiptLots
     public function __construct(
         private readonly DatabaseManager $db,
         private readonly ReceivingAccess $access,
+        private readonly RecalledBatches $recalled,
     ) {}
 
     /** Whether the store records batches at receiving (Q-176). */
@@ -94,13 +95,17 @@ final class ReceiptLots
     }
 
     /**
-     * Warning codes for one MRP and expiry received at a rate per pack (Q-175).
+     * Warning codes for one batch number, MRP and expiry received at a rate per pack (Q-175, Q-223).
      *
      * @return list<string>
      */
-    public function warnings(Connection $db, object $tenancy, int $productId, int $packUnits, int $ratePaisa, ?int $mrpPaisa, ?string $expiryMonth): array
+    public function warnings(Connection $db, object $tenancy, int $productId, int $packUnits, int $ratePaisa, ?int $mrpPaisa, ?string $expiryMonth, ?string $number): array
     {
         $codes = [];
+        // A recalled number is recalled from the start (RX-5, Q-223).
+        if (filled($number) && $this->recalled->covers($tenancy->branch_id, $productId, $number)) {
+            $codes[] = 'batch_recalled';
+        }
         if ($expiryMonth !== null) {
             $expiry = Carbon::parse(self::expiryDate($expiryMonth));
             $today = Carbon::today();
