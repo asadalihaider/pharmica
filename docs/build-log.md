@@ -33,11 +33,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 20 | Unpaid stores | merged (asadalihaider/pharmica#28) | |
 | 25 | Recalls | merged (asadalihaider/pharmica#29) | |
 | 19 | Medicine classification | merged (asadalihaider/pharmica#30) | 8715b85 |
-| 22b | Prescription capture and records | tested by the owner on the dev server; PR open, waiting for review and merge | |
+| 22b | Prescription capture and records | merged (asadalihaider/pharmica#33) | |
+| 22c | Controlled register | in progress: questions with the owner | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 22b (branch `slice-22b-prescriptions`, base 8715b85, main after PR #30). The owner lifted its hold on 2026-12-22 by asking to start it; 22c and 22d stay on hold. Q-234 to Q-240 answered (a) by the owner, 2026-12-22. Slices 25 and 19 are merged. 16b and 17 follow once the VPS is bought (Q-205). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 22c (branch `slice-22c-controlled-register`, base d9c31d0, main after PR #32). The owner lifted its hold on 2026-12-22 by asking to start it; 22d stays on hold. Q-242 to Q-248 are open. 16b and 17 follow once the VPS is bought (Q-205). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -2259,3 +2260,26 @@ Built 2026-12-22. Server Feature suite 613 passed (run in four parallel parts, e
 - Found, not fixed (slice 18): `bill_detail` in `pos.rs` reads `product_id` on every line, and a provisional line has none, so opening a bill with an item not in the catalog on the counter's Bills screen fails. Handled on its own branches, not here.
 
 Owner's dev test (2026-12-22): passed. Steps: runbook-mac-herd section 9, "Trying the prescription capture".
+
+### Slice 22c: Controlled register (SAF-4, PRM-3, RX-5; Q-242 to Q-248)
+
+Branch: `slice-22c-controlled-register`, base commit d9c31d0 (main after PR #32). Built in the main session (Q-157).
+
+#### What the survey found
+
+- `Stock\StockLedger::record` is the only writer of `stock_movements`, so register entries can be written there, in the movement's transaction, for sales, returns, voids, purchases, quick-receives, counts, recall pulls, quarantine and returns to a distributor.
+- 22b already records everything else an entry needs: prescriber, patient, reference and who dispensed, by document and line. The counter captures them offline and needs no change.
+- Movements are also posted by sessions that may not read patient data (PRM-5), so entries need a `SECURITY DEFINER` writer, as `record_prescription` is.
+- A batch typed from the pack that the server does not know is only in the signed sale (`signed_document`), not on the movement.
+- `server_epoch` is a setting (`sync.server_epoch`); nothing records when it started.
+- `LATE_REGISTER_ENTRY`, `REGISTER_DISCREPANCY` and `REGISTER_REISSUED` are contracted but never raised.
+- Lock order: numbering needs a lock per branch, taken after the cost and balance locks (STK-9). An exchange writes movements twice, so its new lines' cost rows must be locked before the first write.
+
+#### Draft plan (final after Q-242 to Q-248)
+
+- **Contracts:** core-tables.md section 19k; the three flags' details; reconciliation check `register`.
+- **Migration `000040`:** `register_entries`, insert-only, readable by QP, manager and owner; its writer function.
+- **`Register\Register`** (called by `StockLedger`): which products are controlled under the version in force, number, balance, late, opening and discrepancy entries. **`Register\RegisterBook`:** list, uncounted controlled medicines, printout, audited.
+- **Web:** Controlled register page and print page.
+- **Reconciliation:** each medicine's last balance against its stock.
+- Nothing changes in `pos/`.
