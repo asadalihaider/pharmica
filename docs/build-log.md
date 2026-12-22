@@ -2322,7 +2322,7 @@ Server (`tests/Feature/Register/RegisterScreenTest.php`):
 
 #### Result
 
-Built 2026-12-22. Server Feature suite 642 passed; Pint, `rules:check` (60 required rules, SAF-4 now required) and migration checksums clean. Nothing changed in `pos/`, so its tests were not run here. Migrations `000040` and `000041`. No dependency added.
+Built 2026-12-22. Server Feature suite 643 passed; Pint, `rules:check` (60 required rules, SAF-4 now required) and migration checksums clean. Nothing changed in `pos/`, so its tests were not run here. Migrations `000040` and `000041`. No dependency added.
 
 - `Register\Register` picks the movements that belong in the register; the database function `record_register_entries` numbers and writes them, since a cashier's or device's session may not read the register.
 - `StockLedger::record` now returns the entries it wrote, and `SalePoster` raises the three flags from them.
@@ -2331,6 +2331,7 @@ Built 2026-12-22. Server Feature suite 642 passed; Pint, `rules:check` (60 requi
 - A mistyped `SERVER_EPOCH_STARTED_AT` is reported and ignored; it never stops a sale.
 - Test fix 1: the fixtures' sales are dated before today's counts, so the counts are moved back; a count-correction test and a print-action test added.
 - Test fix 2, from the owner's dev test: a first count that opens a medicine's register marked the stock from before it as counted. Migration `000041` marks that opening entry not counted.
+- Also from the dev test: a first count of products with no trade price names them and says to activate them under Products (`test_STK_7_count_of_products_never_activated_names_them`, `CountScreensTest`).
 - Not covered: narcotics have no electronic register in R1 (plan.md); a returned or voided line shows no batch when that batch was typed from the pack and the server does not know it.
 
 Owner's dev test: pending. Steps: runbook-mac-herd section 9, "Trying the controlled register".
