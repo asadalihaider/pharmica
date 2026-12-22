@@ -35,7 +35,7 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 19 | Medicine classification | merged (asadalihaider/pharmica#30) | 8715b85 |
 | 22b | Prescription capture and records | merged (asadalihaider/pharmica#33) | |
 | 22c | Controlled register | merged (asadalihaider/pharmica#34) | |
-| 24 | Substitute suggestions by salt | built, waiting for the owner's dev test | |
+| 24 | Substitute suggestions by salt | PR open, waiting for the owner's merge | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
@@ -2411,4 +2411,4 @@ Built 2026-12-22. Server Feature suite 656 passed, shell 194, counter 118; Pint,
 - Test fix 1: the existing checks that list the sale versions and the tenant tables now include version 3 and `sale_substitutions`.
 - Not covered: the salt data itself. Substitutes appear only once brands are linked to concepts and the pharmacist's worksheet is imported.
 
-Owner's dev test: pending. Steps: runbook-mac-herd section 9, "Trying substitutes".
+Owner's dev test: passed 2026-12-22. Steps: runbook-mac-herd section 9, "Trying substitutes".
