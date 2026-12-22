@@ -1480,7 +1480,7 @@ Options (Claude). Recommended first.
 Answer (owner, 2026-12-22): (a).
 Status: answered 2026-12-22 by the owner.
 
-## Q-229 CAT-2: how the pharmacist's verification gets into the system
+## Q-228 CAT-2: how the pharmacist's verification gets into the system
 Question (Claude, slice 19, 2026-12-22): the contracted pharmacist verifies classifications, but has no login, and there is no Netrex panel until slice 23. The tables exist (Q-027, Q-055) with nothing that writes them.
 Options (Claude). Recommended first.
 (a) A worksheet. `concepts:worksheet` writes a CSV of the concepts with no classification under a rule version, each with its linked brands and blank answer columns. The pharmacist fills it in and returns it signed; Netrex keeps the signed copy. `concepts:classify` imports it with `--verified-by` (the pharmacist's name and registration number), `--verified-on` and `--staff` (Q-193). One wrong row refuses the whole file, naming each bad row. A blank row is skipped, so the pharmacist can leave a doubtful concept open.
@@ -1489,7 +1489,7 @@ Options (Claude). Recommended first.
 Answer (owner, 2026-12-22): (a).
 Status: answered 2026-12-22 by the owner.
 
-## Q-230 CAT-2, RX-1: the missing classification fields, and combinations refused
+## Q-229 CAT-2, RX-1: the missing classification fields, and combinations refused
 Question (Claude, slice 19, 2026-12-22): CAT-2 lists five things to verify; the table holds only the capture level and controlled. Medicinal or not, licence restriction and QP supervision are missing.
 Options (Claude). Recommended first.
 (a) Add `medicinal` (yes/no), `licence_restriction` (`none` or `form_9_only`) and `qp_supervision` (yes/no). Refuse contradictions: controlled needs `full_record` and `full_record` needs controlled (RX-1); a non-medicine is capture `none`, not controlled, with no restriction and no QP supervision.
@@ -1497,7 +1497,7 @@ Options (Claude). Recommended first.
 Answer (owner, 2026-12-22): (a).
 Status: answered 2026-12-22 by the owner.
 
-## Q-231 CAT-2, RX-2: what happens to the old answer when a classification changes
+## Q-230 CAT-2, RX-2: what happens to the old answer when a classification changes
 Question (Claude, slice 19, 2026-12-22): there is one row per concept and rule version, so a correction overwrites who verified the earlier answer and when. The classification decides what a counter must capture, so someone may later ask what applied on a given day.
 Options (Claude). Recommended first.
 (a) A new insert-only table `concept_classification_history`: every classification as verified, with the pharmacist, the date, the staff member who entered it and the time. The current row stays where it is.
@@ -1505,7 +1505,7 @@ Options (Claude). Recommended first.
 Answer (owner, 2026-12-22): (a).
 Status: answered 2026-12-22 by the owner.
 
-## Q-232 RX-2: the two rule versions, and whether the draft can be put in force
+## Q-231 RX-2: the two rule versions, and whether the draft can be put in force
 Question (Claude, slice 19, 2026-12-22): RX-2 holds the 2026 draft as an "unverified, configurable version until gazetted". No rule version row exists yet.
 Options (Claude). Recommended first.
 (a) The migration adds `PB_DR_2007` (verified, in force) and `PB_DRAFT_2026` (unverified, not in force). The pharmacist can classify under either. The database refuses to put an unverified version in force. The command that switches versions is built when the draft is gazetted; it must then refuse while any concept classified under the old version is unclassified under the new one, or controlled medicines would silently drop to `acknowledgement` (Q-055).
@@ -1513,7 +1513,7 @@ Options (Claude). Recommended first.
 Answer (owner, 2026-12-22): (a).
 Status: answered 2026-12-22 by the owner.
 
-## Q-233 CAT-2, CAT-3: what makes a link "verified"
+## Q-232 CAT-2, CAT-3: what makes a link "verified"
 Question (Claude, slice 19, 2026-12-22): CAT-2 says products inherit classification "through a verified link". Netrex staff link products to concepts from the pack label (Q-211); the pharmacist does not see each link.
 Options (Claude). Recommended first.
 (a) A link made by a named Netrex staff member is the verified link, and the product takes its concept's classification at once. The worksheet shows each concept's brands, so the pharmacist can spot a wrong one.
@@ -1521,7 +1521,7 @@ Options (Claude). Recommended first.
 Answer (owner, 2026-12-22): (a).
 Status: answered 2026-12-22 by the owner.
 
-## Q-234 STK-6, Q-096: the licence-restriction warning to the owner
+## Q-233 STK-6, Q-096: the licence-restriction warning to the owner
 Question (Claude, slice 19, 2026-12-22): Q-096 holds the `LICENCE_RESTRICTION` flag back until the catalog has restriction data, which this slice adds. Raising it also needs each branch's licence type (Form 9 or 10), which is stored nowhere. `plan.md` asks for legal advice before any pilot on who can demand such warnings from Netrex.
 Options (Claude). Recommended first.
 (a) This slice records the restriction only. The warning becomes its own on-hold slice (22d) in `slices.md`, to be built after the legal advice and the confirmed mapping.

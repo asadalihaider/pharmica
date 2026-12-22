@@ -28,7 +28,7 @@ STK-2: required # pricing (Q-060), batch scan and pick (slice 22a); the open-pac
 STK-3: required
 STK-4: required
 STK-5: required # online refusal, manager override and sell-through (Q-194)
-STK-6: required # licence restriction warning is slice 22d (Q-096, Q-234)
+STK-6: required # licence restriction warning is slice 22d (Q-096, Q-233)
 STK-7: required # partly built (as Q-076, Q-107): "controlled products are counted before go-live" comes with the controlled register (SAF-4)
 STK-8: required
 STK-9: required # 2-second lock timeout (Q-196)

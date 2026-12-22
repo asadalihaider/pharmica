@@ -13,7 +13,7 @@ use InvalidArgumentException;
 
 /**
  * The contracted pharmacist's classification of medicine concepts, per rule version (CAT-2, RX-2;
- * Q-229 to Q-233; core-tables.md section 3). Netrex exports a worksheet, the pharmacist fills it
+ * Q-228 to Q-232; core-tables.md section 3). Netrex exports a worksheet, the pharmacist fills it
  * in and signs it, and Netrex imports it. Runs as the owner role: the application role can only
  * read classifications. Products take their concept's classification through their link.
  *

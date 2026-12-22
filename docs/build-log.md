@@ -2122,9 +2122,9 @@ Owner's dev test (2026-12-22): passed.
 Manual acceptance pending: the recalled pick, warning and refused scan on the Windows counter with a real scanner.
 
 
-### Slice 19: Medicine classification (CAT-2, RX-2; Q-229 to Q-234)
+### Slice 19: Medicine classification (CAT-2, RX-2; Q-228 to Q-233)
 
-Branch: `slice-19-medicine-classification`, base commit f6eadbd (main after PR #29). Built in the main session (Q-157). Q-229 to Q-234 answered (a) by the owner, 2026-12-22.
+Branch: `slice-19-medicine-classification`, base commit f6eadbd (main after PR #29). Built in the main session (Q-157). Q-228 to Q-233 answered (a) by the owner, 2026-12-22.
 
 #### What the survey found
 
@@ -2165,6 +2165,7 @@ Built 2026-12-22. Server suite 591 passed; POS vitest 102 passed; cargo tests al
 - `Catalog\Classification` with `concepts:worksheet` and `concepts:classify`. A row must still name its concept's ingredients, strength and form, so a sorted or shifted column is refused. The worksheet never overwrites a file, and text that a spreadsheet would read as a formula gets a leading apostrophe.
 - `TestCase` keeps the two seeded rule versions between tests.
 - Test fix 1: a fixed in-force date in the test clean-up, since the superuser's and the app's current dates can differ.
+- The slice's questions were renumbered from Q-229 to Q-234 down to Q-228 to Q-233 (owner, 2026-12-22). Migration `000038` had already been applied, so its comments (ENG-5), and the earlier commit messages, keep the old numbers: read each as one lower.
 - No real medicine is classified: that needs the contracted pharmacist's signed worksheet.
 
 Owner's dev test (2026-12-22): passed. Steps: create a staff account and a made-up medicine, export the worksheet, see a contradictory answer refused, then import the corrected one.

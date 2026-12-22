@@ -20,7 +20,7 @@ class RowLevelSecurityTest extends TestCase
         'migrations', // owner-only migration log (ENG-5); the app role has no grant on it
         'concepts', 'products', 'packs', // global catalog, read-only to the app role (core-tables.md section 3)
         'rule_versions', 'concept_classifications', // global, read-only to the app role (core-tables.md section 3, Q-055, Q-057)
-        'concept_classification_history', // global, no grant to the app role (core-tables.md section 3, Q-231)
+        'concept_classification_history', // global, no grant to the app role (core-tables.md section 3, Q-230)
         'staff_users', // Netrex staff, global, read-only to the app role (core-tables.md section 19f, Q-187)
         'host_status', // one row per server, global, read-only to the app role (core-tables.md section 19g, Q-210)
         'catalog_link_queue', // the linking queue, global, no grant to the app role (core-tables.md section 19h, Q-213)

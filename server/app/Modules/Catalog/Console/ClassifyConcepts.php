@@ -9,7 +9,7 @@ use App\Modules\Support\OperatorStaff;
 use Illuminate\Console\Command;
 use InvalidArgumentException;
 
-/** Imports the worksheet a pharmacist filled in and signed, whole or not at all (CAT-2; Q-229). */
+/** Imports the worksheet a pharmacist filled in and signed, whole or not at all (CAT-2; Q-228). */
 final class ClassifyConcepts extends Command
 {
     use RunsAsStaff;

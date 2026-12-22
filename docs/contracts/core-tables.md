@@ -186,7 +186,7 @@ Primary key `id`. Classification is not stored on the concept; it lives per rule
 
 - Primary key `id`; unique `(code)`.
 - Exactly one row is in force at a time (Q-027).
-- `CHECK (in_force_from IS NULL OR verified)`: an unverified version is never in force (Q-232).
+- `CHECK (in_force_from IS NULL OR verified)`: an unverified version is never in force (Q-231).
 - Slice 19's migration adds `PB_DR_2007` (verified, in force) and `PB_DRAFT_2026` (unverified, not in force). `in_force_from` is the day the version took effect in the product, not a legal commencement date.
 
 ### `concept_classifications` (global, read-only)
@@ -197,21 +197,21 @@ Primary key `id`. Classification is not stored on the concept; it lives per rule
 | `rule_version_id` | bigint | no | CAT-2, RX-2 |
 | `capture_level` | text, `CHECK IN ('none','acknowledgement','prescription_reference','full_record')` | no | CAT-2, RX-1 |
 | `controlled` | boolean | no | CAT-2, SAF-4 |
-| `medicinal` | boolean | no | CAT-2 (Q-230) |
-| `licence_restriction` | text, `CHECK IN ('none','form_9_only')` | no | CAT-2 (Q-230; stored only, no warning is raised yet, Q-234) |
-| `qp_supervision` | boolean | no | CAT-2 (Q-230) |
-| `verified_by` | text | no | CAT-2 (the contracted pharmacist who verified it: name and registration number, Q-229) |
+| `medicinal` | boolean | no | CAT-2 (Q-229) |
+| `licence_restriction` | text, `CHECK IN ('none','form_9_only')` | no | CAT-2 (Q-229; stored only, no warning is raised yet, Q-233) |
+| `qp_supervision` | boolean | no | CAT-2 (Q-229) |
+| `verified_by` | text | no | CAT-2 (the contracted pharmacist who verified it: name and registration number, Q-228) |
 | `verified_at` | timestamptz | no | CAT-2 (the start, in Asia/Karachi, of the day the pharmacist signed) |
 
 - Primary key `(concept_id, rule_version_id)`; FKs `concept_id` → `concepts`, `rule_version_id` → `rule_versions`.
-- `CHECK (controlled = (capture_level = 'full_record'))` (RX-1, Q-230).
-- `CHECK (medicinal OR (capture_level = 'none' AND NOT controlled AND licence_restriction = 'none' AND NOT qp_supervision))` (Q-230).
-- Written only by `concepts:classify` as the owner role, from the pharmacist's worksheet (Q-229). A product takes its concept's classification as soon as Netrex staff link it (Q-233).
+- `CHECK (controlled = (capture_level = 'full_record'))` (RX-1, Q-229).
+- `CHECK (medicinal OR (capture_level = 'none' AND NOT controlled AND licence_restriction = 'none' AND NOT qp_supervision))` (Q-229).
+- Written only by `concepts:classify` as the owner role, from the pharmacist's worksheet (Q-228). A product takes its concept's classification as soon as Netrex staff link it (Q-232).
 - Posting reads the classification for the rule version in force. `CAPTURE_INCOMPLETE` records that rule version's `code` in its flag details (Q-027).
 
 ### `concept_classification_history` (global, no grant to the application role)
 
-Every classification as verified (CAT-2, RX-2, Q-231), written in the same transaction as the current row. Insert-only: a trigger refuses `UPDATE` and `DELETE`, for the owner role too.
+Every classification as verified (CAT-2, RX-2, Q-230), written in the same transaction as the current row. Insert-only: a trigger refuses `UPDATE` and `DELETE`, for the owner role too.
 
 | Column | Type | Null | Rule |
 |---|---|---|---|

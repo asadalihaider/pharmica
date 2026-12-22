@@ -7,7 +7,7 @@ use App\Modules\Support\Console\RunsAsStaff;
 use Illuminate\Console\Command;
 use InvalidArgumentException;
 
-/** Writes the pharmacist's classification worksheet (CAT-2, RX-2; Q-229). Never overwrites a file. */
+/** Writes the pharmacist's classification worksheet (CAT-2, RX-2; Q-228). Never overwrites a file. */
 final class WriteWorksheet extends Command
 {
     use RunsAsStaff;

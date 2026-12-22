@@ -11,7 +11,7 @@ use Tests\Support\StoreSetupFixtures;
 use Tests\TestCase;
 
 /**
- * Slice 19: medicine classification (CAT-2, RX-2; Q-229 to Q-234; core-tables.md section 3).
+ * Slice 19: medicine classification (CAT-2, RX-2; Q-228 to Q-233; core-tables.md section 3).
  * `concepts:worksheet {file} [--rule-version=PB_DR_2007] [--all]` writes the pharmacist's CSV;
  * `concepts:classify {file} --verified-by= --verified-on=` imports the filled one. Both need `--staff`.
  */
