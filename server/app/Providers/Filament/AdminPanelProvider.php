@@ -19,6 +19,7 @@ use App\Filament\Pages\RegisterPage;
 use App\Filament\Pages\ReturnsReport;
 use App\Filament\Pages\Stock;
 use App\Filament\Pages\StoreSettings;
+use App\Filament\Pages\SubstitutionsPage;
 use App\Filament\Pages\SupportAccessPage;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Devices\DeviceResource;
@@ -79,6 +80,7 @@ class AdminPanelProvider extends PanelProvider
                 RecallsPage::class, // by default owner and manager (RX-5, Q-227)
                 PrescriptionsPage::class, // QP, manager and owner, always (PRM-5, Q-240)
                 RegisterPage::class, // the same (SAF-4, Q-246)
+                SubstitutionsPage::class, // the same (SAF-3, Q-252)
                 ExportData::class, // owner only, paid or unpaid (PRM-6, Q-220)
                 PermissionsPage::class, // owner only (Q-186)
                 SupportAccessPage::class, // owner only (Q-187)
