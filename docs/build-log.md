@@ -34,11 +34,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 25 | Recalls | merged (asadalihaider/pharmica#29) | |
 | 19 | Medicine classification | merged (asadalihaider/pharmica#30) | 8715b85 |
 | 22b | Prescription capture and records | merged (asadalihaider/pharmica#33) | |
-| 22c | Controlled register | built; owner's dev test passed 2026-12-22; PR open | |
+| 22c | Controlled register | merged (asadalihaider/pharmica#34) | |
+| 24 | Substitute suggestions by salt | waiting for the owner on Q-249 to Q-252 | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 22c (branch `slice-22c-controlled-register`, base d9c31d0, main after PR #32). The owner lifted its hold on 2026-12-22 by asking to start it; 22d stays on hold. Q-242 to Q-248 answered (a) by the owner, 2026-12-22. 16b and 17 follow once the VPS is bought (Q-205). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 24 (branch `slice-24-substitutes`, base 0222209, main after PR #34), brought forward from "after pilots" by the owner asking to start it on 2026-12-22; 22d stays on hold. Q-249 to Q-252 are open. 16b and 17 follow once the VPS is bought (Q-205). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -2335,3 +2336,14 @@ Built 2026-12-22. Server Feature suite 643 passed; Pint, `rules:check` (60 requi
 - Not covered: narcotics have no electronic register in R1 (plan.md); a returned or voided line shows no batch when that batch was typed from the pack and the server does not know it.
 
 Owner's dev test: passed 2026-12-22. Steps: runbook-mac-herd section 9, "Trying the controlled register".
+
+### Slice 24: Substitute suggestions by salt (SAF-3, PRM-3; Q-249 to Q-252)
+
+Branch: `slice-24-substitutes`, base commit 0222209 (main after PR #34). Built in the main session (Q-157).
+
+#### What the survey found
+
+- `concepts` already holds ingredients, strength and form, and products link to one (slices 18, 19). No new catalog data model is needed, but the salt data itself is not loaded: the dev database has 2 linked products of 10, both test rows.
+- The counter gets only the concept's `form`. Its search matches brand names and barcodes, so salt search needs `/sync/state` to send the ingredients and strength.
+- The counter already checks another user's PIN offline (`confirm_dispenser`, Q-238) and knows each user's role.
+- Nothing in the sale or return contract records a substitution or who confirmed it.
