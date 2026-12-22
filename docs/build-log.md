@@ -34,7 +34,7 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 25 (branch `slice-25-recalls`, base f0101dc, main after PR #28), brought forward by the owner 2026-12-22 because the VPS is delayed; Q-222 to Q-227 answered (a); built, owner's dev test passed, PR open for review. Slice 20 is merged. 16b and 17 follow once the VPS is bought (Q-205); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 22b (branch `slice-22b-prescriptions`, base 8715b85, main after PR #30). The owner lifted its hold on 2026-12-22 by asking to start it; 22c and 22d stay on hold. Survey done; Q-234 to Q-240 are open, and no tests or code are written until they are answered. Slices 25 and 19 are merged. 16b and 17 follow once the VPS is bought (Q-205). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -2169,3 +2169,16 @@ Built 2026-12-22. Server suite 591 passed; POS vitest 102 passed; cargo tests al
 - No real medicine is classified: that needs the contracted pharmacist's signed worksheet.
 
 Owner's dev test (2026-12-22): passed. Steps: create a staff account and a made-up medicine, export the worksheet, see a contradictory answer refused, then import the corrected one.
+
+### Slice 22b: Prescription capture and records (RX-1, RX-4, SAF-5, PRM-3, PRM-5; Q-234 to Q-240)
+
+Branch: `slice-22b-prescriptions`, base commit 8715b85 (main after PR #30). Built in the main session (Q-157).
+
+#### What the survey found
+
+- The sale schema (versions 1 and 2) and the return schema (an exchange's new lines) already carry `rx` with all four levels, prescriber, patient and `dispensed_by_user_id`. Typed capture needs no new sale version.
+- The counter stores each product's capture level and controlled flag, but sends `capture_level` `none` on every line.
+- The server ignores `rx`: no prescriber, patient or prescription table exists, and `CAPTURE_INCOMPLETE` is never raised.
+- No row-level security policy uses `app.user_role` yet; PRM-5's will be the first. `inbox.raw_bytes` holds the signed bill, patient details included, and any role's session in the store can select it.
+- Only the `local` private disk works today; the `s3` disk needs a package that is not installed.
+- No real medicine is classified yet, so every product asks for an acknowledgement (Q-055).

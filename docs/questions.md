@@ -1528,3 +1528,54 @@ Options (Claude). Recommended first.
 (b) Build it now: a licence type on each branch, and the flag on purchases and sales, shown to the owner only.
 Answer (owner, 2026-12-22): (a).
 Status: answered 2026-12-22 by the owner.
+
+## Q-234 RX-1, Q-055: the acknowledgement tap
+Question (Claude, slice 22b, 2026-12-22): RX-1's acknowledgement is "one tap", but not per what. A product that is unlinked or not yet classified also needs it (Q-055), so until the pharmacist's worksheet comes back almost every line of every bill asks.
+Options (Claude). Recommended first.
+(a) One tap per bill: a single "Medicines checked" box above Complete sale covers every line that needs an acknowledgement, items not in the catalog included. The sale cannot complete without it.
+(b) One tap per line.
+Status: open (owner).
+
+## Q-235 RX-1, RX-4: entering a prescription, and a prescription with no number
+Question (Claude, slice 22b, 2026-12-22): the sale carries the prescription on each line, and requires a prescriber name and a prescription number. One prescription usually covers several lines, and many paper prescriptions carry no number. The rules give no way to skip.
+Options (Claude). Recommended first.
+(a) Entered once for the bill and applied to every line that needs it; a line can be given a different prescription. The number field asks for the prescription's number or, if it has none, its date. No skip: a line that needs a prescription is captured or removed from the bill. The contract does not change.
+(b) As (a), with a "No prescription shown" button that sells the line and flags it `CAPTURE_INCOMPLETE` for the owner. Quicker, and no made-up entries, but the store builds its own record of sales without a prescription.
+Status: open (owner).
+
+## Q-236 RX-1, RX-4, SAF-5, Q-022: photographed prescriptions
+Question (Claude, slice 22b, 2026-12-22): Q-022 said photos come with this slice as a new sale version plus an upload endpoint. Since then Q-157 made the counter minimal, and a counter PC usually has no camera.
+Options (Claude). Recommended first.
+(a) Changes Q-022: the counter types the reference only. A QP, manager or owner adds photos to the prescription record on the web, from a phone's camera or a file. No new sale version and no endpoint. Stored on the server's private disk, never at a public address; the off-site copy (REC-2) and object storage come with 16b.
+(b) As Q-022: the counter attaches an image file, holds it encrypted while offline and uploads it later (sale version 3 and an endpoint). A photo may then replace the typed reference.
+(c) No photos in this slice.
+Status: open (owner).
+
+## Q-237 RX-4, SAF-5, PRM-5: prescribers and patients at the counter
+Question (Claude, slice 22b, 2026-12-22): the sale can name an existing prescriber or patient, but nothing says what the counter may hold. SAF-5 limits it to what offline capture needs, and PRM-5 lets cashiers create patients but not browse them.
+Options (Claude). Recommended first.
+(a) Prescribers (name and registration number) sync to the counter and can be searched. Patients never do: name and address are typed for each controlled sale, and never appear on the receipt, the bill screens or a reprint. The server reuses a patient or prescriber only on an exact match, ignoring capitals and extra spaces (patient: name and address; prescriber: registration number and name); anything else is a new one.
+(b) Patients sync too, so a repeat patient is picked, not typed. Every counter then holds the store's patient list, open to cashiers.
+Status: open (owner).
+
+## Q-238 PRM-3: who dispensed
+Question (Claude, slice 22b, 2026-12-22): a controlled line must record the user who dispensed. The person at the till may not be that person.
+Options (Claude). Recommended first.
+(a) The signed-in user by default. Another user can be named only by entering their own PIN, which works offline.
+(b) Always the signed-in user.
+(c) Any user picked from a list, with no PIN. Quick, but a name can be recorded without that person knowing.
+Status: open (owner).
+
+## Q-239 STK-2, SAF-4: a controlled line whose batch is not on the counter's list
+Question (Claude, slice 22b, 2026-12-22): a controlled product needs a scanned or picked batch, so "Not in this list" (Q-190) cannot apply. Opening stock without batches, or a batch received since the last sync, would then be unsellable.
+Options (Claude). Recommended first.
+(a) The pick always opens for a controlled product. In place of "Not in this list" the cashier types the batch number and expiry printed on the pack, sent as `picked` with the number and expiry. An expired or recalled number is refused as usual. The schema's wording "read from a scan" gains "or typed from the pack".
+(b) Only a listed or scanned batch: receive the stock with its batch first.
+Status: open (owner).
+
+## Q-240 PRM-5, SAF-5, PRM-4, AUD-1: reading prescriptions on the web
+Question (Claude, slice 22b, 2026-12-22): PRM-5 lets the store's QP, manager and owner read them, and SAF-5 logs every access. Open points: what counts as an access, whether Netrex support can read them (support otherwise holds every permission, PRM-4), and the signed bills, whose stored bytes contain the same patient details.
+Options (Claude). Recommended first.
+(a) The list shows date, receipt, medicine, prescriber and level, with no patient details. Patient details and photos show only when a record is opened, and each opening is an audit event; a search by patient name is logged without the text typed. Support cannot read them, even under a grant, and the owner cannot change who can: no entry on the Permissions page. The database refuses cashier and support sessions the stored bytes of signed bills as well; the few screens that read a receipt number or batch from those bytes get only that value.
+(b) As (a), but support can read them under a grant, logged. This needs PRM-5 changed.
+Status: open (owner).
