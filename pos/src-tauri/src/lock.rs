@@ -52,6 +52,8 @@ pub(crate) struct LockState {
     locked: bool,
     /// The cashier who last unlocked the POS while it is unlocked (Q-088).
     unlocked_by: Option<i64>,
+    /// Another user who entered their PIN to be named as dispenser on the next bill (PRM-3, Q-238).
+    dispenser: Option<i64>,
 }
 
 /// Wrong PINs so far and the end of the wait in device time (unix ms), as kept in the database.
@@ -94,13 +96,13 @@ impl LockState {
             last_input: now,
             locked: true,
             unlocked_by: None,
+            dispenser: None,
         }
     }
 
     pub(crate) fn is_locked(&mut self, now: Duration) -> bool {
         if !self.locked && now.saturating_sub(self.last_input) >= IDLE {
-            self.locked = true;
-            self.unlocked_by = None;
+            self.lock();
         }
         self.locked
     }
@@ -116,6 +118,7 @@ impl LockState {
     pub(crate) fn lock(&mut self) {
         self.locked = true;
         self.unlocked_by = None;
+        self.dispenser = None;
     }
 
     /// Unlocked by `user_id` at `now`.
@@ -123,6 +126,16 @@ impl LockState {
         self.last_input = now;
         self.locked = false;
         self.unlocked_by = Some(user_id);
+        self.dispenser = None;
+    }
+
+    pub(crate) fn dispenser(&self) -> Option<i64> {
+        self.dispenser
+    }
+
+    /// Names the dispenser of the next bill, or forgets them (None).
+    pub(crate) fn set_dispenser(&mut self, user_id: Option<i64>) {
+        self.dispenser = user_id;
     }
 
     /// Who is using the POS: the cashier who unlocked it, if it is not locked now.

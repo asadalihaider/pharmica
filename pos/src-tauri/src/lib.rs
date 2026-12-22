@@ -25,9 +25,10 @@ pub use pos::{
     Bill, BillDetail, BillDetailLine, BillDiscount, BillEvent, CatalogPack, ClockCheck,
     CompletedKhataPayment, CompletedPayout, CompletedRefund, CompletedSale, CustomerInput,
     CustomerRow, CustomerSummary, ExchangeCredit, FoundBill, FoundBillLine, Identity,
-    KhataPaymentInput, LineBatch, NoBillReturnInput, PayoutInput, PickBatch, Pos, PromoCode,
-    ProvisionalLineInput, RecalledNumber, ReturnInput, ReturnLineInput, SaleInput, SaleLineInput,
-    Shift, ShiftClosing, ShiftSummary, TenderInput, TenderTotal, TodaySales, SIGNING_KEY,
+    KhataPaymentInput, LineBatch, NoBillReturnInput, PayoutInput, PickBatch, Pos, Prescriber,
+    PrescriptionInput, PromoCode, ProvisionalLineInput, RecalledNumber, ReturnInput,
+    ReturnLineInput, SaleInput, SaleLineInput, Shift, ShiftClosing, ShiftSummary, TenderInput,
+    TenderTotal, TodaySales, SIGNING_KEY,
 };
 pub use volumes::{SystemVolumes, Volumes};
 
@@ -80,6 +81,13 @@ pub enum Error {
     /// These products have a batch expired or within the store's margin: the line needs a scan,
     /// a pick or "not in this list" (SAF-1, Q-190). Nothing is saved.
     BatchRequired {
+        product_ids: Vec<i64>,
+    },
+    /// A line needs the "Medicines checked" tap (RX-1, Q-234). Nothing is saved.
+    MedicinesNotChecked,
+    /// These products need a prescription, or more of it than was entered (RX-1, RX-4, Q-235).
+    /// Nothing is saved.
+    PrescriptionRequired {
         product_ids: Vec<i64>,
     },
     /// The scanned or picked batch of these products has expired by the trusted date: never sold
@@ -140,6 +148,10 @@ impl fmt::Display for Error {
             }
             Error::BatchRequired { product_ids } => {
                 write!(f, "batch_required: {}", ids(product_ids))
+            }
+            Error::MedicinesNotChecked => write!(f, "medicines_not_checked"),
+            Error::PrescriptionRequired { product_ids } => {
+                write!(f, "prescription_required: {}", ids(product_ids))
             }
             Error::ExpiredBatch { product_ids } => {
                 write!(f, "expired_batch: {}", ids(product_ids))
