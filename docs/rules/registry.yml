@@ -29,7 +29,7 @@ STK-3: required
 STK-4: required
 STK-5: required # online refusal, manager override and sell-through (Q-194)
 STK-6: required # licence restriction warning is slice 22d (Q-096, Q-233)
-STK-7: required # partly built (as Q-076, Q-107): "controlled products are counted before go-live" comes with the controlled register (SAF-4)
+STK-7: required # partly built (as Q-076, Q-107): controlled products never counted are listed on the register page, with a pilot gate and no block (Q-245)
 STK-8: required
 STK-9: required # 2-second lock timeout (Q-196)
 STK-10: required
@@ -56,7 +56,7 @@ PRM-6: required # unpaid stores read-only for new documents online; pending bill
 SAF-1: required # expiry (slice 22a); recalls (slice 25)
 SAF-2: required # line rounding only so far (Q-059); MRP blocking and flags in their own slice
 SAF-3: not_yet # slice 24
-SAF-4: not_yet # slice 22c
+SAF-4: required # controlled register (Q-242 to Q-247); the paper register stays the legal record (D7)
 SAF-5: required # patient data never synced, printed or logged; accesses audited; photo storage off-site comes with slice 16b
 
 CAT-1: required
@@ -67,7 +67,7 @@ RX-1: required # capture levels at the counter; CAPTURE_INCOMPLETE at posting (Q
 RX-2: required
 RX-3: deferred # QP duty tracking, QP passkeys, cross-tenant QP registry
 RX-4: required # patients, prescribers, prescriptions and photos (Q-235 to Q-237)
-RX-5: required # recalls and pull list (slice 25); retention of register entries comes with slice 22c
+RX-5: required # recalls and pull list (slice 25); nothing deletes register entries, prescriptions or recalls, so legal holds come with the first feature that would (Q-248)
 
 AUD-1: required # events, refusals, daily hash chain, fingerprint email, Netrex-only trail (Q-184, Q-185, Q-188)
 
