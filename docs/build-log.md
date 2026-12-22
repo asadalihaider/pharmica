@@ -34,7 +34,7 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 25 (branch `slice-25-recalls`, base f0101dc, main after PR #28), brought forward by the owner 2026-12-22 because the VPS is delayed; no code yet, waiting for the owner's answers to Q-222 to Q-227. Slice 20 is merged. 16b and 17 follow once the VPS is bought (Q-205); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 25 (branch `slice-25-recalls`, base f0101dc, main after PR #28), brought forward by the owner 2026-12-22 because the VPS is delayed; Q-222 to Q-227 answered (a); being built. Slice 20 is merged. 16b and 17 follow once the VPS is bought (Q-205); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -2042,7 +2042,7 @@ Manual acceptance pending: the unpaid banner and blocked Pay on the Windows coun
 
 ### Slice 25: Recalls (SAF-1 recalls, RX-5 recalls; Q-222 to Q-227)
 
-Branch: `slice-25-recalls`, base commit f0101dc (main after PR #28). Built in the main session (Q-157). Waiting for the owner's answers to Q-222 to Q-227; the plan and test list follow them.
+Branch: `slice-25-recalls`, base commit f0101dc (main after PR #28). Built in the main session (Q-157). Q-222 to Q-227 answered (a) by the owner, 2026-12-22.
 
 #### What the survey found
 
@@ -2051,3 +2051,56 @@ Branch: `slice-25-recalls`, base commit f0101dc (main after PR #28). Built in th
 - Returns to a distributor already have the reason "recalled", from saleable stock or a quarantine lot.
 - Quarantine lots are customer return lines only; nothing moves saleable stock to quarantine. `BatchFacts` expects a document that takes a batch off the shelf to join its "confirmed gone" facts (Q-201).
 - No recall table, page or permission exists.
+
+#### Plan
+
+Docs and contracts first: SAF-1 and STK-2 wording (Q-224), registry (RX-5 `required`), flags.md, sync-api.yaml (`recalls`, RecallItem), core-tables.md section 19i.
+
+Server:
+- **Migration `000037`:** `recalls`, `recall_batches`, `recall_pulls`; `documents.doc_type` gains `recall_pull`.
+- **`Stock\RecalledBatches`:** the standing recalls of a branch, with `to_pull`; read by sync, posting, receiving and quarantine.
+- **`Stock\Recalls`:** record, pull, withdraw, list and the bills that sold a number. Permission `recalls`.
+- **`StateFeed`:** `recalls` on every response; `recalled` on each batch, re-sent when a recall changes.
+- **`SalePoster`:** `RECALLED_BATCH_SOLD_OFFLINE`; `BATCH_NOT_CONFIRMED` covers recalled batches.
+- **`Quarantine`:** no release while the recall stands. **Receiving:** warning `batch_recalled`. **`StockValueReplay`:** costs `recall_pull`.
+- **Web:** Stock > Recalls: record, enter units found, bills with this batch, withdraw.
+
+Shell (schema 13): table `recalls`, replaced from each response. `batch_question` also for a recalled batch not confirmed gone; `PickBatch.recalled`; `CatalogPack.recall_warnings` (numbers still to pull); `Error::RecalledBatch` for a picked or scanned recalled number.
+
+Counter screen: recalled rows in red and disabled in the pick; a warning toast with the numbers when the product is added; a recalled scan is refused.
+
+#### Test list
+
+Server (`tests/Feature/Stock/RecallsTest.php`):
+- `test_RX_5_record_recall_with_batches_audited`
+- `test_RX_5_recall_refusals`
+- `test_RX_5_recalls_need_permission_and_stay_in_the_branch`
+- `test_RX_5_recall_records_are_never_edited_or_deleted`
+- `test_RX_5_pull_moves_units_to_quarantine_at_average_cost`
+- `test_RX_5_pull_of_zero_units_marks_the_batch_gone`
+- `test_RX_5_pull_beyond_stock_refused`
+- `test_RX_5_batch_received_again_is_to_pull_again`
+- `test_RX_5_pulled_lot_not_released_until_withdrawn`
+- `test_RX_5_reconciliation_agrees_after_a_pull`
+- `test_RX_5_bills_that_sold_the_batch`
+- `test_RX_5_receiving_a_recalled_number_warns`
+- `test_SAF_1_state_carries_recalls_and_recalled_batches`
+- `test_SAF_1_withdrawn_recall_leaves_the_state`
+- `test_SAF_1_recalled_batch_sold_posts_flagged`
+- `test_SAF_1_line_without_batch_flagged_while_recalled_batch_not_gone`
+
+Server (`tests/Feature/Stock/RecallScreenTest.php`):
+- `test_RX_5_recalls_screen_records_pulls_and_withdraws`
+- `test_RX_5_quarantine_screen_refuses_release_of_recalled_lot`
+
+Shell (cargo, `tests/recalls.rs`):
+- `test_SAF_1_recalled_batch_opens_the_question`
+- `test_SAF_1_picked_recalled_batch_blocked`
+- `test_SAF_1_scanned_recalled_number_blocked_without_record`
+- `test_SAF_1_recall_blocks_offline_and_withdrawal_lifts_it`
+- `test_SAF_1_recall_warning_until_pulled`
+
+Counter (vitest, `src/Recalls.test.tsx`):
+- `test_SAF_1_recalled_batch_cannot_be_chosen`
+- `test_SAF_1_recall_warning_shown_when_product_added`
+- `test_SAF_1_recalled_scan_refused`
