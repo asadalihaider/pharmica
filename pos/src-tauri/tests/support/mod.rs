@@ -1114,7 +1114,10 @@ impl Rig {
                 pack_id: PACK_ID,
                 quantity_base_units: quantity,
                 batch: None,
+                ..Default::default()
             }],
+            // The one tap for lines that need an acknowledgement (RX-1, Q-234).
+            medicines_checked: true,
             // No tenders: the whole total in cash, as in slice 4 (ACC-4 tenders are optional input).
             ..SaleInput::default()
         }
