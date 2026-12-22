@@ -1413,6 +1413,30 @@ For the nightly `register` check, which runs without a reader's role: `product_i
 
 The application role cannot delete register entries, prescriptions or recalls, nor change register entries or prescriptions. Nothing deletes old records, so there are no legal holds; they come with the first feature that would.
 
+## 19l. Substitutions (slice 24)
+
+SAF-3, PRM-3, TXN-3; Q-249 to Q-252. Written only at posting, from a sale line's `substitution` (sale.v3.schema.json). A version 1 or 2 sale and an exchange have none.
+
+### `sale_substitutions`
+
+Insert-only: the application role has `SELECT, INSERT`.
+
+| Column | Type | Null | Rule |
+|---|---|---|---|
+| tenancy columns | | no | TEN-3 |
+| `document_id` | bigint | no | SAF-3 (the sale) |
+| `line_id` | uuid | no | TXN-3 |
+| `product_id` | bigint | no | SAF-3 (the product sold, as posted) |
+| `requested_product_id` | bigint | no | SAF-3 (as sent; no foreign key, so an unknown product never stops posting) |
+| `confirmed_by_user_id` | bigint | no | SAF-3 (as sent; no foreign key) |
+| `dispensed_by_user_id` | bigint | no | PRM-3 (as sent; no foreign key) |
+
+Primary key `(tenant_id, document_id, line_id)`; FK `(tenant_id, document_id)` → `documents`, `product_id` → `products`.
+
+- A row whose confirming user is not a qualified person of the store is also flagged `SUBSTITUTE_NOT_CONFIRMED` (flags.md). A user disabled at or before the sale's `occurred_at` does not count as one; a role changed since then is read as it is at posting.
+- A substitution on a voided bill stays, shown as voided.
+- `/admin/substitutions`: read-only, for `owner`, `manager` and `qp`, always. The owner sees every branch, the others their own. It shows no patient detail.
+
 ## 20. Not in this contract
 
 - Users, sessions and device tokens: slice 2 (TEN). `created_by_user_id` references the users table defined there.

@@ -49,7 +49,7 @@ The numbers are names; the Order column is the build order. Each slice still sta
 | now | 22c | Prescription module, part 3 (hold lifted by the owner 2026-12-22): the controlled register (Schedule B/D), written in the movement's transaction; numbers in posting order; late entries marked; web register and printouts. Needs 22a's batches | no | SAF-4, PRM-3, RX-5 (retention) |
 | on hold | 22d | Licence restriction warning: a licence type (Form 9 or 10) on each branch, and `LICENCE_RESTRICTION` raised on purchases and sales, shown to the owner only, never blocking. Waits for the legal advice on who can demand such records and for the confirmed mapping (Q-233) | no | STK-6 (licence restriction) |
 | after pilots | 23 | Super admin panel: Filament screens for Netrex staff, including a tenant's audit trail read only under an active support grant (Q-188). Reads a tenant as its support user under a grant, never through a role that bypasses RLS | no | PRM-4, AUD-1 |
-| after pilots | 24 | Substitute suggestions by salt, a QP confirms, never automatic. Needs salt data in the catalog | no | SAF-3 |
+| now | 24 | Substitute suggestions by salt (brought forward by the owner 2026-12-22): salt search at the counter; another brand of the same verified concept in place of the one asked for, confirmed by a QP, never automatic; recorded on the sale and listed on the web. Useful only once products are linked and classified (18, 19) | no | SAF-3, PRM-3 |
 
 ### Pilot gates (checks, sign-offs and owner actions, not slices)
 

@@ -19,6 +19,7 @@ Types: U unit, I integration (real database role), C concurrency, H hardware/man
 | LOC-1 | Counter language English or Urdu from settings; right to left in Urdu; medicine names, amounts and receipts stay English | U |
 | LOC-2 | A refusal marks the field at fault red with a message under it and focuses it; error toasts hide after 6 seconds or when that field is edited | U |
 | SAF-1 / SAF-2 | Confirmed expired or recalled batch blocked; expiry uses the later of PC clock and last server time; line price computed from pack MRP and rounded once; Rs 1 tolerance flagged | U, I |
+| SAF-3 | Salt search only adds; a substitute has the same verified concept and needs a QP's own confirmation, offline too; the brand asked for, the QP and who dispensed are recorded; a confirmer who is not a QP is flagged | U, I |
 | SAF-4 | Offline controlled entry gets its number at posting; late entries marked; printed balances unchanged; after a restore numbers are reassigned and marked reissued; missing stock posts a discrepancy entry; balance equals stock | I |
 | SAF-5 | Patient data only visible to the QP, manager and owner; access logged; none in logs | I |
 | CAT-1–CAT-3 | Batch MRP authoritative; classification only through a verified link; store edits cannot change regulatory fields; a known scan cannot be sold as provisional; name-only provisional items capped and listed | I |

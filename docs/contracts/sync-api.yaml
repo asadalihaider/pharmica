@@ -909,6 +909,23 @@ components:
           type: [string, "null"]
           description: The concept's dosage form (for example tablet, capsule, syrup), shown on the counter's product card; null for a product with no concept (Q-136).
           x-rule: [CAT-1]
+        ingredients:
+          type: [string, "null"]
+          description: The concept's active ingredients, for salt search at the counter; null for a product with no concept (Q-250).
+          x-rule: [SAF-3, CAT-1]
+        strength:
+          type: [string, "null"]
+          description: The concept's strength, shown and searched with `ingredients`; null for a product with no concept (Q-250).
+          x-rule: [SAF-3, CAT-1]
+        substitute_concept_id:
+          type: [integer, "null"]
+          format: int64
+          minimum: 1
+          description: |
+            The product's concept when the pharmacist has classified it under the rule version in force,
+            otherwise null (Q-249). The counter offers a product as a substitute only for another with
+            the same value, and never without a QP's confirmation.
+          x-rule: [SAF-3, CAT-2]
         pinned_at:
           type: [string, "null"]
           format: date-time
