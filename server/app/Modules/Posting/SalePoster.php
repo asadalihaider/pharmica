@@ -176,13 +176,16 @@ final class SalePoster
         $adjustments = $this->counts->adjust($db, $row, $documentRow, $states, $sold);
 
         // Read under the cost locks, before this sale's movements (STK-9).
-        $this->flagBeyondStock($db, $row, $lines, $movements, $states, array_column(array_column($adjustments, 'fact'), 0), $flags, $sellThrough, $override);
+        $missing = $this->flagBeyondStock($db, $row, $lines, $movements, $states, array_column(array_column($adjustments, 'fact'), 0), $flags, $sellThrough, $override);
+        foreach ($missing as $i => $units) {
+            $movements[$i]['missing_base_units'] = $units;
+        }
 
         foreach ($adjustments as $adjustment) {
             $movements[] = $adjustment['movement'];
         }
 
-        $this->ledger->record($db, $row, $documentRow, $movements);
+        $this->flagRegister($this->ledger->record($db, $row, $documentRow, $movements), $flags);
 
         foreach ($states as $state) {
             $this->costs->save($db, $row, $state);
@@ -215,6 +218,19 @@ final class SalePoster
     }
 
     /**
+     * The products the lines post against, as postLines resolves them.
+     *
+     * @param  list<object>  $lines
+     * @return list<int>
+     */
+    public function productsOf(Connection $db, array $lines): array
+    {
+        $ignored = [];
+
+        return array_map(fn (object $line) => (int) $this->productFor($db, $line, $ignored), $lines);
+    }
+
+    /**
      * Flags each line of a counted product that leaves saleable stock below zero (STK-4, STK-5).
      * A late-bill line moved back against a count (STK-10) does not lower the stock: not flagged.
      *
@@ -223,12 +239,13 @@ final class SalePoster
      * @param  array<int, CostState>  $states
      * @param  list<string>  $adjustedLineIds
      * @param  list<array{0: ?string, 1: string, 2: ?array}>  $flags
+     * @return array<int, int> line index => its units the stock did not show (SAF-4, Q-244)
      */
-    private function flagBeyondStock(Connection $db, object $row, array $lines, array $movements, array $states, array $adjustedLineIds, array &$flags, bool $sellThrough, ?callable $override): void
+    private function flagBeyondStock(Connection $db, object $row, array $lines, array $movements, array $states, array $adjustedLineIds, array &$flags, bool $sellThrough, ?callable $override): array
     {
         $counted = array_keys(array_filter($states, fn (CostState $state) => $state->counted));
         if ($counted === []) {
-            return; // an uncounted product's quantity is unknown (STK-7)
+            return []; // an uncounted product's quantity is unknown (STK-7)
         }
 
         $onHand = array_fill_keys($counted, 0);
@@ -240,6 +257,7 @@ final class SalePoster
             $onHand[(int) $balance->product_id] = (int) $balance->quantity_base_units;
         }
 
+        $missing = [];
         foreach ($movements as $i => $m) {
             if (! isset($onHand[$m['product_id']]) || in_array($m['source_line_id'], $adjustedLineIds, true)) {
                 continue;
@@ -256,6 +274,37 @@ final class SalePoster
                 default => 'NEGATIVE_STOCK',
             };
             $flags[] = [$m['source_line_id'], $code, ['product_id' => $m['product_id'], 'saleable_after_base_units' => $onHand[$m['product_id']]]];
+            $missing[$i] = min(-$m['quantity_base_units'], -$onHand[$m['product_id']]);
+        }
+
+        return $missing;
+    }
+
+    /**
+     * Flags the sale lines of controlled products from their register entries (SAF-4; Q-243,
+     * Q-244, Q-247; flags.md). A late bill's count correction is entered too, but flagged once.
+     *
+     * @param  list<object>  $entries  Register::record
+     * @param  list<array{0: ?string, 1: string, 2: ?array}>  $flags
+     */
+    private function flagRegister(array $entries, array &$flags): void
+    {
+        $seen = [];
+        foreach ($entries as $e) {
+            if ($e->r_kind === 'discrepancy') {
+                $flags[] = [$e->r_line_id, 'REGISTER_DISCREPANCY', ['number' => (int) $e->r_number, 'missing_base_units' => (int) $e->r_missing_base_units]];
+
+                continue;
+            }
+            if (isset($seen[$e->r_line_id])) {
+                continue;
+            }
+            $seen[$e->r_line_id] = true;
+            foreach (['LATE_REGISTER_ENTRY' => $e->r_late, 'REGISTER_REISSUED' => $e->r_reissued] as $code => $raised) {
+                if ($raised) {
+                    $flags[] = [$e->r_line_id, $code, ['number' => (int) $e->r_number]];
+                }
+            }
         }
     }
 

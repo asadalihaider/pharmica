@@ -82,8 +82,11 @@ final class ReturnPoster
         }
 
         // Without the original line: at the current average, read under the cost-state lock (STK-9).
-        if ($averaged !== []) {
-            $states = $this->costs->lock($db, $row, $averaged);
+        // An exchange's new products are locked here too, before the register's lock, which the
+        // returned lines may take and every sale takes after its cost locks (SAF-4).
+        $lock = [...$averaged, ...(isset($body->new_lines) ? $this->sales->productsOf($db, $body->new_lines) : [])];
+        if ($lock !== []) {
+            $states = $this->costs->lock($db, $row, $lock);
             foreach ($returned as $i => [$line, $productId, $batchId, $cost]) {
                 if ($cost === null) {
                     $returned[$i][3] = $this->costs->issue(clone $states[$productId], (int) $line->quantity_base_units) ?? 0;
