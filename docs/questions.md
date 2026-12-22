@@ -1595,3 +1595,60 @@ Options (Claude). Recommended first.
 (c) Leave it open.
 Answer (owner, 2026-12-22): (a).
 Status: answered 2026-12-22 by the owner.
+
+## Q-242 SAF-4, STK-4: what the register's balance counts
+Question (Claude, slice 22c, 2026-12-22): SAF-4 says the balance "always equals stock", but stock has four states: on the shelf, in quarantine, with the distributor and written off. A move from the shelf to quarantine leaves the total in the store unchanged.
+Options (Claude). Recommended first.
+(a) The balance is what the store physically holds: shelf plus quarantine. Receipts, sales, customer returns, voids, returns to a distributor, write-offs and count corrections are entries. A move between shelf and quarantine is not: nothing entered or left the store.
+(b) As (a), but moves between shelf and quarantine also get a numbered entry, which leaves the balance unchanged.
+(c) Shelf stock only. A customer's return then enters the register only when it is released from quarantine.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.
+
+## Q-243 SAF-4: register numbers, and what counts as late
+Question (Claude, slice 22c, 2026-12-22): numbers are "assigned at posting in posting order", but nothing says whether one series covers the branch or each medicine has its own. "Late" needs the same answer.
+Options (Claude). Recommended first.
+(a) One series per branch, over all controlled medicines, with a running balance per medicine. The screen and printout can show one medicine, like a page of the paper register. An entry is late when a later movement of the same medicine already has a number.
+(b) A separate series and balance for each medicine. Late means the same.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.
+
+## Q-244 SAF-4, STK-5: the discrepancy entry
+Question (Claude, slice 22c, 2026-12-22): a sale with missing stock "posts with a discrepancy entry", and the balance must still equal stock, which goes negative (STK-5).
+Options (Claude). Recommended first.
+(a) The sale gets its normal entry, and the balance may go below zero, as stock does. A second numbered entry follows, "Discrepancy: N units sold that the stock did not show". It moves nothing, so the balance still equals stock. The next count or receipt corrects the balance with an entry of its own. The bill is flagged `REGISTER_DISCREPANCY`.
+(b) The discrepancy entry adds the missing units, so the balance stops at zero. It then no longer equals stock until the next count.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.
+
+## Q-245 SAF-4, STK-7, CAT-2: where a medicine's register starts, and "counted before go-live"
+Question (Claude, slice 22c, 2026-12-22): a medicine may already have stock when the pharmacist classifies it as controlled. STK-7 says "controlled products are counted before go-live", which Q-107 left to this slice, but a real sale is never refused.
+Options (Claude). Recommended first.
+(a) The register starts by itself. The first movement after the medicine becomes controlled is preceded by a numbered "Opening balance" entry with the stock at that moment. The register screen lists controlled medicines never counted, with a warning, and their entries say "not counted" until the first count. Nothing is blocked. A pilot gate says the list is empty before the store's first sale.
+(b) As (a), but receiving a controlled medicine is refused until it has been counted.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.
+
+## Q-246 SAF-4, SAF-5, PRM-5: the register screen and its printout
+Question (Claude, slice 22c, 2026-12-22): the plan asks for a "daily printout". A late entry must not change a page already printed, and the register holds patient names and addresses.
+Options (Claude). Recommended first.
+(a) A web page "Controlled register" for the QP, managers and the owner only (as Q-240; never support). The list shows no patient details. Printing opens a print page for a range of days, for one medicine or all, with every detail a paper register has: number, date, medicine, manufacturer, batch, quantity in and out, balance, supplier and invoice or prescriber, patient, dispensed by and paper register serial. Entries go by the day they were numbered, so a printed day never changes and a late entry prints on the day it arrived, marked "late" with its real date. Every printout is an audit event. The browser prints it or saves it as a PDF, with no new dependency.
+(b) As (a), but by the day each movement happened. A late entry then changes a day already printed.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.
+
+## Q-247 SAF-4, SYN-5: marking "reissued" after a restore
+Question (Claude, slice 22c, 2026-12-22): after a restore, counters re-send their bills and those entries get new numbers. The restored database cannot know which of them had been printed, because that record was lost too.
+Options (Claude). Recommended first.
+(a) The restore sets the time the new `server_epoch` started, a server setting next to the epoch itself. Every movement that happened before that time but is numbered after it is marked "reissued", on its entry and on any printout that includes it, and its sale is flagged `REGISTER_REISSUED`. Some were never printed before; marking them too is safe. Slice 17's drill checks it.
+(b) Leave the marking to slice 17.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.
+
+## Q-248 RX-5: keeping records, and legal holds
+Question (Claude, slice 22c, 2026-12-22): RX-5 keeps records for the legal period (assumed at least 3 years), "with legal holds blocking deletion". Nothing in the product deletes any posted record today.
+Options (Claude). Recommended first.
+(a) Nothing is deleted at all: the database refuses to change or delete register entries, prescriptions and recalls, and a test proves it. Legal holds are built with the first feature that deletes old records, if there ever is one. RX-5's registry note says so.
+(b) Build a clean-up of records older than the legal period now, with legal holds that stop it.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.

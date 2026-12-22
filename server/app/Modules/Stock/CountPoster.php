@@ -78,6 +78,11 @@ final class CountPoster
             }
         }
 
+        $unpriced = array_values(array_filter($states, fn (CostState $s) => ! $s->counted && ! $s->hasRate()));
+        if ($unpriced !== []) {
+            throw new CountRefused('product_without_cost', array_map(fn (CostState $s) => $s->productId, $unpriced));
+        }
+
         $document = $this->documents->create($db, $tenancy, $count->kind, $by->id);
 
         // Read under the product locks: a bill of these products posts either before (and under

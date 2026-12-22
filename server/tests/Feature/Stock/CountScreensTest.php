@@ -147,6 +147,24 @@ class CountScreensTest extends TestCase
         $this->assertCostState($this->acme, $this->tablet['product_id'], 53, 21200);
     }
 
+    public function test_STK_7_count_of_products_never_activated_names_them(): void
+    {
+        $brufen = $this->makeProduct('Brufen 400mg Tablet');
+        $calpol = $this->makeProduct('Calpol Syrup');
+        $lines = [
+            ['product_id' => $this->tablet['product_id'], 'counted_units' => 20],
+            ['product_id' => $brufen['product_id'], 'counted_units' => 100],
+            ['product_id' => $calpol['product_id'], 'counted_units' => 1],
+        ];
+
+        foreach ([CreateStockCount::class, CreateOpeningStock::class] as $page) {
+            $this->onPanel($this->manager, fn () => Livewire::test($page)->fillForm(['lines' => $lines])->call('create')
+                ->assertHasErrors(['data.lines'])
+                ->assertSee('No trade price yet for Brufen 400mg Tablet, Calpol Syrup. Open Products and choose Activate to set it, then count again.'));
+        }
+        $this->assertSame(0, $this->fixture()->selectOne('select count(*)::int as n from stock_counts')->n);
+    }
+
     public function test_STK_10_count_screen_warns_device_not_synced_since_start(): void
     {
         // W1 last synced an hour before the count screen is opened; W2 synced after it was opened.

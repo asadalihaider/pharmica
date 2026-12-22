@@ -2,6 +2,7 @@
 
 namespace App\Modules\Reconciliation;
 
+use App\Modules\Register\Controlled;
 use Illuminate\Database\Connection;
 
 /**
@@ -28,6 +29,22 @@ final class LedgerChecks
         );
 
         return array_map(fn ($r) => self::difference("product {$r->product_id} {$r->stock_state}", $r->movements, $r->balance), $rows);
+    }
+
+    /** Each controlled product's last register balance against its stock on the shelf and in quarantine (SAF-4). */
+    public function register(Connection $db, object $branch): array
+    {
+        $rows = $db->select(
+            "select r.product_id, r.balance_base_units as found, coalesce(sum(b.quantity_base_units), 0)::bigint as expected
+             from register_balances(?) r
+             left join stock_balances b on b.tenant_id = ? and b.branch_id = ? and b.product_id = r.product_id and b.stock_state in ('saleable', 'quarantine')
+             where r.product_id in (".Controlled::SQL.')
+             group by r.product_id, r.balance_base_units
+             having coalesce(sum(b.quantity_base_units), 0) <> r.balance_base_units order by 1',
+            [$branch->id, $branch->tenant_id, $branch->id],
+        );
+
+        return array_map(fn ($r) => self::difference("product {$r->product_id}", $r->expected, $r->found), $rows);
     }
 
     /**

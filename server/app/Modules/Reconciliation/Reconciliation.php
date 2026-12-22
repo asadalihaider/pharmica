@@ -11,14 +11,14 @@ use Illuminate\Database\DatabaseManager;
 
 /**
  * Nightly reconciliation (ACC-2, D9; Q-037, Q-183; core-tables.md section 19e), for the tenant in
- * context: per branch, stock quantities, stock value, lots, khata, distributors and shift closings,
- * each against its source. One reconciliation_runs row per branch with its differences. It
+ * context: per branch, stock quantities, stock value, lots, khata, distributors, shift closings and
+ * the controlled register, each against its source. One reconciliation_runs row per branch with its differences. It
  * reports only and never corrects.
  */
 final class Reconciliation
 {
     /** The checks, in the order their differences are stored and shown. */
-    public const CHECKS = ['stock_quantity', 'stock_value', 'lots', 'khata', 'distributor', 'shift_closing'];
+    public const CHECKS = ['stock_quantity', 'stock_value', 'lots', 'khata', 'distributor', 'shift_closing', 'register'];
 
     public const LABELS = [
         'stock_quantity' => 'Stock quantities',
@@ -27,6 +27,7 @@ final class Reconciliation
         'khata' => 'Khata',
         'distributor' => 'Distributors',
         'shift_closing' => 'Shift closings',
+        'register' => 'Controlled register',
     ];
 
     public function __construct(
@@ -105,6 +106,7 @@ final class Reconciliation
                     'khata' => $this->ledgers->khata($db, $branch),
                     'distributor' => $this->ledgers->distributor($db, $branch),
                     'shift_closing' => $this->ledgers->shiftClosing($db, $branch),
+                    'register' => $this->ledgers->register($db, $branch),
                 };
                 foreach ($found as $difference) {
                     $differences[] = ['check' => $check] + $difference;

@@ -2,22 +2,27 @@
 
 namespace App\Modules\Stock;
 
+use App\Modules\Register\Register;
 use Illuminate\Database\Connection;
 use OverflowException;
 
 /**
  * Writes stock movements, the source of truth, and updates the stock_balances projection
  * in the same transaction (STK-1). Quantities are integer base units. Balance rows are
- * written in sorted product order (STK-9) and may go negative (STK-5).
+ * written in sorted product order (STK-9) and may go negative (STK-5). Movements of controlled
+ * products are then entered in the register (SAF-4).
  */
 final class StockLedger
 {
+    public function __construct(private readonly Register $register) {}
+
     /**
      * @param  object  $tenancy  tenant_id, legal_entity_id, branch_id
      * @param  object  $document  id, occurred_at, business_date, posted_at
-     * @param  list<array{product_id: int, batch_id: ?int, stock_state: string, quantity_base_units: int, source_line_id: ?string}>  $movements
+     * @param  list<array{product_id: int, batch_id: ?int, stock_state: string, quantity_base_units: int, source_line_id: ?string, missing_base_units?: int}>  $movements  missing_base_units: units of a sale line the stock did not show
+     * @return list<object> the register entries written (Register::record)
      */
-    public function record(Connection $db, object $tenancy, object $document, array $movements): void
+    public function record(Connection $db, object $tenancy, object $document, array $movements): array
     {
         $deltas = [];
 
@@ -56,5 +61,7 @@ final class StockLedger
                 [$tenancy->tenant_id, $tenancy->legal_entity_id, $tenancy->branch_id, (int) $productId, $state, $delta],
             );
         }
+
+        return $this->register->record($db, $document, $movements);
     }
 }

@@ -15,6 +15,7 @@ use App\Filament\Pages\PermissionsPage;
 use App\Filament\Pages\PrescriptionsPage;
 use App\Filament\Pages\RecallsPage;
 use App\Filament\Pages\ReconciliationPage;
+use App\Filament\Pages\RegisterPage;
 use App\Filament\Pages\ReturnsReport;
 use App\Filament\Pages\Stock;
 use App\Filament\Pages\StoreSettings;
@@ -33,6 +34,7 @@ use App\Filament\Resources\SupplierReturns\SupplierReturnResource;
 use App\Filament\Resources\Suppliers\SupplierResource;
 use App\Filament\Resources\Users\UserResource;
 use App\Http\Controllers\PrescriptionPhotoController;
+use App\Http\Controllers\RegisterPrintController;
 use App\Http\Middleware\TenantWebContext;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -76,6 +78,7 @@ class AdminPanelProvider extends PanelProvider
                 NewItemsSold::class, // owner and manager (CAT-3, Q-215)
                 RecallsPage::class, // by default owner and manager (RX-5, Q-227)
                 PrescriptionsPage::class, // QP, manager and owner, always (PRM-5, Q-240)
+                RegisterPage::class, // the same (SAF-4, Q-246)
                 ExportData::class, // owner only, paid or unpaid (PRM-6, Q-220)
                 PermissionsPage::class, // owner only (Q-186)
                 SupportAccessPage::class, // owner only (Q-187)
@@ -111,6 +114,7 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->authenticatedRoutes(function (): void {
                 Route::get('/prescriptions/photos/{photo}', PrescriptionPhotoController::class)->whereNumber('photo')->name('prescriptions.photo');
+                Route::get('/controlled-register/print', RegisterPrintController::class)->name('register.print');
             })
             ->authMiddleware([
                 Authenticate::class,
