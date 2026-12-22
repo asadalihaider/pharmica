@@ -20,6 +20,9 @@ final class Permissions
 
     public const RELEASE_QUARANTINE = 'release_quarantine';
 
+    /** Record, pull and withdraw recalls (RX-5, Q-227). */
+    public const RECALLS = 'recalls';
+
     /** Suppliers, invoices, quick-receives, counts, opening stock, stock screen, batch search, products, receipt lots. */
     public const STOCK_AND_PURCHASES = 'stock_and_purchases';
 
@@ -47,6 +50,7 @@ final class Permissions
         self::VOID_BILL => 'Void bills',
         self::OVERRIDE_STOCK => 'Sell beyond stock at the counter',
         self::RELEASE_QUARANTINE => 'Release or write off quarantine',
+        self::RECALLS => 'Recalls',
         self::STOCK_AND_PURCHASES => 'Stock, receiving and purchases',
         self::SUPPLIER_RETURNS => 'Returns to a distributor',
         self::SUPPLIER_PAYMENTS => 'Payments to distributors',
@@ -64,7 +68,7 @@ final class Permissions
     /** @var array<string, list<string>> role => permissions it has by default */
     public const DEFAULTS = [
         'manager' => [
-            self::APPROVE_RETURN_WITHOUT_BILL, self::VOID_BILL, self::OVERRIDE_STOCK, self::RELEASE_QUARANTINE, self::STOCK_AND_PURCHASES,
+            self::APPROVE_RETURN_WITHOUT_BILL, self::VOID_BILL, self::OVERRIDE_STOCK, self::RELEASE_QUARANTINE, self::RECALLS, self::STOCK_AND_PURCHASES,
             self::SUPPLIER_RETURNS, self::SUPPLIER_PAYMENTS, self::CUSTOMERS, self::PROMO_CODES, self::REPORTS,
             self::SET_PINS, self::DEVICES,
         ],

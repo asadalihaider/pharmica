@@ -37,6 +37,18 @@ final class StockMarks
         $this->mark($db, $tenancy, $productId, 'batch_gone', $batchId, null, null, $by);
     }
 
+    /** For a recall pull (Q-225): the shelf was checked for the batch. The caller has authorised it. */
+    public function confirmGone(Connection $db, object $tenancy, int $productId, int $batchId, User $by): void
+    {
+        $this->mark($db, $tenancy, $productId, 'batch_gone', $batchId, null, null, $by);
+    }
+
+    /** For a recalled lot released after the recall was withdrawn (Q-227): the batch is back on the shelf. The caller has authorised it. */
+    public function backOnShelf(Connection $db, object $tenancy, int $productId, int $batchId, int $units, User $by): void
+    {
+        $this->mark($db, $tenancy, $productId, 'batch_seen', $batchId, $units, $this->largestPack($db, $productId), $by);
+    }
+
     public function oldStockGone(int $productId, User $by): void
     {
         $tenancy = $this->access->authorize($by, 'record a shelf check');
@@ -59,9 +71,13 @@ final class StockMarks
 
         $db->transaction(function () use ($db, $tenancy, $productId, $number, $expiryMonth, $mrpPaisa, $units, $by, $updateBatchMrp) {
             $batchId = $this->lots->batch($db, $tenancy, $productId, $number, $expiryMonth, $mrpPaisa, $updateBatchMrp, $by->id);
-            $largest = (int) $db->selectOne('select max(pack_units) as u from packs where product_id = ?', [$productId])->u;
-            $this->mark($db, $tenancy, $productId, 'batch_seen', $batchId, $units, max($largest, 1), $by);
+            $this->mark($db, $tenancy, $productId, 'batch_seen', $batchId, $units, $this->largestPack($db, $productId), $by);
         });
+    }
+
+    private function largestPack(Connection $db, int $productId): int
+    {
+        return max((int) $db->selectOne('select max(pack_units) as u from packs where product_id = ?', [$productId])->u, 1);
     }
 
     private function mark(Connection $db, object $tenancy, int $productId, string $kind, ?int $batchId, ?int $units, ?int $margin, User $by): void
