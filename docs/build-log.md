@@ -34,7 +34,7 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 25 (branch `slice-25-recalls`, base f0101dc, main after PR #28), brought forward by the owner 2026-12-22 because the VPS is delayed; Q-222 to Q-227 answered (a); built, waiting for the owner's dev test before the push and PR. Slice 20 is merged. 16b and 17 follow once the VPS is bought (Q-205); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 25 (branch `slice-25-recalls`, base f0101dc, main after PR #28), brought forward by the owner 2026-12-22 because the VPS is delayed; Q-222 to Q-227 answered (a); built, owner's dev test passed, PR open for review. Slice 20 is merged. 16b and 17 follow once the VPS is bought (Q-205); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -2117,6 +2117,6 @@ Built 2026-12-22. Server suite 576 passed; POS vitest 102 passed; cargo tests al
 - A counter that has not been updated keeps working but does not block recalled scans; its sales are flagged `RECALLED_BATCH_SOLD_OFFLINE`.
 - Test fixes: (1) no backdating of append-only rows; (2) the bills modal read through its own assertion; (3) row-level security rows for the new tables. The full suite also caught a sale with an extreme time zone offset failing the recall check; the time is now compared in UTC.
 
-Owner's dev test: pending.
+Owner's dev test (2026-12-22): passed.
 
 Manual acceptance pending: the recalled pick, warning and refused scan on the Windows counter with a real scanner.
