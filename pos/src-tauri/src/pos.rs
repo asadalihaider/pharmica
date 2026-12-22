@@ -1470,20 +1470,10 @@ impl Pos {
         let mut discount_paisa = 0;
         // A sale's lines, or the new lines of an exchange.
         for l in list(body, "lines").chain(list(body, "new_lines")) {
-            let product_id = int(&l["item"], "product_id")?;
-            let name: Option<String> = self
-                .db
-                .conn
-                .query_row(
-                    "SELECT name FROM products WHERE id = ?1",
-                    params![product_id],
-                    |r| r.get(0),
-                )
-                .optional()?;
             let line_discount = int(l, "discount_paisa")?;
             discount_paisa += line_discount;
             lines.push(BillDetailLine {
-                name: name.unwrap_or_else(|| format!("Product {product_id}")),
+                name: self.sold_item_name(&l["item"])?,
                 quantity_base_units: int(l, "quantity_base_units")?,
                 pack_units: int(l, "pack_units")?,
                 amount_paisa: int(l, "line_amount_paisa")?,
@@ -1527,6 +1517,19 @@ impl Pos {
             returned_lines,
             history,
         })
+    }
+
+    /// The name of a sale line's item as sent: the catalog product's, or for a provisional item
+    /// the name entered, else its scan code, as the first receipt shows it (CAT-3).
+    fn sold_item_name(&self, item: &Value) -> Result<String, Error> {
+        if item.get("kind").and_then(Value::as_str) == Some("provisional") {
+            return if item.get("name").is_some() {
+                string(item, "name")
+            } else {
+                string(item, "scan_code")
+            };
+        }
+        self.product_name(int(item, "product_id")?)
     }
 
     fn product_name(&self, product_id: i64) -> Result<String, Error> {
@@ -1677,16 +1680,6 @@ impl Pos {
         let mut lines = Vec::new();
         let mut discount_paisa = 0;
         for l in list(body, "lines") {
-            let product_id = int(&l["item"], "product_id")?;
-            let name: Option<String> = self
-                .db
-                .conn
-                .query_row(
-                    "SELECT name FROM products WHERE id = ?1",
-                    params![product_id],
-                    |r| r.get(0),
-                )
-                .optional()?;
             discount_paisa += int(l, "discount_paisa")?;
             // The batch as sold: a synced batch by id, or the scanned number and expiry (SAF-1).
             let batch = match l.get("batch") {
@@ -1703,7 +1696,7 @@ impl Pos {
                 None => None,
             };
             lines.push(ReceiptLine {
-                name: name.unwrap_or_else(|| format!("Product {product_id}")),
+                name: self.sold_item_name(&l["item"])?,
                 quantity_base_units: int(l, "quantity_base_units")?,
                 amount_paisa: int(l, "line_amount_paisa")?,
                 batch,
