@@ -177,9 +177,11 @@ impl Pos {
             return Err(Error::MedicinesNotChecked);
         }
 
-        if lines.iter().any(|l| l.controlled) {
+        self.name_substitutes(sale, lines)?;
+        let dispensed = |l: &PricedLine| l.controlled || l.substitution.is_some();
+        if lines.iter().any(dispensed) {
             let dispenser = self.dispenser_of(sale)?;
-            for line in lines.iter_mut().filter(|l| l.controlled) {
+            for line in lines.iter_mut().filter(|l| dispensed(l)) {
                 line.dispensed_by_user_id = Some(dispenser);
             }
         }

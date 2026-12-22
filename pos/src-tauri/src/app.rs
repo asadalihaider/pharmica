@@ -16,7 +16,8 @@ use crate::{
     CompletedPayout, CompletedRefund, CustomerInput, CustomerRow, CustomerSummary, ExchangeCredit,
     FoundBill, Identity, KhataPaymentInput, NoBillReturnInput, PayoutInput, PickBatch, Pos,
     Prescriber, PrescriptionInput, PromoCode, ProvisionalLineInput, ReturnInput, ReturnLineInput,
-    SaleInput, SaleLineInput, Shift, ShiftClosing, ShiftSummary, TenderInput, TodaySales,
+    SaleInput, SaleLineInput, Shift, ShiftClosing, ShiftSummary, Substitute, TenderInput,
+    TodaySales,
 };
 
 type Shell = Arc<Mutex<Pos>>;
@@ -571,6 +572,34 @@ async fn confirm_dispenser(
     .await
 }
 
+/// The other brands of the same verified medicine, those in stock first (SAF-3, Q-249).
+#[tauri::command]
+async fn substitutes(
+    shell: tauri::State<'_, Shell>,
+    product_id: i64,
+) -> Result<Vec<Substitute>, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.substitutes(product_id)
+    })
+    .await
+}
+
+/// A qualified person confirms one brand in place of another; the confirmation goes on the bill
+/// line (SAF-3, Q-251).
+#[tauri::command]
+async fn confirm_substitute(
+    shell: tauri::State<'_, Shell>,
+    requested_product_id: i64,
+    product_id: i64,
+    user_id: i64,
+    pin: Option<String>,
+) -> Result<String, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.confirm_substitute(requested_product_id, product_id, user_id, pin.as_deref())
+    })
+    .await
+}
+
 /// The store's prescribers matching a name or registration number, offline (RX-4, Q-237).
 #[tauri::command]
 async fn search_prescribers(
@@ -730,6 +759,8 @@ pub fn run() {
             cashiers,
             unlock,
             confirm_dispenser,
+            substitutes,
+            confirm_substitute,
             search_prescribers,
             status,
             may_change_settings,

@@ -31,11 +31,13 @@ use crate::Error;
 
 mod prescriptions;
 mod returns;
+mod substitutes;
 pub use prescriptions::{Prescriber, PrescriptionInput};
 pub use returns::{
     CompletedRefund, ExchangeCredit, FoundBill, FoundBillLine, NoBillReturnInput, ReturnInput,
     ReturnLineInput,
 };
+pub use substitutes::Substitute;
 
 /// Name of the device's Ed25519 private key in secure storage (SYN-7).
 pub const SIGNING_KEY: &str = "pharmica-pos-device-signing-key";
@@ -67,6 +69,9 @@ const CLOCK_AFTER_RESTART_MS: i64 = 14 * 86_400 * 1000;
 /// Shift closings are sent at shift_close schema_version 4 (shift_close.v4.schema.json; version 2
 /// from slice 7, Q-081; 3 from slice 11, Q-158; 4 from slice 12, Q-162).
 const SHIFT_CLOSE_SCHEMA_VERSION: i64 = 4;
+
+/// Sales are sent at sale schema_version 3 (sale.v3.schema.json, Q-252).
+const SALE_SCHEMA_VERSION: i64 = 3;
 
 /// The store's expiry margin while the server has not sent one (SAF-1, Q-200).
 const DEFAULT_EXPIRY_MARGIN_DAYS: i64 = 90;
@@ -212,6 +217,10 @@ pub struct SaleLineInput {
     /// This line's own prescription, instead of the bill's (RX-1, Q-235).
     #[serde(default)]
     pub prescription: Option<PrescriptionInput>,
+    /// A qualified person's confirmation that this product is sold in place of another brand
+    /// (`confirm_substitute`; SAF-3, Q-251).
+    #[serde(default)]
+    pub substitution: Option<String>,
 }
 
 /// An item not in the catalog, sold as a provisional item (CAT-3, Q-214): scanned (a barcode no
@@ -320,7 +329,7 @@ pub struct SaleInput {
     /// The prescription, for every line that needs one and has none of its own (RX-1, Q-235).
     #[serde(default)]
     pub prescription: Option<PrescriptionInput>,
-    /// Who dispensed the controlled lines: the cashier when None, or a user who entered their PIN
+    /// Who dispensed the controlled and substituted lines: the cashier when None, or a user who entered their PIN
     /// (`confirm_dispenser`; PRM-3, Q-238).
     #[serde(default)]
     pub dispensed_by_user_id: Option<i64>,
@@ -650,9 +659,15 @@ pub struct CatalogPack {
     pub capture_level: String,
     /// Always sold with a batch and a full record (SAF-4).
     pub controlled: bool,
+    /// The ingredients and strength, for the search ("paracetamol 500mg"); None for a product with
+    /// no concept (SAF-3, Q-250).
+    pub salt: Option<String>,
+    /// Products with the same value may be sold in place of one another once a qualified person
+    /// confirms; None while the pharmacist has not classified the medicine (SAF-3, Q-249).
+    pub substitute_concept_id: Option<i64>,
 }
 
-/// The batch a priced line is sent with (sale.v2.schema.json line `batch`, `batch_source`).
+/// The batch a priced line is sent with (sale.v3.schema.json line `batch`, `batch_source`).
 struct SentBatch {
     /// `{batch_id}` or `{number, expiry}`.
     json: Value,
@@ -679,14 +694,17 @@ struct PricedLine {
     /// The product's capture level, and whether it is controlled (RX-1, SAF-4).
     capture_level: String,
     controlled: bool,
-    /// What was captured, as sent (sale.v2.schema.json `rx`), and who dispensed a controlled line.
+    /// What was captured, as sent (sale.v3.schema.json `rx`), and who dispensed a controlled or
+    /// substituted line.
     rx: Value,
     dispensed_by_user_id: Option<i64>,
+    /// The brand asked for and the QP who confirmed this one in its place (SAF-3).
+    substitution: Option<substitutes::Confirmed>,
     /// A provisional item (CAT-3): product_id and pack_id are 0.
     provisional: Option<ProvisionalItem>,
 }
 
-/// A provisional line's item as sent (sale.v2.schema.json provisional_item).
+/// A provisional line's item as sent (sale.v3.schema.json provisional_item).
 struct ProvisionalItem {
     client_uuid: String,
     scan_code: Option<String>,
@@ -730,6 +748,9 @@ pub struct Pos {
     /// The device signing key, read from the key store once per app start and kept in memory so
     /// a sale does not ask the key store each time (SYN-7, Q-143).
     signing: std::sync::OnceLock<SigningKey>,
+    /// Substitutes confirmed for the bill in progress, by confirmation ID. Kept while the counter is
+    /// locked, as the bill is; forgotten once a bill is saved (SAF-3, Q-251).
+    confirmed_substitutes: HashMap<String, substitutes::Confirmed>,
 }
 
 impl Pos {
@@ -776,6 +797,7 @@ impl Pos {
             trusted: None,
             lock: LockState::new(now),
             signing: std::sync::OnceLock::new(),
+            confirmed_substitutes: HashMap::new(),
         };
         let last_server = pos.meta_i64("last_server_time")?;
         let checkpoint = pos.meta_i64("time_used")?;
@@ -853,7 +875,8 @@ impl Pos {
     /// Packs that can be sold, from synced state.
     pub fn catalog(&self) -> Result<Vec<CatalogPack>, Error> {
         let sql = format!(
-            "SELECT k.id, k.product_id, p.name, k.gtin, k.pack_units, {MRP_SQL}, pp.selling_price_paisa, p.form, k.pack_name, k.reference_mrp_paisa, p.capture_level, {CONTROLLED_SQL}
+            "SELECT k.id, k.product_id, p.name, k.gtin, k.pack_units, {MRP_SQL}, pp.selling_price_paisa, p.form, k.pack_name, k.reference_mrp_paisa, p.capture_level, {CONTROLLED_SQL},
+                    nullif(trim(coalesce(p.ingredients, '') || ' ' || coalesce(p.strength, '')), ''), p.substitute_concept_id
              FROM packs k JOIN products p ON p.id = k.product_id
              LEFT JOIN pack_prices pp ON pp.pack_id = k.id
              ORDER BY p.pinned_at_ms IS NULL, p.pinned_at_ms, p.name, k.product_id, k.id"
@@ -875,6 +898,10 @@ impl Pos {
                 r.get::<_, i64>(11)?,
                 r.get::<_, String>(12)?,
                 r.get::<_, bool>(13)?,
+                (
+                    r.get::<_, Option<String>>(14)?,
+                    r.get::<_, Option<i64>>(15)?,
+                ),
             ))
         })?;
         let (_, soon) = self.expiry_dates()?;
@@ -896,6 +923,7 @@ impl Pos {
                 pack_reference,
                 capture_level,
                 controlled,
+                (salt, substitute_concept_id),
             ) = row?;
             let mrp = pack_mrp(shelf_mrp, pack_units, largest, reference, pack_reference)?;
             packs.push(CatalogPack {
@@ -911,6 +939,8 @@ impl Pos {
                 recalls: recalls.get(&product_id).cloned().unwrap_or_default(),
                 capture_level,
                 controlled,
+                salt,
+                substitute_concept_id,
             });
         }
         Ok(packs)
@@ -1262,7 +1292,7 @@ impl Pos {
             product_ids.dedup();
             return Err(Error::NotEnoughStock { product_ids });
         }
-        // Schema version 2: a line beyond stock names the override approval (Q-198).
+        // Since schema version 2 a line beyond stock names the override approval (Q-198).
         let body_lines: Vec<Value> = lines
             .iter()
             .enumerate()
@@ -1296,7 +1326,7 @@ impl Pos {
         let saved = self.save_document(
             &identity,
             &signing,
-            ("sale", 2),
+            ("sale", SALE_SCHEMA_VERSION),
             true,
             |_, _| Ok(body),
             |tx, doc_id, shift| {
@@ -1352,6 +1382,7 @@ impl Pos {
         )?;
 
         self.lock.set_dispenser(None);
+        self.confirmed_substitutes.clear();
         // Written after the commit and before printing (SYN-2, Q-077).
         self.journal(&journal::Entry {
             doc_id: &saved.doc_id,
@@ -2786,6 +2817,7 @@ impl Pos {
             controlled,
             rx: Value::Null,
             dispensed_by_user_id: None,
+            substitution: None,
             provisional: None,
         })
     }
@@ -2852,6 +2884,7 @@ impl Pos {
             controlled: false,
             rx: Value::Null,
             dispensed_by_user_id: None,
+            substitution: None,
             provisional: Some(ProvisionalItem {
                 client_uuid: uuid::Uuid::now_v7().to_string(),
                 scan_code,
@@ -3095,7 +3128,7 @@ impl Pos {
         }
         for p in list(changes, "products") {
             tx.execute(
-                "INSERT OR REPLACE INTO products (id, name, linked, capture_level, controlled, form, pinned_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT OR REPLACE INTO products (id, name, linked, capture_level, controlled, form, pinned_at_ms, ingredients, strength, substitute_concept_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     int(p, "id")?,
                     string(p, "name")?,
@@ -3105,7 +3138,10 @@ impl Pos {
                     p.get("form").and_then(Value::as_str),
                     p.get("pinned_at")
                         .and_then(Value::as_str)
-                        .and_then(crate::clock::parse_rfc3339)
+                        .and_then(crate::clock::parse_rfc3339),
+                    p.get("ingredients").and_then(Value::as_str),
+                    p.get("strength").and_then(Value::as_str),
+                    p.get("substitute_concept_id").and_then(Value::as_i64)
                 ],
             )?;
         }
@@ -4021,6 +4057,12 @@ fn sale_line_json(l: &PricedLine) -> Value {
     }
     if let Some(user_id) = l.dispensed_by_user_id {
         line["dispensed_by_user_id"] = json!(user_id);
+    }
+    if let Some(s) = &l.substitution {
+        line["substitution"] = json!({
+            "requested_product_id": s.requested_product_id,
+            "confirmed_by_user_id": s.confirmed_by_user_id,
+        });
     }
     line
 }

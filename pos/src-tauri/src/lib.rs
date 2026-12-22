@@ -27,8 +27,8 @@ pub use pos::{
     CustomerRow, CustomerSummary, ExchangeCredit, FoundBill, FoundBillLine, Identity,
     KhataPaymentInput, LineBatch, NoBillReturnInput, PayoutInput, PickBatch, Pos, Prescriber,
     PrescriptionInput, PromoCode, ProvisionalLineInput, RecalledNumber, ReturnInput,
-    ReturnLineInput, SaleInput, SaleLineInput, Shift, ShiftClosing, ShiftSummary, TenderInput,
-    TenderTotal, TodaySales, SIGNING_KEY,
+    ReturnLineInput, SaleInput, SaleLineInput, Shift, ShiftClosing, ShiftSummary, Substitute,
+    TenderInput, TenderTotal, TodaySales, SIGNING_KEY,
 };
 pub use volumes::{SystemVolumes, Volumes};
 

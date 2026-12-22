@@ -530,6 +530,9 @@ impl Pos {
         if sale.lines.is_empty() || sale.lines.len() > 500 {
             return Err(Error::Invalid("an exchange has 1 to 500 new lines".into()));
         }
+        if sale.lines.iter().any(|l| l.substitution.is_some()) {
+            return Err(Error::Invalid("an exchange has no substitutes".into()));
+        }
         if sale.promo_code.is_some() || sale.bill_name.is_some() {
             return Err(Error::Invalid(
                 "an exchange has no promo code or name on the bill".into(),
@@ -650,6 +653,7 @@ impl Pos {
             },
         )?;
         self.lock.set_dispenser(None);
+        self.confirmed_substitutes.clear();
         let (doc_id, receipt_number, install_epoch, device_sequence) = (
             saved.doc_id.clone(),
             saved.receipt_number.clone(),
