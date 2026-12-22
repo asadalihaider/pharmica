@@ -2298,6 +2298,7 @@ Server (`tests/Feature/Register/RegisterTest.php`):
 - `test_SAF_4_late_entry_is_marked_and_earlier_balances_stay`
 - `test_SAF_4_a_fast_counter_clock_does_not_make_later_entries_late`
 - `test_SAF_4_missing_stock_posts_with_a_discrepancy_entry`
+- `test_STK_7_stock_before_the_first_count_is_opened_as_not_counted`
 - `test_SAF_4_late_bill_after_a_count_enters_its_count_correction`
 - `test_SAF_4_register_opens_with_the_stock_when_a_medicine_becomes_controlled`
 - `test_STK_7_entries_say_not_counted_until_the_first_count`
@@ -2321,7 +2322,7 @@ Server (`tests/Feature/Register/RegisterScreenTest.php`):
 
 #### Result
 
-Built 2026-12-22. Server Feature suite 641 passed; Pint, `rules:check` (60 required rules, SAF-4 now required) and migration checksums clean. Nothing changed in `pos/`, so its tests were not run here. Migration `000040`. No dependency added.
+Built 2026-12-22. Server Feature suite 642 passed; Pint, `rules:check` (60 required rules, SAF-4 now required) and migration checksums clean. Nothing changed in `pos/`, so its tests were not run here. Migrations `000040` and `000041`. No dependency added.
 
 - `Register\Register` picks the movements that belong in the register; the database function `record_register_entries` numbers and writes them, since a cashier's or device's session may not read the register.
 - `StockLedger::record` now returns the entries it wrote, and `SalePoster` raises the three flags from them.
@@ -2329,6 +2330,7 @@ Built 2026-12-22. Server Feature suite 641 passed; Pint, `rules:check` (60 requi
 - A bill that arrives after a count of its medicine enters twice: the sale, and the count correction that STK-10 posts with it.
 - A mistyped `SERVER_EPOCH_STARTED_AT` is reported and ignored; it never stops a sale.
 - Test fix 1: the fixtures' sales are dated before today's counts, so the counts are moved back; a count-correction test and a print-action test added.
+- Test fix 2, from the owner's dev test: a first count that opens a medicine's register marked the stock from before it as counted. Migration `000041` marks that opening entry not counted.
 - Not covered: narcotics have no electronic register in R1 (plan.md); a returned or voided line shows no batch when that batch was typed from the pack and the server does not know it.
 
 Owner's dev test: pending. Steps: runbook-mac-herd section 9, "Trying the controlled register".
