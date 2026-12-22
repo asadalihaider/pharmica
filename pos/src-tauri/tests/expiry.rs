@@ -81,6 +81,7 @@ fn sale_with(quantity: i64, batch: Option<LineBatch>) -> SaleInput {
             pack_id: PACK_ID,
             quantity_base_units: quantity,
             batch,
+            ..Default::default()
         }],
         ..Rig::sale_of(quantity)
     }

@@ -30,11 +30,14 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 22a | Batch pick and expiry block | merged (asadalihaider/pharmica#25) | 50d2efd |
 | 16a | Monitoring, backup scripts and runbook | merged (asadalihaider/pharmica#26) | |
 | 18 | Catalog linking and provisional items | merged (asadalihaider/pharmica#27) | 5c2f90f |
-| 20 | Unpaid stores | tested by the owner on the dev server; PR open, waiting for review and merge | |
+| 20 | Unpaid stores | merged (asadalihaider/pharmica#28) | |
+| 25 | Recalls | merged (asadalihaider/pharmica#29) | |
+| 19 | Medicine classification | merged (asadalihaider/pharmica#30) | 8715b85 |
+| 22b | Prescription capture and records | tested by the owner on the dev server; PR open, waiting for review and merge | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 25 (branch `slice-25-recalls`, base f0101dc, main after PR #28), brought forward by the owner 2026-12-22 because the VPS is delayed; Q-222 to Q-227 answered (a); built, owner's dev test passed, PR open for review. Slice 20 is merged. 16b and 17 follow once the VPS is bought (Q-205); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 22b (branch `slice-22b-prescriptions`, base 8715b85, main after PR #30). The owner lifted its hold on 2026-12-22 by asking to start it; 22c and 22d stay on hold. Q-234 to Q-240 answered (a) by the owner, 2026-12-22. Slices 25 and 19 are merged. 16b and 17 follow once the VPS is bought (Q-205). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -2169,3 +2172,90 @@ Built 2026-12-22. Server suite 591 passed; POS vitest 102 passed; cargo tests al
 - No real medicine is classified: that needs the contracted pharmacist's signed worksheet.
 
 Owner's dev test (2026-12-22): passed. Steps: create a staff account and a made-up medicine, export the worksheet, see a contradictory answer refused, then import the corrected one.
+
+### Slice 22b: Prescription capture and records (RX-1, RX-4, SAF-5, PRM-3, PRM-5; Q-234 to Q-240)
+
+Branch: `slice-22b-prescriptions`, base commit 8715b85 (main after PR #30). Built in the main session (Q-157).
+
+#### What the survey found
+
+- The sale schema (versions 1 and 2) and the return schema (an exchange's new lines) already carry `rx` with all four levels, prescriber, patient and `dispensed_by_user_id`. Typed capture needs no new sale version.
+- The counter stores each product's capture level and controlled flag, but sends `capture_level` `none` on every line.
+- The server ignores `rx`: no prescriber, patient or prescription table exists, and `CAPTURE_INCOMPLETE` is never raised.
+- No row-level security policy uses `app.user_role` yet; PRM-5's will be the first. `inbox.raw_bytes` holds the signed bill, patient details included, and any role's session in the store can select it.
+- Only the `local` private disk works today; the `s3` disk needs a package that is not installed.
+- No real medicine is classified yet, so every product asks for an acknowledgement (Q-055).
+
+Q-234 to Q-240 answered (a) by the owner, 2026-12-22.
+
+#### Plan
+
+- **Contracts:** core-tables.md section 19j; `CAPTURE_INCOMPLETE` details; `prescribers` in `/sync/state`. No new sale version or endpoint.
+- **Migration `000039`:** `prescribers`, `patients`, `prescriptions`, `prescription_lines`, `prescription_photos` with role policies; `record_prescription`; `signed_document`, `signed_bytes`; no `SELECT` on the raw bytes.
+- **`Prescriptions\Capture`** (posting, sales and exchanges): the level each line needs, the flag, the record. **`Prescriptions\Prescriptions`:** list, patient search, open, photos, each access audited.
+- **Web:** Prescriptions page for QP, manager and owner.
+- **Logs:** a database error is reported without its values.
+- **Shell (schema 14):** `prescribers`; the capture each line needs, enforced at the sale; batch always asked for a controlled product, typed from the pack when not listed; another dispenser by PIN.
+- **Counter screen:** "Medicines checked" tap, the prescription form, who dispensed, Urdu strings.
+- Decided while planning: the counter sends a prescriber inline every time, also one picked from the list, so a prescriber lost in a restore never matters.
+
+#### Test list
+
+Server (`tests/Feature/Prescriptions/CaptureTest.php`):
+- `test_RX_1_line_below_the_required_level_posts_flagged`
+- `test_RX_1_line_at_or_above_the_required_level_is_not_flagged`
+- `test_RX_1_unlinked_and_provisional_lines_need_an_acknowledgement`
+- `test_RX_1_exchange_new_lines_are_checked_and_recorded`
+- `test_RX_1_prescription_reference_recorded_once_for_its_lines`
+- `test_RX_4_full_record_creates_prescriber_and_patient`
+- `test_RX_4_same_prescriber_and_patient_reused_only_on_exact_match`
+- `test_RX_4_unknown_prescriber_and_patient_ids_still_post`
+- `test_PRM_3_controlled_line_records_who_dispensed`
+- `test_RX_4_prescribers_sync_to_the_counter_and_patients_never`
+
+Server (`tests/Feature/Prescriptions/PatientDataTest.php`):
+- `test_PRM_5_only_qp_manager_and_owner_see_rows`
+- `test_PRM_5_only_posting_writes_prescriptions`
+- `test_PRM_5_prescriptions_never_edited_or_deleted`
+- `test_PRM_5_raw_bytes_not_readable_and_documents_carry_no_rx`
+- `test_SAF_5_database_errors_are_logged_without_values`
+
+Server (`tests/Feature/Prescriptions/PrescriptionScreenTest.php`):
+- `test_PRM_5_page_only_for_qp_manager_and_owner`
+- `test_SAF_5_list_shows_no_patient_details`
+- `test_SAF_5_opening_a_record_is_logged`
+- `test_SAF_5_patient_search_logged_without_the_text`
+- `test_RX_4_photo_added_and_opened_privately`
+- `test_RX_4_photo_refusals`
+- `test_RX_4_voided_bill_keeps_its_prescription`
+
+Shell (cargo, `tests/prescriptions.rs`):
+- `test_RX_1_acknowledgement_needed_and_sent`
+- `test_RX_1_prescription_reference_needed_and_sent`
+- `test_RX_1_full_record_needed_and_sent_offline`
+- `test_RX_1_exchange_new_lines_need_the_capture`
+- `test_SAF_4_controlled_product_always_asks_for_its_batch`
+- `test_SAF_4_typed_batch_from_the_pack`
+- `test_PRM_3_dispensed_by_signed_in_user_or_a_user_with_their_pin`
+- `test_RX_4_prescribers_searched_offline`
+- `test_SAF_5_patient_not_on_receipt_or_bill`
+
+Counter (vitest, `src/Prescriptions.test.tsx`):
+- `test_RX_1_one_tap_covers_every_line`
+- `test_RX_1_prescription_entered_once_for_the_bill`
+- `test_RX_1_line_with_its_own_prescription`
+- `test_RX_1_missing_fields_marked`
+- `test_SAF_4_batch_typed_from_the_pack`
+- `test_PRM_3_another_dispenser_needs_their_pin`
+
+#### Result
+
+Built 2026-12-22. Server Feature suite 613 passed (run in four parallel parts, each on its own PostgreSQL); cargo tests 176 passed (30 programs); POS vitest 108 passed; Pint, `rules:check` (59 required rules; PRM-3, PRM-5, SAF-5, RX-1 and RX-4 now required), migration checksums, `tsc`, `cargo fmt` and `clippy -D warnings` clean. Migration `000039`; counter schema 14. No dependency added.
+
+- Test fixes: fix 1 (`select *` on `inbox` is now refused), fix 2 (`find_bill` answers an option), fix 3 (items not in the catalog need the tap).
+- Patient details stay in the open bill's memory on the counter: the bill shows only the prescriber, and Clear or a saved bill removes them.
+- "Medicines checked" is unticked when another medicine that needs it is added, so the tap always covers the whole bill.
+- The Urdu texts for the new screen words are drafts, like the rest, for the owner to check.
+- Found, not fixed (slice 18): `bill_detail` in `pos.rs` reads `product_id` on every line, and a provisional line has none, so opening a bill with an item not in the catalog on the counter's Bills screen fails. Handled on its own branches, not here.
+
+Owner's dev test (2026-12-22): passed. Steps: runbook-mac-herd section 9, "Trying the prescription capture".

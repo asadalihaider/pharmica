@@ -647,7 +647,7 @@ components:
 
     StateChanges:
       type: object
-      required: [products, packs, pack_prices, batches, stock_snapshot, shelf_mrps, credit_limits, cashiers, promo_codes, bills, deletions]
+      required: [products, packs, pack_prices, batches, stock_snapshot, shelf_mrps, credit_limits, cashiers, promo_codes, prescribers, bills, deletions]
       x-rule: [SYN-5]
       properties:
         products:
@@ -704,6 +704,14 @@ components:
             false and is never deleted.
           items: { $ref: "#/components/schemas/PromoCodeItem" }
           x-rule: [PRM-2, SYN-5]
+        prescribers:
+          type: array
+          description: |
+            Every prescriber of the tenant, so the counter can fill in a name and registration number
+            offline (Q-237). Re-sent when the row changes (`prescribers.change_xid`). Patients are never sent.
+            The counter always sends a prescriber inline (`kind` `new`); the server matches it.
+          items: { $ref: "#/components/schemas/PrescriberItem" }
+          x-rule: [RX-4, SAF-5]
         bills:
           type: array
           description: |
@@ -845,6 +853,21 @@ components:
         active:
           type: boolean
           x-rule: [PRM-2]
+
+    PrescriberItem:
+      type: object
+      required: [id, name, registration_number]
+      x-rule: [RX-4]
+      properties:
+        id:
+          allOf: [{ $ref: "#/components/schemas/ServerId" }]
+          x-rule: [RX-4]
+        name:
+          type: string
+          x-rule: [RX-4]
+        registration_number:
+          type: string
+          x-rule: [SAF-4]
 
     KeyBackupRequest:
       type: object

@@ -15,8 +15,8 @@ use crate::{
     Bill, BillDetail, BillDiscount, Cashier, CatalogPack, ClockCheck, CompletedKhataPayment,
     CompletedPayout, CompletedRefund, CustomerInput, CustomerRow, CustomerSummary, ExchangeCredit,
     FoundBill, Identity, KhataPaymentInput, NoBillReturnInput, PayoutInput, PickBatch, Pos,
-    PromoCode, ProvisionalLineInput, ReturnInput, ReturnLineInput, SaleInput, SaleLineInput, Shift,
-    ShiftClosing, ShiftSummary, TenderInput, TodaySales,
+    Prescriber, PrescriptionInput, PromoCode, ProvisionalLineInput, ReturnInput, ReturnLineInput,
+    SaleInput, SaleLineInput, Shift, ShiftClosing, ShiftSummary, TenderInput, TodaySales,
 };
 
 type Shell = Arc<Mutex<Pos>>;
@@ -52,6 +52,15 @@ struct SaleDraft {
     /// A manager's stock override for lines beyond counted stock (STK-5, Q-194).
     #[serde(default)]
     stock_override_approval_id: Option<String>,
+    /// The "Medicines checked" tap (RX-1, Q-234).
+    #[serde(default)]
+    medicines_checked: bool,
+    /// The prescription for every line that needs one (RX-1, RX-4, Q-235).
+    #[serde(default)]
+    prescription: Option<PrescriptionInput>,
+    /// Who dispensed, when not the cashier; confirmed with their PIN (PRM-3, Q-238).
+    #[serde(default)]
+    dispensed_by_user_id: Option<i64>,
 }
 
 /// A return against a bill from the Returns screen (RET-1, Q-162).
@@ -202,6 +211,9 @@ async fn complete_sale(
             promo_code: sale.promo_code,
             exchange: sale.exchange,
             stock_override_approval_id: sale.stock_override_approval_id,
+            medicines_checked: sale.medicines_checked,
+            prescription: sale.prescription,
+            dispensed_by_user_id: sale.dispensed_by_user_id,
         };
         let done = pos.complete_sale(&input)?;
         Ok(Completed {
@@ -546,6 +558,31 @@ async fn unlock(shell: tauri::State<'_, Shell>, user_id: i64, pin: String) -> Re
     with_shell(shell.inner().clone(), move |pos| pos.unlock(user_id, &pin)).await
 }
 
+/// Another user enters their PIN to be named as dispenser on the next bill (PRM-3, Q-238).
+#[tauri::command]
+async fn confirm_dispenser(
+    shell: tauri::State<'_, Shell>,
+    user_id: i64,
+    pin: String,
+) -> Result<(), String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.confirm_dispenser(user_id, &pin)
+    })
+    .await
+}
+
+/// The store's prescribers matching a name or registration number, offline (RX-4, Q-237).
+#[tauri::command]
+async fn search_prescribers(
+    shell: tauri::State<'_, Shell>,
+    query: String,
+) -> Result<Vec<Prescriber>, String> {
+    with_shell(shell.inner().clone(), move |pos| {
+        pos.search_prescribers(&query)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn status(shell: tauri::State<'_, Shell>) -> Result<Status, String> {
     with_shell(shell.inner().clone(), |pos| {
@@ -692,6 +729,8 @@ pub fn run() {
             is_locked,
             cashiers,
             unlock,
+            confirm_dispenser,
+            search_prescribers,
             status,
             may_change_settings,
             set_journal_folder,

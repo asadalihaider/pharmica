@@ -2,6 +2,7 @@
 
 namespace App\Modules\Posting;
 
+use App\Modules\Monitoring\DatabaseErrors;
 use App\Modules\Returns\ReturnPoster;
 use App\Modules\Returns\SaleReversalPoster;
 use App\Modules\Stock\LockTimeout;
@@ -117,12 +118,14 @@ final class DeviceStreamPoster
             return false;
         }
 
+        $cause = DatabaseErrors::in($e);
         Log::error('Posting failed '.self::MAX_ATTEMPTS.' times; document sent to review as POSTING_FAILED (Q-042)', [
             'tenant_id' => $context->tenantId,
             'device_id' => $context->deviceId,
             'install_epoch' => $context->installEpoch,
             'inbox_id' => $inboxId,
-            'exception' => $e,
+            // Never the message of a database error: it can hold a patient's details (SAF-5).
+            ...($cause === null ? ['exception' => $e] : DatabaseErrors::context($cause)),
         ]);
 
         return true;
@@ -160,7 +163,7 @@ final class DeviceStreamPoster
 
         $next = $db->selectOne(
             "select i.id, i.tenant_id, i.legal_entity_id, i.branch_id, i.device_id, i.doc_id, i.doc_type, i.schema_version,
-                    i.install_epoch, i.device_sequence, encode(i.raw_bytes, 'hex') as raw_hex
+                    i.install_epoch, i.device_sequence, encode(signed_bytes(i.id), 'hex') as raw_hex
              from inbox i join document_postings p on p.tenant_id = i.tenant_id and p.inbox_id = i.id
              where i.device_id = ? and i.install_epoch = ? and p.status = 'pending'
              order by i.device_sequence, i.id

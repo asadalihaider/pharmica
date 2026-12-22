@@ -640,6 +640,7 @@ impl Pos {
                 count_refund(tx, &shift.shift_id, Counter::Return, (khata, cash), offline)
             },
         )?;
+        self.lock.set_dispenser(None);
         let (doc_id, receipt_number, install_epoch, device_sequence) = (
             saved.doc_id.clone(),
             saved.receipt_number.clone(),

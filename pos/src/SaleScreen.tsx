@@ -23,6 +23,7 @@ import { parseGs1 } from "./gs1";
 import { ERROR_TOAST_MS, useFieldFault } from "./fieldError";
 import { localYmd } from "./format";
 import { type Translate, useT } from "./i18n";
+import { DispenserDialog, isComplete, NO_PRESCRIPTION, type Prescriber, type Prescription, PrescriptionDialog, type PrescriptionNeeds, TypedBatch } from "./prescription";
 import type { ExchangeCredit } from "./ReturnsScreen";
 import { unitWord, unitWordPlural } from "./units";
 
@@ -41,6 +42,10 @@ export type CatalogPack = {
   batch_question?: boolean;
   /** Batch numbers under a recall, never sold; `to_pull` while the shelf is still to be checked (SAF-1, RX-5, Q-223). */
   recalls?: { number: string; to_pull: boolean }[];
+  /** What must be captured to sell it: "none", "acknowledgement", "prescription_reference" or "full_record" (RX-1). */
+  capture_level?: string;
+  /** Always sold with its batch and a full record (SAF-4). */
+  controlled?: boolean;
 };
 
 /** A batch on the pick list, soonest expiry first (SAF-1, Q-204). */
@@ -58,6 +63,8 @@ export type PickBatch = {
 export type LineBatch =
   | { kind: "picked"; batch_id: number }
   | { kind: "scanned"; number: string; expiry: string }
+  /** Typed from the pack of a controlled medicine (SAF-4, Q-239). */
+  | { kind: "typed"; number: string; expiry: string }
   | { kind: "not_listed" };
 
 /** A promo code of the store from /sync/state (sync-api.yaml PromoCodeItem; PRM-2, Q-129). */
@@ -98,7 +105,7 @@ export type ProvisionalDraftLine = { scan_code?: string; name?: string; mrp_pais
 
 export type SaleDraft = {
   cashier_user_id?: number;
-  lines: { pack_id: number; quantity_base_units: number; batch?: LineBatch }[];
+  lines: { pack_id: number; quantity_base_units: number; batch?: LineBatch; prescription?: Prescription }[];
   /** Items not in the catalog, sent after the catalog lines (CAT-3, Q-214). */
   provisional_lines?: ProvisionalDraftLine[];
   tenders?: Tender[];
@@ -112,6 +119,12 @@ export type SaleDraft = {
   exchange?: { receipt_number: string; lines: { original_line_id: string; quantity_base_units: number }[] };
   /** A manager's approval to sell beyond counted stock (STK-5, Q-194). */
   stock_override_approval_id?: string;
+  /** The one tap for every line that needs an acknowledgement (RX-1, Q-234). */
+  medicines_checked?: boolean;
+  /** For every line that needs a prescription and has none of its own (RX-1, Q-235). */
+  prescription?: Prescription;
+  /** Who dispensed, when not the signed-in user; they entered their PIN (PRM-3, Q-238). */
+  dispensed_by_user_id?: number;
 };
 
 export type Completed = { receipt_number: string; printed: boolean };
@@ -131,6 +144,10 @@ export type SaleApi = {
   requestApproval?(action: ApprovalAction, approverUserId: number, pin: string): Promise<string>;
   /** The product's batches for the pick (SAF-1, Q-204). */
   batchesForPick?(productId: number): Promise<PickBatch[]>;
+  /** The store's prescribers by name or registration number, offline (RX-4, Q-237). */
+  searchPrescribers?(query: string): Promise<Prescriber[]>;
+  /** Checks another user's PIN so the next bill can name them as dispenser (PRM-3, Q-238). */
+  confirmDispenser?(userId: number, pin: string): Promise<void>;
 };
 
 /** A phone search lists nothing before this many digits; a name search before this many letters (Q-150). */
@@ -244,6 +261,18 @@ type Product = { id: number; name: string; form: string | null; packs: CatalogPa
 /** The product's recalled batch numbers; every pack of it carries the same list (RX-5). */
 const recallsOf = (product: Product) => product.packs[0]?.recalls ?? [];
 
+/** What selling the product needs (RX-1): the tap, a prescription's reference, or a full record. */
+const levelOf = (product: Product) => (isControlled(product) ? "full_record" : (product.packs[0]?.capture_level ?? "none"));
+const isControlled = (product: Product) => product.packs.some((p) => p.controlled || p.capture_level === "full_record");
+const needsPrescription = (product: Product) => ["prescription_reference", "full_record"].includes(levelOf(product));
+const needsTap = (product: Product) => levelOf(product) !== "none" && !needsPrescription(product);
+
+/** What one prescription for these products must hold. */
+const needsOf = (products: Product[]): PrescriptionNeeds => ({
+  reference: products.some((p) => levelOf(p) === "prescription_reference"),
+  fullRecord: products.some((p) => levelOf(p) === "full_record"),
+});
+
 /** The recalled numbers the shelf is still to be checked for, as text (Q-224). */
 const toPull = (product: Product) =>
   recallsOf(product)
@@ -251,8 +280,8 @@ const toPull = (product: Product) =>
     .map((r) => r.number)
     .join(", ");
 
-/** A bill line: one product, and its batch when the counter asked (SAF-1). */
-type Line = { productId: number; unitKey: string; quantity: string; batch?: LineBatch; batchLabel?: string };
+/** A bill line: one product, its batch when the counter asked (SAF-1), and its own prescription if any (Q-235). */
+type Line = { productId: number; unitKey: string; quantity: string; batch?: LineBatch; batchLabel?: string; prescription?: Prescription };
 
 /** An item not in the catalog on the bill (CAT-3, Q-214). */
 type ItemLine = { id: number; scanCode: string | null; name: string; mrpPaisa: number; quantity: number };
@@ -520,6 +549,13 @@ export function SaleScreen({
   const [overrideOpen, setOverrideOpen] = useState(false);
   // The product whose batch is being picked, and its list (SAF-1, Q-204).
   const [pickFor, setPickFor] = useState<{ product: Product; batches: PickBatch[] } | null>(null);
+  // What the bill captures (RX-1): the tap, the prescription, who dispensed. `prescribing` is the
+  // dialog open, for the bill or for one line.
+  const [checked, setChecked] = useState(false);
+  const [prescription, setPrescription] = useState<Prescription | null>(null);
+  const [prescribing, setPrescribing] = useState<{ line: Line | null } | null>(null);
+  const [dispenser, setDispenser] = useState<ApprovalUser | null>(null);
+  const [dispenserOpen, setDispenserOpen] = useState(false);
   const canOverride = api.cashiers !== undefined && api.requestApproval !== undefined;
   const [method, setMethod] = useState<Method>("cash");
   const [wallet, setWallet] = useState<Wallet>("jazzcash");
@@ -543,7 +579,7 @@ export function SaleScreen({
   const [promo, setPromo] = useState<PromoCode | null>(null);
   const [pickerError, setPickerError] = useState<string | null>(null);
   // The field a refusal is about (LOC-2): discount, reference, received, promo, newName,
-  // amount-<split id> or reference-<split id>.
+  // amount-<split id>, reference-<split id>, checked or prescription.
   const fields = useFieldFault<string>();
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -633,6 +669,10 @@ export function SaleScreen({
     const amount = base === null || !unit ? 0n : lineAmountPaisa(base, unit.pack.pack_price_paisa, unit.pack.pack_units);
     return { line, product, unit, quantity, base, amount };
   });
+  const tapNeeded = items.length > 0 || priced.some((l) => l.product && needsTap(l.product));
+  const prescribed = priced.flatMap((l) => (l.product && needsPrescription(l.product) ? [{ line: l.line, product: l.product }] : []));
+  const onBillPrescription = prescribed.filter((l) => l.line.prescription === undefined).map((l) => l.product);
+  const controlledOnBill = prescribed.some((l) => isControlled(l.product));
   const subtotal = priced.reduce((sum, l) => sum + l.amount, 0n);
   // Items not in the catalog sell at their MRP: no share of the discount or promo (CAT-3, Q-214).
   const itemsTotal = items.reduce((sum, i) => sum + BigInt(i.mrpPaisa) * BigInt(i.quantity), 0n);
@@ -682,6 +722,14 @@ export function SaleScreen({
     setCustomer(null);
     setBillName(null);
     clearPromo();
+    clearCapture();
+  }
+
+  function clearCapture() {
+    setChecked(false);
+    setPrescription(null);
+    setPrescribing(null);
+    setDispenser(null);
   }
 
   function clearPromo() {
@@ -712,6 +760,7 @@ export function SaleScreen({
     clearPromo();
     setSplits([]);
     setReceived("");
+    clearCapture();
     if (toast?.kind === "error") setToast(null);
   }
 
@@ -731,6 +780,8 @@ export function SaleScreen({
 
   function addProduct(product: Product, batch?: LineBatch, batchLabel?: string) {
     if (toast?.kind === "error") setToast(null);
+    // A medicine added after the tap has not been checked (Q-234).
+    if (needsTap(product)) setChecked(false);
     setLines((current) => {
       const existing = current.find((l) => l.productId === product.id && sameBatch(l.batch, batch));
       if (existing) {
@@ -750,6 +801,13 @@ export function SaleScreen({
     if (pickFor === null || (b !== null && (b.expired || b.recalled))) return;
     if (b === null) addProduct(pickFor.product, { kind: "not_listed" }, t("Batch not in list"));
     else addProduct(pickFor.product, { kind: "picked", batch_id: b.batch_id }, t("Batch {number} · Exp {month}", { number: b.number, month: expiryMonth(b.expiry) }));
+    setPickFor(null);
+  }
+
+  /** The batch typed from a controlled medicine's pack (SAF-4, Q-239). */
+  function useTypedBatch(number: string, expiry: string) {
+    if (pickFor === null) return;
+    addProduct(pickFor.product, { kind: "typed", number, expiry }, t("Batch {number} · Exp {month}", { number, month: expiryMonth(expiry) }));
     setPickFor(null);
   }
 
@@ -827,6 +885,7 @@ export function SaleScreen({
     if (mrp === null) return refuse(t("Enter the MRP printed on the item, in rupees."));
     if (quantity === null || quantity < 1) return refuse(t("Enter a whole quantity of 1 or more."));
     setItems((current) => [...current, { id: (current[current.length - 1]?.id ?? 0) + 1, scanCode: newItem.scanCode, name, mrpPaisa: mrp, quantity }]);
+    setChecked(false);
     setNewItem(null);
   }
 
@@ -931,6 +990,11 @@ export function SaleScreen({
   function buildDraft(): SaleDraft | Refusal {
     const no = (text: string, field?: string): Refusal => ({ refused: text, field });
     if (priced.some((l) => l.base === null)) return no(t("Enter a whole quantity of 1 or more for every medicine."));
+    // The prescription and the tap (RX-1, Q-234, Q-235); the shell refuses the same.
+    if (prescribed.some(({ line, product }) => !isComplete(line.prescription ?? prescription, needsOf([product])))) {
+      return no(t("Enter the prescription for the medicines that need one."), "prescription");
+    }
+    if (tapNeeded && !checked) return no(t("Tick “Medicines checked” once you have checked the medicines."), "checked");
     if (!discountValid) return no(t("Enter the discount as a whole number."), "discount");
     let billDiscount: BillDiscount | undefined;
     if (typedDiscount !== null && typedDiscount > 0) {
@@ -985,8 +1049,16 @@ export function SaleScreen({
     if (new Set(methodsUsed).size !== methodsUsed.length) return no(t("Each payment method can be used only once on a bill. Remove the repeated payment."));
 
     const draft: SaleDraft = {
-      lines: priced.map((l) => ({ pack_id: l.unit!.pack.pack_id, quantity_base_units: l.base!, ...(l.line.batch ? { batch: l.line.batch } : {}) })),
+      lines: priced.map((l) => ({
+        pack_id: l.unit!.pack.pack_id,
+        quantity_base_units: l.base!,
+        ...(l.line.batch ? { batch: l.line.batch } : {}),
+        ...(l.line.prescription ? { prescription: l.line.prescription } : {}),
+      })),
     };
+    if (tapNeeded) draft.medicines_checked = true;
+    if (prescription !== null && onBillPrescription.length > 0) draft.prescription = prescription;
+    if (dispenser !== null && controlledOnBill) draft.dispensed_by_user_id = dispenser.user_id;
     if (items.length > 0) {
       draft.provisional_lines = items.map((i) => ({
         ...(i.scanCode !== null ? { scan_code: i.scanCode } : {}),
@@ -1054,6 +1126,15 @@ export function SaleScreen({
       } else if (message(e).includes("name_only_cap")) {
         // At most 5 items by name a shift (CAT-3, Q-214).
         setToast({ kind: "error", text: t("No more items by name this shift. Scan the item's barcode, or remove it.") });
+      } else if (message(e).includes("medicines_not_checked")) {
+        // The catalog changed since the last sync the screen read (RX-1).
+        setToast({ kind: "error", text: t("Tick “Medicines checked” once you have checked the medicines.") });
+      } else if (message(e).includes("prescription_required")) {
+        setToast({ kind: "error", text: t("Enter the prescription for the medicines that need one.") });
+      } else if (message(e).includes("must enter their own PIN")) {
+        // The counter locked since they entered it (PRM-3, Q-238).
+        setDispenser(null);
+        setToast({ kind: "error", text: t("The person who dispensed must enter their PIN again.") });
       } else if (message(e).includes("batch_required")) {
         setToast({ kind: "error", text: t("Choose the batch for every medicine the counter asks about.") });
       } else {
@@ -1084,6 +1165,9 @@ export function SaleScreen({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
+
+  // The medicines the open prescription dialog is for.
+  const dialogProducts = prescribing === null ? [] : prescribing.line === null ? onBillPrescription : prescribed.filter((l) => l.line === prescribing.line).map((l) => l.product);
 
   const short = receivedPaisa !== null && change < 0n;
   // Still to pay: the cash still to collect. Change: what goes back to the customer (Q-154).
@@ -1268,6 +1352,11 @@ export function SaleScreen({
                         {rupees(amount)}
                       </span>
                     </div>
+                    {needsPrescription(product) && (prescribed.length > 1 || line.prescription) && (
+                      <button type="button" onClick={() => setPrescribing({ line })} style={{ alignSelf: "flex-start", border: 0, background: "transparent", padding: 0, fontSize: 11, fontWeight: 500, color: "#6D4AFF" }}>
+                        {line.prescription ? t("Prescription: {name}", { name: line.prescription.prescriber_name }) : t("Different prescription")}
+                      </button>
+                    )}
                     {line.batchLabel && <span style={{ fontSize: 11, color: "#6B7187" }}>{line.batchLabel}</span>}
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       {product.units.length > 1 && (
@@ -1569,6 +1658,48 @@ export function SaleScreen({
             </div>
           ) : null}
         </div>
+        {(tapNeeded || prescribed.length > 0) && (
+          // What the medicines on the bill need before it can be saved (RX-1, PRM-3).
+          <div style={{ margin: "10px 18px 0", display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
+            {onBillPrescription.length > 0 && (
+              <button
+                {...fields.marks("prescription")}
+                type="button"
+                onClick={() => setPrescribing({ line: null })}
+                style={{ height: 38, padding: "0 12px", display: "flex", alignItems: "center", gap: 8, border: "1px solid #D9D0FF", borderRadius: 10, background: "#F6F3FF", color: "#5536E0", fontSize: 13, fontWeight: 600, textAlign: "start" }}
+              >
+                {prescription === null ? t("Add prescription") : t("Prescription: {name}", { name: prescription.prescriber_name })}
+              </button>
+            )}
+            {fields.message("prescription")}
+            {controlledOnBill && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8, color: "#4A5068" }}>
+                <span style={{ flex: 1 }}>{dispenser === null ? t("Dispensed by you") : t("Dispensed by {name}", { name: dispenser.name })}</span>
+                {api.cashiers && api.confirmDispenser && (
+                  <button type="button" aria-label={t("Change who dispensed")} onClick={() => setDispenserOpen(true)} style={{ border: 0, background: "transparent", padding: 0, fontSize: 13, fontWeight: 500, color: "#6D4AFF" }}>
+                    {t("Someone else")}
+                  </button>
+                )}
+              </div>
+            )}
+            {tapNeeded && (
+              <label style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 32, fontWeight: 500, color: "#1E2235" }}>
+                <input
+                  {...fields.marks("checked")}
+                  type="checkbox"
+                  checked={checked}
+                  onChange={(e) => {
+                    setChecked(e.target.checked);
+                    edited("checked");
+                  }}
+                  style={{ width: 20, height: 20 }}
+                />
+                {t("Medicines checked")}
+              </label>
+            )}
+            {fields.message("checked")}
+          </div>
+        )}
         <div style={{ padding: "12px 18px 16px" }}>
           <button
             type="button"
@@ -1600,7 +1731,9 @@ export function SaleScreen({
           <div role="dialog" aria-label={t("Choose the batch")} style={modalCard}>
             <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
               <span style={{ fontSize: 18, fontWeight: 600 }}>{t("Choose the batch")}</span>
-              <span style={{ fontSize: 13, color: "#6B7187" }}>{t("{name} has stock that has expired, expires soon or is recalled. Pick the batch printed on the pack.", { name: pickFor.product.name })}</span>
+              <span style={{ fontSize: 13, color: "#6B7187" }}>{isControlled(pickFor.product)
+                  ? t("{name} is a controlled medicine. Pick the batch printed on the pack.", { name: pickFor.product.name })
+                  : t("{name} has stock that has expired, expires soon or is recalled. Pick the batch printed on the pack.", { name: pickFor.product.name })}</span>
               {toPull(pickFor.product) !== "" && (
                 <span role="alert" style={{ fontSize: 13, fontWeight: 600, color: "#D6334F" }}>
                   {t("Recalled: batch {numbers}. Check the pack; do not sell it.", { numbers: toPull(pickFor.product) })}
@@ -1625,13 +1758,22 @@ export function SaleScreen({
                 </button>
               ))}
             </div>
+            {isControlled(pickFor.product) && (
+              <TypedBatch
+                today={today}
+                isRecalled={(number) => recallsOf(pickFor.product).some((r) => r.number.trim().toUpperCase() === number.toUpperCase())}
+                onUse={useTypedBatch}
+              />
+            )}
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
               <button type="button" onClick={closePick} style={{ border: 0, background: "transparent", padding: "8px 12px", fontSize: 14, color: "#6B7187" }}>
                 {t("Cancel")}
               </button>
-              <button type="button" onClick={() => pickBatch(null)} style={{ border: "1px solid #ECEEF4", borderRadius: 10, background: "#FFFFFF", padding: "8px 12px", fontSize: 14, fontWeight: 500 }}>
-                {t("Not in this list")}
-              </button>
+              {!isControlled(pickFor.product) && (
+                <button type="button" onClick={() => pickBatch(null)} style={{ border: "1px solid #ECEEF4", borderRadius: 10, background: "#FFFFFF", padding: "8px 12px", fontSize: 14, fontWeight: 500 }}>
+                  {t("Not in this list")}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1802,6 +1944,40 @@ export function SaleScreen({
             </div>
           </div>
         </div>
+      )}
+      {prescribing !== null && (
+        <PrescriptionDialog
+          medicines={dialogProducts.map((p) => p.name)}
+          needs={needsOf(dialogProducts)}
+          initial={(prescribing.line === null ? prescription : prescribing.line.prescription) ?? NO_PRESCRIPTION}
+          searchPrescribers={api.searchPrescribers}
+          onSave={(p) => {
+            if (prescribing.line === null) setPrescription(p);
+            else updateLine(prescribing.line, { prescription: p });
+            setPrescribing(null);
+            edited("prescription");
+          }}
+          onRemove={
+            prescribing.line?.prescription
+              ? () => {
+                  if (prescribing.line) updateLine(prescribing.line, { prescription: undefined });
+                  setPrescribing(null);
+                }
+              : undefined
+          }
+          onClose={() => setPrescribing(null)}
+        />
+      )}
+      {dispenserOpen && api.cashiers && api.confirmDispenser && (
+        <DispenserDialog
+          cashiers={api.cashiers}
+          confirmDispenser={api.confirmDispenser}
+          onConfirmed={(user) => {
+            setDispenser(user);
+            setDispenserOpen(false);
+          }}
+          onClose={() => setDispenserOpen(false)}
+        />
       )}
       {overrideOpen && api.cashiers && api.requestApproval && (
         <ApprovalDialog

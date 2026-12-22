@@ -116,11 +116,13 @@ fn test_SAF_2_line_amount_rounds_down() {
                     pack_id: PACK_ID,
                     quantity_base_units: 3,
                     batch: None,
+                    ..Default::default()
                 },
                 SaleLineInput {
                     pack_id: PACK_ID,
                     quantity_base_units: 8,
                     batch: None,
+                    ..Default::default()
                 },
             ],
             ..SaleInput::default()
@@ -262,11 +264,13 @@ fn test_STK_2_batch_mrp_prorated_from_largest_pack() {
                     pack_id: PACK_ID,
                     quantity_base_units: 3,
                     batch: None,
+                    ..Default::default()
                 },
                 SaleLineInput {
                     pack_id: BOX_PACK_ID,
                     quantity_base_units: 30,
                     batch: None,
+                    ..Default::default()
                 },
             ],
             ..SaleInput::default()
@@ -370,6 +374,7 @@ fn line(pack_id: i64, quantity_base_units: i64) -> SaleLineInput {
         pack_id,
         quantity_base_units,
         batch: None,
+        ..Default::default()
     }
 }
 

@@ -322,7 +322,7 @@ final class Reports
     {
         $rows = $db->select(
             "select d.id, d.doc_type, d.business_date, d.posted_at, v.code as counter,
-                    convert_from(i.raw_bytes, 'UTF8') as raw,
+                    signed_document(i.id)::text as raw,
                     coalesce((select array_to_json(array_agg(distinct f.code)) from document_flags f where f.tenant_id = d.tenant_id and f.document_id = d.id), '[]') as codes
              from documents d
              left join inbox i on i.tenant_id = d.tenant_id and i.id = d.inbox_id

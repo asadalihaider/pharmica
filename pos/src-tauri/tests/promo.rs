@@ -69,6 +69,7 @@ fn line(quantity_base_units: i64) -> SaleLineInput {
         pack_id: PACK_ID,
         quantity_base_units,
         batch: None,
+        ..Default::default()
     }
 }
 
