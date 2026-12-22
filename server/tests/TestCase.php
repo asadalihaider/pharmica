@@ -53,7 +53,7 @@ abstract class TestCase extends BaseTestCase
         $this->fixture()->delete('delete from products where not is_suspense');
         $this->fixture()->delete('delete from concepts');
         $this->fixture()->delete("delete from rule_versions where code not in ('PB_DR_2007', 'PB_DRAFT_2026')");
-        $this->fixture()->update("update rule_versions set in_force_from = current_date where code = 'PB_DR_2007' and in_force_from is null");
+        $this->fixture()->update("update rule_versions set in_force_from = '2026-12-11' where code = 'PB_DR_2007' and in_force_from is null");
 
         DB::disconnect('pgsql_fixture');
 
