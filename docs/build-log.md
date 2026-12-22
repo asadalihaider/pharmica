@@ -35,7 +35,7 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 19 | Medicine classification | merged (asadalihaider/pharmica#30) | 8715b85 |
 | 22b | Prescription capture and records | merged (asadalihaider/pharmica#33) | |
 | 22c | Controlled register | merged (asadalihaider/pharmica#34) | |
-| 24 | Substitute suggestions by salt | in progress | |
+| 24 | Substitute suggestions by salt | built, waiting for the owner's dev test | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
@@ -2400,3 +2400,15 @@ Counter (`pos/src/Substitutes.test.tsx`):
 - `test_SAF_3_substitute_with_a_batch_question_keeps_its_confirmation`
 - `test_SAF_3_no_substitutes_during_an_exchange`
 - `test_PRM_3_substitute_shows_who_dispensed`
+
+#### Result
+
+Built 2026-12-22. Server Feature suite 656 passed, shell 194, counter 118; Pint, `rules:check` (61 required rules, SAF-3 now required), migration checksums, `tsc`, `cargo fmt` and clippy clean. Migration `000042`, device schema 15. No dependency added.
+
+- The confirmation is kept in the shell's memory for one bill: it survives a lock, not a restart of the app. The counter then asks for the substitute to be chosen again.
+- The screen gets the signed-in user only to offer the one-tap confirmation; the shell checks it again, and the sale still takes its cashier from the shell.
+- An enrolled counter pulls everything once after the update, so its products get their salts.
+- Test fix 1: the existing checks that list the sale versions and the tenant tables now include version 3 and `sale_substitutions`.
+- Not covered: the salt data itself. Substitutes appear only once brands are linked to concepts and the pharmacist's worksheet is imported.
+
+Owner's dev test: pending. Steps: runbook-mac-herd section 9, "Trying substitutes".

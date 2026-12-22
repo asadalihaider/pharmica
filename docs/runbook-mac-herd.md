@@ -229,6 +229,18 @@ medicine:
    reconnect: the first sale gets a later number and is marked late.
 5. Print > today: the print page has the patient, prescriber and who dispensed.
 
+Trying substitutes (SAF-3), with a made-up medicine only:
+
+1. Link two dev products with a price to the same classified concept with `catalog:link`. A concept
+   that is not classified offers no substitutes.
+2. Add a user with the role Qualified person under Users and set their PIN, then sync the counter.
+3. Type the ingredient and strength in the counter's search: both brands appear, and either is
+   added as usual, with no confirmation.
+4. Press Substitutes on one brand, choose the other and confirm with the QP's PIN. The bill line
+   says "In place of ...", and the bill names who dispensed. Try a wrong PIN, and try it offline.
+5. Sign in as the QP: the same confirmation takes one tap.
+6. Complete the bill and sync. It is on the Substitutions page (owner, manager and QP only).
+
 Prescription photos are kept in `server/storage/app/prescriptions`, or the folder named in
 `PRESCRIPTION_PHOTOS_PATH`. They are private and not in Git.
 
