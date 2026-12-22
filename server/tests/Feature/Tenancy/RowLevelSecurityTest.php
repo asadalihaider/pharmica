@@ -199,6 +199,13 @@ class RowLevelSecurityTest extends TestCase
              select ?, ?, ?, 1, 'opening', id, ?, 0, 0, false, false, false, now(), now() from products where is_suspense",
             [...$tenancy, $document],
         );
+
+        // One substitute a QP confirmed, as in core-tables.md section 19l (slice 24).
+        $db->insert(
+            'insert into sale_substitutions (tenant_id, legal_entity_id, branch_id, document_id, line_id, product_id, requested_product_id, confirmed_by_user_id, dispensed_by_user_id)
+             select ?, ?, ?, ?, ?, id, id, ?, ? from products where is_suspense',
+            [...$tenancy, $document, (string) Str::uuid7(), $userId, $userId],
+        );
     }
 
     /** One unbound enrolment code, with columns as in core-tables.md enrolment_codes (Q-058). */

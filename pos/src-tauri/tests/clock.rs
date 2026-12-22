@@ -244,7 +244,7 @@ fn test_SYN_8_shift_close_sent_as_v2() {
     assert_eq!(body["clock_confirmation"], Value::Null);
     assert_eq!(body["opened_at"], json!("2026-12-10T09:00:00+05:00"));
 
-    // Sent with schema_version 4 in clear text; sales at 2 since slice 21 (Q-198).
+    // Sent with schema_version 4 in clear text; sales at 3 since slice 24 (Q-252).
     rig.pos().sync().unwrap();
     let mut versions = std::collections::BTreeMap::new();
     for batch in document_batch_bodies(&rig.server.requests()) {
@@ -256,7 +256,7 @@ fn test_SYN_8_shift_close_sent_as_v2() {
         }
     }
     assert_eq!(versions[&closing.doc_id], json!(4));
-    assert_eq!(versions[&late_sale.doc_id], json!(2));
+    assert_eq!(versions[&late_sale.doc_id], json!(3));
     assert!(rig
         .pos()
         .held_documents()
