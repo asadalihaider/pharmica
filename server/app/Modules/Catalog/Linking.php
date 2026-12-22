@@ -16,7 +16,7 @@ use InvalidArgumentException;
  * Runs as the owner role: concepts, products and the linking queue are not writable by the
  * application role. Every method is called by an operator command run as a staff member (Q-193),
  * whose ID is recorded on the queue row it closes. Concepts made here are typed by Netrex staff
- * from the pack label; the contracted pharmacist verifies them in slice 19 (CAT-2).
+ * from the pack label; the contracted pharmacist classifies them through Classification (CAT-2).
  */
 final class Linking
 {

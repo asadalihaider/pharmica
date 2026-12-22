@@ -109,8 +109,8 @@ class StateTest extends TestCase
     private function classify(int $conceptId, int $ruleVersionId, string $captureLevel, bool $controlled): void
     {
         $this->fixture()->insert(
-            "insert into concept_classifications (concept_id, rule_version_id, capture_level, controlled, verified_by, verified_at)
-             values (?, ?, ?, ?, 'Test Pharmacist', now())",
+            "insert into concept_classifications (concept_id, rule_version_id, capture_level, controlled, medicinal, licence_restriction, qp_supervision, verified_by, verified_at)
+             values (?, ?, ?, ?, true, 'none', false, 'Test Pharmacist', now())",
             [$conceptId, $ruleVersionId, $captureLevel, $controlled],
         );
     }

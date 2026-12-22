@@ -2120,3 +2120,52 @@ Built 2026-12-22. Server suite 576 passed; POS vitest 102 passed; cargo tests al
 Owner's dev test (2026-12-22): passed.
 
 Manual acceptance pending: the recalled pick, warning and refused scan on the Windows counter with a real scanner.
+
+
+### Slice 19: Medicine classification (CAT-2, RX-2; Q-228 to Q-233)
+
+Branch: `slice-19-medicine-classification`, base commit f6eadbd (main after PR #29). Built in the main session (Q-157). Q-228 to Q-233 answered (a) by the owner, 2026-12-22.
+
+#### What the survey found
+
+- `rule_versions` and `concept_classifications` exist (slice 4), read-only to the app role, with no rows and nothing that writes them. Medicinal, licence restriction and QP supervision are missing.
+- `/sync/state` already sends each product's capture level and controlled flag from its concept's classification under the version in force, and re-sends on a change. The counter stores both and acts on neither: that is 22b and 22c, on hold. This slice changes nothing at the counter.
+- `CAPTURE_INCOMPLETE` is contracted but not raised; it stays with 22b.
+
+#### Plan
+
+- **Migration `000038`:** the three fields and the two contradiction checks; `rule_versions` refuses an unverified version in force; the two rule versions; `concept_classification_history`, insert-only.
+- **`Catalog\Classification`** (owner role): the worksheet and its import. All or nothing; blank rows skipped; rows equal to the current answers change nothing; each row must still name the concept it was exported for.
+- **Commands** (`--staff`): `concepts:worksheet {file} [--rule-version=PB_DR_2007] [--all]`, `concepts:classify {file} --verified-by --verified-on`. The rule version is a worksheet column, so a file cannot be imported under the wrong one.
+- Runbook-mac-herd section 9: the pharmacist's worksheet.
+
+#### Test list
+
+Server (`tests/Feature/Catalog/ClassificationTest.php`):
+- `test_RX_2_both_rule_versions_exist_and_2007_is_in_force`
+- `test_RX_2_unverified_version_cannot_be_put_in_force`
+- `test_RX_2_draft_classification_does_not_reach_the_counter`
+- `test_CAT_2_worksheet_lists_unclassified_concepts_with_brands`
+- `test_CAT_2_worksheet_never_overwrites_a_file`
+- `test_CAT_2_worksheet_neutralises_spreadsheet_formulas`
+- `test_CAT_2_classify_records_pharmacist_staff_and_history`
+- `test_CAT_2_classify_needs_staff_pharmacist_and_date`
+- `test_CAT_2_one_bad_row_refuses_the_whole_file`
+- `test_CAT_2_contradictory_classifications_refused`
+- `test_CAT_2_blank_and_unchanged_rows_change_nothing`
+- `test_CAT_2_correction_keeps_the_earlier_answer`
+- `test_CAT_2_history_is_never_edited_or_deleted`
+- `test_CAT_2_linked_product_inherits_classification_and_unlinked_does_not`
+- `test_CAT_2_app_role_cannot_write_regulatory_fields`
+
+#### Result
+
+Built 2026-12-22. Server suite 591 passed; POS vitest 102 passed; cargo tests all pass; Pint, `rules:check` (54 required rules, CAT-2 and RX-2 now required), migration checksums, `tsc`, `cargo fmt` and `clippy -D warnings` clean. Migration `000038`. No dependency added; nothing changed in `pos/`.
+
+- `Catalog\Classification` with `concepts:worksheet` and `concepts:classify`. A row must still name its concept's ingredients, strength and form, so a sorted or shifted column is refused. The worksheet never overwrites a file, and text that a spreadsheet would read as a formula gets a leading apostrophe.
+- `TestCase` keeps the two seeded rule versions between tests.
+- Test fix 1: a fixed in-force date in the test clean-up, since the superuser's and the app's current dates can differ.
+- The slice's questions were renumbered from Q-229 to Q-234 down to Q-228 to Q-233 (owner, 2026-12-22). Migration `000038` had already been applied, so its comments (ENG-5), and the earlier commit messages, keep the old numbers: read each as one lower.
+- No real medicine is classified: that needs the contracted pharmacist's signed worksheet.
+
+Owner's dev test (2026-12-22): passed. Steps: create a staff account and a made-up medicine, export the worksheet, see a contradictory answer refused, then import the corrected one.

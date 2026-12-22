@@ -18,7 +18,7 @@ final class CreateConcept extends Command
         {form : For example "tablet"}
         {--staff= : Email of the Netrex staff member running this (Q-193)}';
 
-    protected $description = 'Add a medicine concept (unverified until slice 19) to link products to';
+    protected $description = 'Add a medicine concept to link products to';
 
     public function handle(Linking $linking): int
     {

@@ -7,11 +7,13 @@ use App\Modules\Audit\Console\AuditTrail;
 use App\Modules\Audit\Console\ChainAudit;
 use App\Modules\Audit\Console\VerifyAudit;
 use App\Modules\Audit\SignIns;
+use App\Modules\Catalog\Console\ClassifyConcepts;
 use App\Modules\Catalog\Console\CreateConcept;
 use App\Modules\Catalog\Console\LinkProduct;
 use App\Modules\Catalog\Console\LinkProvisional;
 use App\Modules\Catalog\Console\ListUnlinked;
 use App\Modules\Catalog\Console\ShowQueue;
+use App\Modules\Catalog\Console\WriteWorksheet;
 use App\Modules\Devices\Console\CreateEnrolmentCode;
 use App\Modules\Engineering\ChecksummedMigrationRepository;
 use App\Modules\Engineering\ChecksummedMigrator;
@@ -98,7 +100,7 @@ class AppServiceProvider extends ServiceProvider
         Livewire::setUpdateRoute(fn ($handle, $path) => Route::post($path, $handle)->middleware(['web', 'tenant.web']));
 
         if ($this->app->runningInConsole()) {
-            $this->commands([CheckRules::class, MigrationChecksumsCommand::class, SweepInbox::class, RecomputeBalances::class, ReconcileNightly::class, FlagUnmatchedQuickReceives::class, CreateEnrolmentCode::class, SetCashierPin::class, CreateTenant::class, SetPaidThrough::class, ImportCatalog::class, CreateStaff::class, DisableStaff::class, ChainAudit::class, VerifyAudit::class, AuditTrail::class, SetActivitySummary::class, MonitorCheck::class, CreateConcept::class, LinkProduct::class, LinkProvisional::class, ShowQueue::class, ListUnlinked::class]);
+            $this->commands([CheckRules::class, MigrationChecksumsCommand::class, SweepInbox::class, RecomputeBalances::class, ReconcileNightly::class, FlagUnmatchedQuickReceives::class, CreateEnrolmentCode::class, SetCashierPin::class, CreateTenant::class, SetPaidThrough::class, ImportCatalog::class, CreateStaff::class, DisableStaff::class, ChainAudit::class, VerifyAudit::class, AuditTrail::class, SetActivitySummary::class, MonitorCheck::class, CreateConcept::class, LinkProduct::class, LinkProvisional::class, ShowQueue::class, ListUnlinked::class, WriteWorksheet::class, ClassifyConcepts::class]);
         }
     }
 }
