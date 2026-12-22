@@ -34,7 +34,7 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 25 (branch `slice-25-recalls`, base f0101dc, main after PR #28), brought forward by the owner 2026-12-22 because the VPS is delayed; Q-222 to Q-227 answered (a); being built. Slice 20 is merged. 16b and 17 follow once the VPS is bought (Q-205); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 25 (branch `slice-25-recalls`, base f0101dc, main after PR #28), brought forward by the owner 2026-12-22 because the VPS is delayed; Q-222 to Q-227 answered (a); built, waiting for the owner's dev test before the push and PR. Slice 20 is merged. 16b and 17 follow once the VPS is bought (Q-205); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -2065,7 +2065,7 @@ Server:
 - **`Quarantine`:** no release while the recall stands. **Receiving:** warning `batch_recalled`. **`StockValueReplay`:** costs `recall_pull`.
 - **Web:** Stock > Recalls: record, enter units found, bills with this batch, withdraw.
 
-Shell (schema 13): table `recalls`, replaced from each response. `batch_question` also for a recalled batch not confirmed gone; `PickBatch.recalled`; `CatalogPack.recall_warnings` (numbers still to pull); `Error::RecalledBatch` for a picked or scanned recalled number.
+Shell (schema 13): table `recalls`, replaced from each response. `batch_question` also for a recalled batch not confirmed gone; `PickBatch.recalled`; `CatalogPack.recalls` (every recalled number, each with `to_pull`); `Error::RecalledBatch` for a picked or scanned recalled number.
 
 Counter screen: recalled rows in red and disabled in the pick; a warning toast with the numbers when the product is added; a recalled scan is refused.
 
@@ -2104,3 +2104,19 @@ Counter (vitest, `src/Recalls.test.tsx`):
 - `test_SAF_1_recalled_batch_cannot_be_chosen`
 - `test_SAF_1_recall_warning_shown_when_product_added`
 - `test_SAF_1_recalled_scan_refused`
+
+#### Result
+
+Built 2026-12-22. Server suite 576 passed; POS vitest 102 passed; cargo tests all pass; Pint, `rules:check` (52 required rules, RX-5 now required), migration checksums, `tsc`, `cargo fmt` and `clippy -D warnings` clean. Migration `000037` adds `recalls`, `recall_batches`, `recall_pulls` and the `recall_pull` document type; shell schema 13 adds `recalls`. No dependency added.
+
+- `Stock\Recalls` (record, pull, withdraw, rows, bills) and `Stock\RecalledBatches` (what stands, what stood at a sale, what holds a quarantine lot). Audit events `recall.record`, `recall.withdraw` and `document.recall_pull`.
+- A pull writes a `return_lines` lot, so quarantine, returns to a distributor and reconciliation work on it unchanged; the Quarantine list shows "Recall" where a return shows its receipt.
+- "Bills with this batch" also finds scans of a number the store had no record of, read from the signed sale. Voided bills and returned units are left out.
+- Stock > Recalls is the page `RecallsPage`. Receiving warns on a recalled number and needs the tick.
+- Counter: recalled batches red and disabled in the pick; a warning when a product with a number still to pull is added; a recalled scan refused; Urdu strings.
+- A counter that has not been updated keeps working but does not block recalled scans; its sales are flagged `RECALLED_BATCH_SOLD_OFFLINE`.
+- Test fixes: (1) no backdating of append-only rows; (2) the bills modal read through its own assertion; (3) row-level security rows for the new tables. The full suite also caught a sale with an extreme time zone offset failing the recall check; the time is now compared in UTC.
+
+Owner's dev test: pending.
+
+Manual acceptance pending: the recalled pick, warning and refused scan on the Windows counter with a real scanner.
