@@ -63,6 +63,7 @@ The numbers are names; the Order column is the build order. Each slice still sta
 - Catalog: start the pharmacist contract and the catalog and salt data now (slices 18, 19, 22b, 24 depend on them).
 - Every pilot store is on the `unregistered` tax profile until slice 26 is merged (Q-195); confirm each store's sales-tax registration in discovery.
 - Pilot stores are told in writing to keep their paper prescription and controlled-drug registers (D7, SAF-4); until 22c is merged, the paper registers are the only ones.
+- Controlled medicines are counted before go-live (STK-7, Q-245): Reports > Controlled register lists none as never counted before the store's first sale.
 - Catalog linking (Q-216): `php artisan catalog:unlinked --tenant=<store> --staff=<email>` prints nothing before the store's first sale, and `php artisan catalog:queue --staff=<email>` has no row past its due time.
 - Open questions marked "pending owner review" or "open" in `docs/questions.md`, reviewed by the owner.
 

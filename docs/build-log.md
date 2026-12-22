@@ -34,11 +34,11 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 25 | Recalls | merged (asadalihaider/pharmica#29) | |
 | 19 | Medicine classification | merged (asadalihaider/pharmica#30) | 8715b85 |
 | 22b | Prescription capture and records | merged (asadalihaider/pharmica#33) | |
-| 22c | Controlled register | in progress: questions with the owner | |
+| 22c | Controlled register | built; waiting for the owner's dev test | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 22c (branch `slice-22c-controlled-register`, base d9c31d0, main after PR #32). The owner lifted its hold on 2026-12-22 by asking to start it; 22d stays on hold. Q-242 to Q-248 are open. 16b and 17 follow once the VPS is bought (Q-205). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 22c (branch `slice-22c-controlled-register`, base d9c31d0, main after PR #32). The owner lifted its hold on 2026-12-22 by asking to start it; 22d stays on hold. Q-242 to Q-248 answered (a) by the owner, 2026-12-22. 16b and 17 follow once the VPS is bought (Q-205). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -2275,7 +2275,9 @@ Branch: `slice-22c-controlled-register`, base commit d9c31d0 (main after PR #32)
 - `LATE_REGISTER_ENTRY`, `REGISTER_DISCREPANCY` and `REGISTER_REISSUED` are contracted but never raised.
 - Lock order: numbering needs a lock per branch, taken after the cost and balance locks (STK-9). An exchange writes movements twice, so its new lines' cost rows must be locked before the first write.
 
-#### Draft plan (final after Q-242 to Q-248)
+Q-242 to Q-248 answered (a) by the owner, 2026-12-22.
+
+#### Plan
 
 - **Contracts:** core-tables.md section 19k; the three flags' details; reconciliation check `register`.
 - **Migration `000040`:** `register_entries`, insert-only, readable by QP, manager and owner; its writer function.
@@ -2283,3 +2285,50 @@ Branch: `slice-22c-controlled-register`, base commit d9c31d0 (main after PR #32)
 - **Web:** Controlled register page and print page.
 - **Reconciliation:** each medicine's last balance against its stock.
 - Nothing changes in `pos/`.
+
+#### Test list
+
+Server (`tests/Feature/Register/RegisterTest.php`):
+- `test_SAF_4_every_movement_of_a_controlled_product_is_an_entry`
+- `test_SAF_4_moves_between_shelf_and_quarantine_are_no_entry`
+- `test_SAF_4_only_controlled_products_are_entered`
+- `test_SAF_4_one_series_per_branch_with_a_balance_per_medicine`
+- `test_SAF_4_two_counters_at_once_get_consecutive_numbers`
+- `test_SAF_4_exchange_enters_the_return_and_the_new_line`
+- `test_SAF_4_late_entry_is_marked_and_earlier_balances_stay`
+- `test_SAF_4_a_fast_counter_clock_does_not_make_later_entries_late`
+- `test_SAF_4_missing_stock_posts_with_a_discrepancy_entry`
+- `test_SAF_4_late_bill_after_a_count_enters_its_count_correction`
+- `test_SAF_4_register_opens_with_the_stock_when_a_medicine_becomes_controlled`
+- `test_STK_7_entries_say_not_counted_until_the_first_count`
+- `test_SAF_4_entries_after_a_restore_are_marked_reissued`
+- `test_TXN_5_register_entries_post_with_their_document_or_not_at_all`
+- `test_SAF_4_reconciliation_finds_a_register_that_is_not_the_stock`
+- `test_PRM_5_register_entries_only_for_qp_manager_and_owner`
+- `test_RX_5_register_prescriptions_and_recalls_are_never_deleted`
+
+Server (`tests/Feature/Register/RegisterScreenTest.php`):
+- `test_PRM_5_register_page_and_printout_only_for_qp_manager_and_owner`
+- `test_SAF_5_register_list_shows_no_patient_details`
+- `test_SAF_4_list_filtered_by_medicine`
+- `test_SAF_4_printout_has_what_the_paper_register_has`
+- `test_SAF_5_each_printout_is_logged_without_patient_details`
+- `test_SAF_4_a_printed_day_never_changes`
+- `test_SAF_4_printout_marks_reissued_and_discrepancy_entries`
+- `test_SAF_4_print_action_opens_the_print_page`
+- `test_SAF_4_printout_refuses_a_bad_range`
+- `test_STK_7_controlled_medicines_never_counted_are_listed`
+
+#### Result
+
+Built 2026-12-22. Server Feature suite 641 passed; Pint, `rules:check` (60 required rules, SAF-4 now required) and migration checksums clean. Nothing changed in `pos/`, so its tests were not run here. Migration `000040`. No dependency added.
+
+- `Register\Register` picks the movements that belong in the register; the database function `record_register_entries` numbers and writes them, since a cashier's or device's session may not read the register.
+- `StockLedger::record` now returns the entries it wrote, and `SalePoster` raises the three flags from them.
+- An exchange locks its new lines' cost rows before its returned lines are entered, so it cannot deadlock with a sale over the register's lock.
+- A bill that arrives after a count of its medicine enters twice: the sale, and the count correction that STK-10 posts with it.
+- A mistyped `SERVER_EPOCH_STARTED_AT` is reported and ignored; it never stops a sale.
+- Test fix 1: the fixtures' sales are dated before today's counts, so the counts are moved back; a count-correction test and a print-action test added.
+- Not covered: narcotics have no electronic register in R1 (plan.md); a returned or voided line shows no batch when that batch was typed from the pack and the server does not know it.
+
+Owner's dev test: pending. Steps: runbook-mac-herd section 9, "Trying the controlled register".

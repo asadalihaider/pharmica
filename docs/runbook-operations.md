@@ -146,7 +146,7 @@ Write down when each step starts and ends: REC-3's restore report states the los
 1. On a database server with PostgreSQL 18 and pgBackRest installed and `/etc/pgbackrest/pgbackrest.conf` restored (with the cipher pass from the password manager), and PostgreSQL stopped:
 2. `sudo -u postgres server/ops/restore-pitr.sh /var/lib/postgresql/18/main` replays every archived segment. To stop at a moment instead, add `--time '2026-12-21 10:15:00+05'`.
 3. Check `postgresql.auto.conf` (pgBackRest wrote the `restore_command`), start PostgreSQL, and wait until `select pg_is_in_recovery()` returns `f`.
-4. The steps after the database is back (advancing identity sequences, the `server_epoch` change, unknown devices, the restore report) are slice 17's runbook. Do not reopen the app before them.
+4. The steps after the database is back (advancing identity sequences, the `server_epoch` change with `SERVER_EPOCH_STARTED_AT` set to that moment (register entries of earlier sales are then marked reissued, Q-247), unknown devices, the restore report) are slice 17's runbook. Do not reopen the app before them.
 
 ### 6.2 From the nightly dump (when the pgBackRest repository is lost)
 

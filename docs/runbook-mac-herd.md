@@ -73,6 +73,7 @@ Then set, in `server/.env`:
 | `LEASE_SIGNING_KEY` | `base64:` plus 32 random bytes; the Ed25519 seed that signs licence leases (SYN-4, Q-078) |
 | `LICENCE_GRACE_DAYS` | `7` (default) |
 | `SERVER_EPOCH` | `1` (raise it only after restoring the server database from a backup, SYN-5) |
+| `SERVER_EPOCH_STARTED_AT` | empty; set with `SERVER_EPOCH` after a restore: when it was raised, with the offset, such as `2027-01-05T09:00:00+05:00` (SAF-4) |
 
 Keeping the owner role's password in `.env` is for this local Mac MVP only. In production the
 owner credentials are short-lived and used only by migrations and operator commands, never kept
@@ -215,6 +216,18 @@ Trying the prescription capture on the dev database, with made-up medicines only
 2. Link one dev product to each with `catalog:link`, then sync the counter.
 3. Sell each on the counter, offline too, and sync. The records are on Reports > Prescriptions
    (owner, manager and QP only).
+
+Trying the controlled register (SAF-4), after the steps above, with the made-up `full_record`
+medicine:
+
+1. Open Reports > Controlled register (owner, manager or QP). The medicine is listed under
+   "never counted". Count it on Stock counts: the register shows its opening balance and the count.
+2. Receive some with a purchase invoice, sell some on the counter and sync, then return part of
+   that bill. Each is an entry with its balance; the list shows no patient.
+3. Sell more than the stock with a manager's approval: a discrepancy entry follows the sale.
+4. Take a counter offline and sell the medicine, sell it on another counter that is online, then
+   reconnect: the first sale gets a later number and is marked late.
+5. Print > today: the print page has the patient, prescriber and who dispensed.
 
 Prescription photos are kept in `server/storage/app/prescriptions`, or the folder named in
 `PRESCRIPTION_PHOTOS_PATH`. They are private and not in Git.
