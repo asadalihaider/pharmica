@@ -34,7 +34,7 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 20 (branch `slice-20-unpaid-stores`, base 5c2f90f; tested by the owner on the dev server 2026-12-21; PR open, waiting for the owner's review and merge). Then 16b and 17 once the VPS is bought (Q-205, 2026-12-21); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 25 (branch `slice-25-recalls`, base f0101dc, main after PR #28), brought forward by the owner 2026-12-22 because the VPS is delayed; no code yet, waiting for the owner's answers to Q-222 to Q-227. Slice 20 is merged. 16b and 17 follow once the VPS is bought (Q-205); 19 in parallel (docs/slices.md). The prescription module (22b, 22c) is on hold (owner, 2026-12-20). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -2038,3 +2038,16 @@ Built 2026-12-21. Server suite 558 passed; POS vitest 99 passed; cargo tests all
 Owner's dev test (2026-12-21): passed. Steps: set a store's paid-through date to yesterday and see the "Payment due" banner; set it 8+ days back and check that a supplier invoice is refused, a customer edit still saves, a counter sale syncs but the counter then blocks Pay with the unpaid banner, and Export data downloads each CSV; then set a future date and check everything works again.
 
 Manual acceptance pending: the unpaid banner and blocked Pay on the Windows counter.
+
+
+### Slice 25: Recalls (SAF-1 recalls, RX-5 recalls; Q-222 to Q-227)
+
+Branch: `slice-25-recalls`, base commit f0101dc (main after PR #28). Built in the main session (Q-157). Waiting for the owner's answers to Q-222 to Q-227; the plan and test list follow them.
+
+#### What the survey found
+
+- `/sync/state` sends `recalled` false on every batch; the counter stores it and does nothing with it. The flag code `RECALLED_BATCH_SOLD_OFFLINE` exists and is never raised.
+- The counter's batch pick, the unskippable question and the expired-batch block (slice 22a) are in place, and work for exchanges too.
+- Returns to a distributor already have the reason "recalled", from saleable stock or a quarantine lot.
+- Quarantine lots are customer return lines only; nothing moves saleable stock to quarantine. `BatchFacts` expects a document that takes a batch off the shelf to join its "confirmed gone" facts (Q-201).
+- No recall table, page or permission exists.
