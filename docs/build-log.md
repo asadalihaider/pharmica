@@ -2244,3 +2244,15 @@ Counter (vitest, `src/Prescriptions.test.tsx`):
 - `test_RX_1_missing_fields_marked`
 - `test_SAF_4_batch_typed_from_the_pack`
 - `test_PRM_3_another_dispenser_needs_their_pin`
+
+#### Result
+
+Built 2026-12-22, committed on the branch, not pushed: waiting for the owner's dev test. Server Feature suite 613 passed (run in four parallel parts, each on its own PostgreSQL); cargo tests 176 passed (30 programs); POS vitest 108 passed; Pint, `rules:check` (59 required rules; PRM-3, PRM-5, SAF-5, RX-1 and RX-4 now required), migration checksums, `tsc`, `cargo fmt` and `clippy -D warnings` clean. Migration `000039`; counter schema 14. No dependency added.
+
+- Test fixes: fix 1 (`select *` on `inbox` is now refused), fix 2 (`find_bill` answers an option), fix 3 (items not in the catalog need the tap).
+- Patient details stay in the open bill's memory on the counter: the bill shows only the prescriber, and Clear or a saved bill removes them.
+- "Medicines checked" is unticked when another medicine that needs it is added, so the tap always covers the whole bill.
+- The Urdu texts for the new screen words are drafts, like the rest, for the owner to check.
+- Found, not fixed (slice 18): `bill_detail` in `pos.rs` reads `product_id` on every line, and a provisional line has none, so opening a bill with an item not in the catalog on the counter's Bills screen fails.
+
+For the owner on the dev server: runbook-mac-herd section 9, "Trying the prescription capture".
