@@ -49,7 +49,7 @@ class QuarantineLot extends Model
             ->where('return_lines.state', 'quarantine')
             ->select('return_lines.*')
             ->selectSub('select p.brand_name from products p where p.id = return_lines.product_id', 'product_name')
-            ->selectSub("select convert_from(i.raw_bytes, 'UTF8')::jsonb ->> 'receipt_number' from documents d join inbox i on i.tenant_id = d.tenant_id and i.id = d.inbox_id
+            ->selectSub("select signed_document(i.id) ->> 'receipt_number' from documents d join inbox i on i.tenant_id = d.tenant_id and i.id = d.inbox_id
                          where d.tenant_id = return_lines.tenant_id and d.id = return_lines.document_id", 'receipt_number')
             ->selectSub('select d.occurred_at from documents d where d.tenant_id = return_lines.tenant_id and d.id = return_lines.document_id', 'returned_at');
     }

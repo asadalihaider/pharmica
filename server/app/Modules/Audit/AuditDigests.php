@@ -100,7 +100,7 @@ final class AuditDigests
     {
         $docs = DB::selectOne(
             "select count(*) filter (where d.doc_type = 'sale') as sales,
-                    coalesce(sum((convert_from(i.raw_bytes, 'UTF8')::jsonb #>> '{body,total_paisa}')::bigint) filter (where d.doc_type = 'sale'), 0) as sales_paisa,
+                    coalesce(sum((signed_document(i.id) #>> '{body,total_paisa}')::bigint) filter (where d.doc_type = 'sale'), 0) as sales_paisa,
                     count(*) filter (where d.doc_type = 'return') as returns,
                     count(*) filter (where d.doc_type = 'sale_void') as voids,
                     count(*) filter (where d.doc_type = 'sale_cancel') as cancellations

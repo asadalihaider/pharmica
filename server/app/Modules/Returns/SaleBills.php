@@ -120,13 +120,13 @@ final class SaleBills
     private function releaseHeld(Connection $db, int $tenantId, string $saleDocId): void
     {
         $held = $db->select(
-            "select i.id, i.device_id, i.install_epoch, convert_from(i.raw_bytes, 'UTF8') as raw
+            "select i.id, i.device_id, i.install_epoch, signed_document(i.id)::text as raw
              from inbox i join document_postings p on p.tenant_id = i.tenant_id and p.inbox_id = i.id
              where p.status = 'held' and i.doc_type in ('return', 'sale_void', 'sale_cancel')",
         );
 
         foreach ($held as $row) {
-            $document = json_decode($row->raw, false);
+            $document = json_decode((string) $row->raw, false);
             if (($document->body->original->sale_doc_id ?? null) !== $saleDocId) {
                 continue;
             }

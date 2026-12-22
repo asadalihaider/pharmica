@@ -86,8 +86,8 @@ final class LedgerChecks
              from documents d
              join inbox i on i.tenant_id = d.tenant_id and i.id = d.inbox_id
              left join lateral (
-                 select case when d.doc_type = 'khata_payment' then -((convert_from(i.raw_bytes, 'UTF8')::jsonb -> 'body' ->> 'amount_paisa')::bigint)
-                             else (select coalesce(sum((t ->> 'amount_paisa')::bigint), 0) from jsonb_array_elements(convert_from(i.raw_bytes, 'UTF8')::jsonb -> 'body' -> 'tenders') t
+                 select case when d.doc_type = 'khata_payment' then -((signed_document(i.id) -> 'body' ->> 'amount_paisa')::bigint)
+                             else (select coalesce(sum((t ->> 'amount_paisa')::bigint), 0) from jsonb_array_elements(signed_document(i.id) -> 'body' -> 'tenders') t
                                    where t ->> 'method' = 'udhaar') end as amount
              ) src on true
              left join (select document_id, sum(amount_paisa)::bigint as amount from khata_entries where tenant_id = ? group by document_id) e on e.document_id = d.id
@@ -160,7 +160,7 @@ final class LedgerChecks
         foreach ($closings as $closing) {
             $documents = $db->select(
                 "select d.id, d.doc_type from documents d join inbox i on i.tenant_id = d.tenant_id and i.id = d.inbox_id
-                 where d.tenant_id = ? and i.device_id = ? and convert_from(i.raw_bytes, 'UTF8')::jsonb ->> 'shift_id' = ?",
+                 where d.tenant_id = ? and i.device_id = ? and signed_document(i.id) ->> 'shift_id' = ?",
                 [$branch->tenant_id, $closing->device_id, $closing->shift_id],
             );
             $ids = array_map(fn ($d) => (int) $d->id, $documents);

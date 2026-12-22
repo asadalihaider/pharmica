@@ -95,7 +95,7 @@ final class BusinessDays
     private function openShifts(Connection $db, int $tenantId, int $branchId, string $date): array
     {
         $rows = $db->select(
-            "select distinct on (i.device_id) i.device_id, d.doc_type, convert_from(i.raw_bytes, 'UTF8')::jsonb ->> 'shift_id' as shift_id
+            "select distinct on (i.device_id) i.device_id, d.doc_type, signed_document(i.id) ->> 'shift_id' as shift_id
              from documents d join inbox i on i.tenant_id = d.tenant_id and i.id = d.inbox_id
              where d.tenant_id = ? and d.branch_id = ? and d.business_date = ? and d.source = 'device'
              order by i.device_id, i.install_epoch desc, i.device_sequence desc, d.id desc",

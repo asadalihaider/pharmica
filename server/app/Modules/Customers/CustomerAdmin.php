@@ -98,7 +98,7 @@ final class CustomerAdmin
     {
         $rows = DB::select(
             "select k.business_date::text as date, k.amount_paisa, d.doc_type,
-                    convert_from(i.raw_bytes, 'UTF8')::jsonb ->> 'receipt_number' as receipt_number,
+                    signed_document(i.id) ->> 'receipt_number' as receipt_number,
                     sum(k.amount_paisa) over (order by k.occurred_at, k.id) as balance_paisa
              from khata_entries k
              join documents d on d.tenant_id = k.tenant_id and d.id = k.document_id

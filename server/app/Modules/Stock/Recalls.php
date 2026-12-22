@@ -223,7 +223,7 @@ final class Recalls
                        case when l.batch_id is not null then (select x.number from batches x where x.tenant_id = l.tenant_id and x.id = l.batch_id)
                             else (select e -> \'batch\' ->> \'number\'
                                   from documents d join inbox i on i.tenant_id = d.tenant_id and i.id = d.inbox_id,
-                                       lateral (select convert_from(i.raw_bytes, \'UTF8\')::jsonb -> \'body\' as body) j,
+                                       lateral (select signed_document(i.id) -> \'body\' as body) j,
                                        lateral jsonb_array_elements(coalesce(j.body -> \'lines\', \'[]\') || coalesce(j.body -> \'new_lines\', \'[]\')) e
                                   where d.tenant_id = b.tenant_id and d.id = b.document_id and e ->> \'line_id\' = l.line_id::text limit 1)
                        end as number
