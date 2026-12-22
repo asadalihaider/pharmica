@@ -17,7 +17,7 @@ use crate::Error;
 /// Name of the database key in secure storage.
 pub const DATABASE_KEY: &str = "pharmica-pos-database-key";
 
-const SCHEMA_VERSION: i64 = 13;
+const SCHEMA_VERSION: i64 = 14;
 
 const SCHEMA: &str = "
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -258,6 +258,14 @@ const SCHEMA_V13: &str = "
     );
 ";
 
+/// The store's prescribers, searched when a prescription is entered (RX-4, Q-237); filled by the next
+/// full pull. Patients are never kept in a table (SAF-5).
+const SCHEMA_V14: &str = "
+    CREATE TABLE prescribers (
+        id INTEGER PRIMARY KEY, name TEXT NOT NULL, registration_number TEXT NOT NULL
+    );
+";
+
 /// A document the shell holds (SYN-5).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeldDocument {
@@ -327,7 +335,7 @@ impl LocalDb {
             // An existing database lacks state that only a full pull fills in (customer names and
             // phones from version 3, cashiers from version 4, pack names, photos and promo codes
             // from version 6, the store's bills from version 8, shelf MRPs from version 9, counted
-            // products from version 10): drop the state cursor so the next
+            // products from version 10, prescribers from version 14): drop the state cursor so the next
             // pull is a full pull (SYN-5, Q-074, Q-075, Q-079).
             let refill = if version >= 1 {
                 "DELETE FROM meta WHERE key = 'cursor';"
@@ -335,7 +343,7 @@ impl LocalDb {
                 ""
             };
             conn.execute_batch(&format!(
-                "BEGIN IMMEDIATE; {} {} {} {} {} {} {} {} {} {} {} {} {} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;",
+                "BEGIN IMMEDIATE; {} {} {} {} {} {} {} {} {} {} {} {} {} {} {refill} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;",
                 step(1, SCHEMA),
                 step(2, SCHEMA_V2),
                 step(3, SCHEMA_V3),
@@ -349,6 +357,7 @@ impl LocalDb {
                 step(11, SCHEMA_V11),
                 step(12, SCHEMA_V12),
                 step(13, SCHEMA_V13),
+                step(14, SCHEMA_V14),
             ))?;
         }
 
