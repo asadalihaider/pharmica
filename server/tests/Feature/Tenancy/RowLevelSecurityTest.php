@@ -108,6 +108,7 @@ class RowLevelSecurityTest extends TestCase
             $this->makeBatch($tenant, $product['product_id']);
             $customer = $this->makeCustomer($tenant);
             $this->makePurchaseRows($tenant, $userId, $product);
+            $this->makePrescriptionRows($tenant, $userId);
 
             // A posted, flagged sale (cash and udhaar, and cash rounding for a CASH_ROUNDING
             // posting fact, slice 6), a shift closing and a hash conflict fill the inbox and
@@ -167,6 +168,29 @@ class RowLevelSecurityTest extends TestCase
             "insert into promo_codes (tenant_id, legal_entity_id, branch_id, code, percent_off, cap_paisa, valid_from, valid_to, active, created_at, updated_at)
              values (?, ?, ?, 'PILOT10', 10, 10000, '2026-12-01', '2026-12-31', true, now(), now())",
             [$tenant['tenant_id'], $tenant['legal_entity_id'], $tenant['branch_id']],
+        );
+    }
+
+    /** One prescription with its people, line and photo, as in core-tables.md section 19j (slice 22b). */
+    private function makePrescriptionRows(array $tenant, int $userId): void
+    {
+        $db = $this->fixture();
+        $tenancy = [$tenant['tenant_id'], $tenant['legal_entity_id'], $tenant['branch_id']];
+        $key = hash('sha256', 'fixture');
+        $prescriber = $db->selectOne("insert into prescribers (tenant_id, legal_entity_id, branch_id, name, registration_number, match_key, created_at) values (?, ?, ?, 'Dr A', '1', decode(?, 'hex'), now()) returning id", [...$tenancy, $key])->id;
+        $patient = $db->selectOne("insert into patients (tenant_id, legal_entity_id, branch_id, name, address, match_key, created_at) values (?, ?, ?, 'B', 'C', decode(?, 'hex'), now()) returning id", [...$tenancy, $key])->id;
+        $document = $db->selectOne('select min(id) as id from documents where tenant_id = ?', [$tenant['tenant_id']])->id;
+        $prescription = $db->selectOne(
+            "insert into prescriptions (tenant_id, legal_entity_id, branch_id, document_id, level, prescriber_name, prescriber_id, patient_id, original_reference) values (?, ?, ?, ?, 'full_record', 'Dr A', ?, ?, 'R1') returning id",
+            [...$tenancy, $document, $prescriber, $patient],
+        )->id;
+        $db->insert(
+            'insert into prescription_lines (tenant_id, legal_entity_id, branch_id, prescription_id, line_id, product_id, quantity_base_units) select ?, ?, ?, ?, ?, id, 1 from products where is_suspense',
+            [...$tenancy, $prescription, (string) Str::uuid7()],
+        );
+        $db->insert(
+            "insert into prescription_photos (tenant_id, legal_entity_id, branch_id, prescription_id, path, mime, bytes, sha256, added_at, added_by_user_id) values (?, ?, ?, ?, 'a.jpg', 'image/jpeg', 1, decode(?, 'hex'), now(), ?)",
+            [...$tenancy, $prescription, $key, $userId],
         );
     }
 

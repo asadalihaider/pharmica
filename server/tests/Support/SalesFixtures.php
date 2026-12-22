@@ -98,7 +98,8 @@ trait SalesFixtures
             'discount_paisa' => 0,
             'batch_source' => 'unconfirmed',
             'tax_treatment' => ['profile' => 'unregistered_retailer', 'output_tax_paisa' => 0],
-            'rx' => ['capture_level' => 'none'],
+            // What an unclassified product needs, so no CAPTURE_INCOMPLETE (RX-1, Q-055, slice 22b).
+            'rx' => ['capture_level' => 'acknowledgement', 'acknowledged' => true],
         ], $overrides);
     }
 
