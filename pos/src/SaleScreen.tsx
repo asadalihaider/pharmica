@@ -37,8 +37,10 @@ export type CatalogPack = {
   form?: string | null;
   /** The catalogue pack name ("Strip", "Box", "Bottle"); none shows "Pack of N" (CAT-1, Q-147). */
   pack_name?: string | null;
-  /** The shell asks for a batch scan or pick: a batch expired or within the store's margin (SAF-1, Q-190). */
+  /** The shell asks for a batch scan or pick: a batch recalled, expired or within the store's margin (SAF-1, Q-190, Q-224). */
   batch_question?: boolean;
+  /** Batch numbers under a recall, never sold; `to_pull` while the shelf is still to be checked (SAF-1, RX-5, Q-223). */
+  recalls?: { number: string; to_pull: boolean }[];
 };
 
 /** A batch on the pick list, soonest expiry first (SAF-1, Q-204). */
@@ -49,6 +51,7 @@ export type PickBatch = {
   printed_mrp_paisa: number;
   expired: boolean;
   expiring: boolean;
+  recalled?: boolean;
 };
 
 /** How a line's batch was settled (sale line `batch`; SAF-1, STK-2, Q-190, Q-203). */
@@ -237,6 +240,16 @@ function formOf(form: string | null, name: string): Form {
 }
 
 type Product = { id: number; name: string; form: string | null; packs: CatalogPack[]; units: Unit[] };
+
+/** The product's recalled batch numbers; every pack of it carries the same list (RX-5). */
+const recallsOf = (product: Product) => product.packs[0]?.recalls ?? [];
+
+/** The recalled numbers the shelf is still to be checked for, as text (Q-224). */
+const toPull = (product: Product) =>
+  recallsOf(product)
+    .filter((r) => r.to_pull)
+    .map((r) => r.number)
+    .join(", ");
 
 /** A bill line: one product, and its batch when the counter asked (SAF-1). */
 type Line = { productId: number; unitKey: string; quantity: string; batch?: LineBatch; batchLabel?: string };
@@ -707,6 +720,9 @@ export function SaleScreen({
     if (toast?.kind === "error") setToast(null);
     if (!product.packs.some((p) => p.batch_question)) {
       addProduct(product);
+      // Recalled, but nothing on record to pick: the cashier checks the pack (Q-224).
+      const numbers = toPull(product);
+      if (numbers !== "") setToast({ kind: "warn", text: t("{name}: batch {numbers} is recalled. Check the pack before you sell it.", { name: product.name, numbers }) });
       return;
     }
     const batches = api.batchesForPick ? await api.batchesForPick(product.id) : [];
@@ -731,7 +747,7 @@ export function SaleScreen({
   }
 
   function pickBatch(b: PickBatch | null) {
-    if (pickFor === null || (b !== null && b.expired)) return;
+    if (pickFor === null || (b !== null && (b.expired || b.recalled))) return;
     if (b === null) addProduct(pickFor.product, { kind: "not_listed" }, t("Batch not in list"));
     else addProduct(pickFor.product, { kind: "picked", batch_id: b.batch_id }, t("Batch {number} · Exp {month}", { number: b.number, month: expiryMonth(b.expiry) }));
     setPickFor(null);
@@ -767,6 +783,11 @@ export function SaleScreen({
       }
       if (scan.batch === null || scan.expiry === null) {
         void chooseProduct(product);
+        return;
+      }
+      const scanned = scan.batch.trim().toUpperCase();
+      if (recallsOf(product).some((r) => r.number.trim().toUpperCase() === scanned)) {
+        setToast({ kind: "error", text: t("This batch is recalled. Do not sell it; set the pack aside.") });
         return;
       }
       if (scan.expiry < today) {
@@ -1024,6 +1045,9 @@ export function SaleScreen({
           text: canOverride ? t("Not enough stock for this bill. A manager can let it through.") : t("Not enough stock for this bill."),
           override: canOverride,
         });
+      } else if (message(e).includes("recalled_batch")) {
+        // Recalled since it was added to the bill: never sold (SAF-1, RX-5).
+        setToast({ kind: "error", text: t("A batch on this bill is recalled. Remove it and set the pack aside.") });
       } else if (message(e).includes("expired_batch")) {
         // The shell's trusted date says the batch has expired: never sold (SAF-1).
         setToast({ kind: "error", text: t("A batch on this bill has expired. Remove it and pick another.") });
@@ -1576,22 +1600,28 @@ export function SaleScreen({
           <div role="dialog" aria-label={t("Choose the batch")} style={modalCard}>
             <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
               <span style={{ fontSize: 18, fontWeight: 600 }}>{t("Choose the batch")}</span>
-              <span style={{ fontSize: 13, color: "#6B7187" }}>{t("{name} has stock that has expired or expires soon. Pick the batch printed on the pack.", { name: pickFor.product.name })}</span>
+              <span style={{ fontSize: 13, color: "#6B7187" }}>{t("{name} has stock that has expired, expires soon or is recalled. Pick the batch printed on the pack.", { name: pickFor.product.name })}</span>
+              {toPull(pickFor.product) !== "" && (
+                <span role="alert" style={{ fontSize: 13, fontWeight: 600, color: "#D6334F" }}>
+                  {t("Recalled: batch {numbers}. Check the pack; do not sell it.", { numbers: toPull(pickFor.product) })}
+                </span>
+              )}
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {pickFor.batches.map((b) => (
                 <button
                   key={b.batch_id}
                   type="button"
-                  disabled={b.expired}
+                  disabled={b.expired || b.recalled}
                   onClick={() => pickBatch(b)}
-                  style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 10, border: "1px solid #ECEEF4", background: b.expired ? "#F6F7FA" : "#FFFFFF", color: b.expired ? "#8A90A6" : "#1E2235", textAlign: "left", fontSize: 14 }}
+                  style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 10, border: "1px solid #ECEEF4", background: b.expired || b.recalled ? "#F6F7FA" : "#FFFFFF", color: b.expired || b.recalled ? "#8A90A6" : "#1E2235", textAlign: "left", fontSize: 14 }}
                 >
                   <span style={{ flex: 1, fontWeight: 600 }}>{b.number}</span>
                   <span>{t("Exp {month}", { month: expiryMonth(b.expiry) })}</span>
                   <span>{rupees(exact(b.printed_mrp_paisa))}</span>
-                  {b.expired && <span style={{ color: "#D6334F", fontWeight: 600 }}>{t("Expired: do not sell")}</span>}
-                  {b.expiring && <span style={{ color: "#B26A00", fontWeight: 600 }}>{t("Expires soon")}</span>}
+                  {b.recalled && <span style={{ color: "#D6334F", fontWeight: 600 }}>{t("Recalled: do not sell")}</span>}
+                  {b.expired && !b.recalled && <span style={{ color: "#D6334F", fontWeight: 600 }}>{t("Expired: do not sell")}</span>}
+                  {b.expiring && !b.recalled && <span style={{ color: "#B26A00", fontWeight: 600 }}>{t("Expires soon")}</span>}
                 </button>
               ))}
             </div>

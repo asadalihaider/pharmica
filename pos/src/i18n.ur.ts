@@ -440,7 +440,13 @@ export const UR: Record<string, string> = {
   "Not enough stock for this bill.": "اس بل کے لیے اسٹاک کافی نہیں۔",
   // Slice 22a: the batch pick and expiry block (SAF-1, Q-190).
   "Choose the batch": "بیچ منتخب کریں",
-  "{name} has stock that has expired or expires soon. Pick the batch printed on the pack.": "{name} کا کچھ اسٹاک ایکسپائر ہو چکا ہے یا جلد ہونے والا ہے۔ پیک پر چھپا بیچ منتخب کریں۔",
+  "{name} has stock that has expired, expires soon or is recalled. Pick the batch printed on the pack.": "{name} کا کچھ اسٹاک ایکسپائر ہو چکا ہے، جلد ہونے والا ہے یا واپس منگوایا گیا ہے۔ پیک پر چھپا بیچ منتخب کریں۔",
+  // Slice 25: recalled batches (SAF-1, RX-5, Q-224).
+  "Recalled: batch {numbers}. Check the pack; do not sell it.": "واپس منگوایا گیا بیچ: {numbers}۔ پیک دیکھیں؛ اسے فروخت نہ کریں۔",
+  "Recalled: do not sell": "واپس منگوایا گیا: فروخت نہ کریں",
+  "{name}: batch {numbers} is recalled. Check the pack before you sell it.": "{name}: بیچ {numbers} واپس منگوایا گیا ہے۔ فروخت سے پہلے پیک دیکھیں۔",
+  "This batch is recalled. Do not sell it; set the pack aside.": "یہ بیچ واپس منگوایا گیا ہے۔ اسے فروخت نہ کریں؛ پیک الگ رکھ دیں۔",
+  "A batch on this bill is recalled. Remove it and set the pack aside.": "اس بل پر ایک بیچ واپس منگوایا گیا ہے۔ اسے ہٹائیں اور پیک الگ رکھ دیں۔",
   "Exp {month}": "ایکسپائری {month}",
   "Expired: do not sell": "ایکسپائر: فروخت نہ کریں",
   "Expires soon": "جلد ایکسپائر",
