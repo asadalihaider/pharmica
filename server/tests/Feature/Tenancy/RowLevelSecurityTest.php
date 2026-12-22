@@ -192,6 +192,13 @@ class RowLevelSecurityTest extends TestCase
             "insert into prescription_photos (tenant_id, legal_entity_id, branch_id, prescription_id, path, mime, bytes, sha256, added_at, added_by_user_id) values (?, ?, ?, ?, 'a.jpg', 'image/jpeg', 1, decode(?, 'hex'), now(), ?)",
             [...$tenancy, $prescription, $key, $userId],
         );
+
+        // One entry of the controlled register, as in core-tables.md section 19k (slice 22c).
+        $db->insert(
+            "insert into register_entries (tenant_id, legal_entity_id, branch_id, number, kind, product_id, document_id, quantity_base_units, balance_base_units, counted, late, reissued, occurred_at, numbered_at)
+             select ?, ?, ?, 1, 'opening', id, ?, 0, 0, false, false, false, now(), now() from products where is_suspense",
+            [...$tenancy, $document],
+        );
     }
 
     /** One unbound enrolment code, with columns as in core-tables.md enrolment_codes (Q-058). */
