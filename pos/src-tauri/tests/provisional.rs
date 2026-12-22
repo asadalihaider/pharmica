@@ -11,6 +11,8 @@
 //!   refused with `Error::NameOnlyCapReached { left }` and nothing is saved.
 //! - Provisional lines are not kept for returns: the bill's lines from `find_bill` are its catalog
 //!   lines only.
+//! - `Pos::bill_detail` and `Pos::reprint` show a provisional line by its name, or by its scan code
+//!   when it has no name, as the first receipt does.
 #![allow(non_snake_case)]
 
 mod support;
@@ -204,4 +206,48 @@ fn test_CAT_3_provisional_line_not_returnable() {
 
     assert_eq!(bill.lines.len(), 1, "only the catalog line can be returned");
     assert_eq!(bill.lines[0].product_id, PRODUCT_ID);
+}
+
+/// A bill of a catalog product, a named item (scanned, with a name) and an unnamed scanned one.
+fn mixed_bill(rig: &mut Rig) -> pharmica_pos::CompletedSale {
+    rig.pos()
+        .complete_sale(&sale_with(
+            2,
+            vec![
+                provisional(Some("8961234567890"), Some("Imported cream"), 3, 25000),
+                provisional(Some("8960000000001"), None, 1, 5000),
+            ],
+        ))
+        .expect("sale completes")
+}
+
+#[test]
+fn test_CAT_3_bill_with_an_item_not_in_the_catalog_opens() {
+    let mut rig = Rig::ready();
+    let done = mixed_bill(&mut rig);
+
+    let detail = rig.pos().bill_detail(&done.doc_id).expect("the bill opens");
+
+    assert_eq!(detail.lines.len(), 3);
+    assert_eq!(
+        detail.lines[1..]
+            .iter()
+            .map(|l| (l.name.as_str(), l.quantity_base_units, l.amount_paisa))
+            .collect::<Vec<_>>(),
+        vec![("Imported cream", 3, 75000), ("8960000000001", 1, 5000)]
+    );
+}
+
+#[test]
+fn test_CAT_3_bill_with_an_item_not_in_the_catalog_reprints() {
+    let mut rig = Rig::ready();
+    let done = mixed_bill(&mut rig);
+
+    rig.pos().reprint(&done.doc_id).expect("the bill reprints");
+
+    let prints = rig.printer.printed();
+    let text = String::from_utf8_lossy(prints.last().unwrap()).into_owned();
+    for line in ["Imported cream x3  ", "8960000000001 x1  "] {
+        assert!(text.contains(line), "{line:?} on the reprint: {text}");
+    }
 }
