@@ -1528,3 +1528,12 @@ Options (Claude). Recommended first.
 (b) Build it now: a licence type on each branch, and the flag on purchases and sales, shown to the owner only.
 Answer (owner, 2026-12-22): (a).
 Status: answered 2026-12-22 by the owner.
+
+## Q-241 CAT-3, RET-1, RET-3: items not in the catalog on synced bills
+Question (Claude, 2026-12-22): Q-214 (a) has the counter refuse returns of a provisional line. After a sync, `/sync/state` `bills` sends such a line with the suspense product's `product_id` and nothing to tell it apart, so every counter offers it for return as "Suspense product".
+Options (Claude). Recommended first.
+(a) Each bill line in `/sync/state` gains `provisional` (boolean), read from the `PROVISIONAL_ITEM` flag. Counters hide and refuse these lines for returns, and a void still refunds the whole bill. No new table or column.
+(b) No contract change: a counter remembers which lines of its own bills are provisional. Other counters' bills, and its own after a reinstall, still offer them.
+(c) Leave it open.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.

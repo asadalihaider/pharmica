@@ -1121,7 +1121,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [line_id, product_id, pack_units, quantity_base_units, paid_paisa, returned_base_units]
+            required: [line_id, product_id, provisional, pack_units, quantity_base_units, paid_paisa, returned_base_units]
             properties:
               line_id:
                 allOf: [{ $ref: "#/components/schemas/Uuid" }]
@@ -1129,6 +1129,10 @@ components:
               product_id:
                 allOf: [{ $ref: "#/components/schemas/ServerId" }]
                 x-rule: [RET-1]
+              provisional:
+                type: boolean
+                description: "True for an item not in the catalog, whose `product_id` is the suspense product (flagged `PROVISIONAL_ITEM`). The counter never offers or accepts it as a return (Q-214), but a void or cancellation refunds it with the rest of the bill (Q-241)."
+                x-rule: [CAT-3, RET-1, RET-3]
               pack_units:
                 type: integer
                 minimum: 1
