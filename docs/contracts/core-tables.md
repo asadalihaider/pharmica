@@ -1341,6 +1341,10 @@ Primary key `(tenant_id, id)`. At most 10 photos per prescription and 8 MB each.
 
 The only writer of the first four tables. `SECURITY DEFINER`, owned by `pharmica_owner`, fixed `search_path`, `EXECUTE` only to the application role; refuses any `app.user_role` but `device`. Finds or creates the prescriber and the patient by `match_key`, writes the prescription and its lines, and returns nothing.
 
+### Function `unknown_prescription_people(p_prescriber_id bigint, p_patient_id bigint)`
+
+For posting's `CAPTURE_INCOMPLETE` flag: returns which of `prescriber` and `patient` the current tenant has no row for, and nothing else about them. `SECURITY DEFINER` as above.
+
 ### Access and audit (SAF-5, AUD-1, Q-240)
 
 - Opening a prescription is the audit event `prescription.open`; opening a photo `prescription.photo_open`; adding one `prescription.photo_add`; a search by patient name `prescription.patient_search`. `after` carries no patient detail and no search text.
