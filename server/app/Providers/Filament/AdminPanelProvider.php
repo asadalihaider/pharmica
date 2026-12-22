@@ -12,6 +12,7 @@ use App\Filament\Pages\ExportData;
 use App\Filament\Pages\KhataReport;
 use App\Filament\Pages\NewItemsSold;
 use App\Filament\Pages\PermissionsPage;
+use App\Filament\Pages\PrescriptionsPage;
 use App\Filament\Pages\RecallsPage;
 use App\Filament\Pages\ReconciliationPage;
 use App\Filament\Pages\ReturnsReport;
@@ -31,6 +32,7 @@ use App\Filament\Resources\SupplierInvoices\SupplierInvoiceResource;
 use App\Filament\Resources\SupplierReturns\SupplierReturnResource;
 use App\Filament\Resources\Suppliers\SupplierResource;
 use App\Filament\Resources\Users\UserResource;
+use App\Http\Controllers\PrescriptionPhotoController;
 use App\Http\Middleware\TenantWebContext;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -46,6 +48,7 @@ use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 class AdminPanelProvider extends PanelProvider
@@ -72,6 +75,7 @@ class AdminPanelProvider extends PanelProvider
                 ReconciliationPage::class,
                 NewItemsSold::class, // owner and manager (CAT-3, Q-215)
                 RecallsPage::class, // by default owner and manager (RX-5, Q-227)
+                PrescriptionsPage::class, // QP, manager and owner, always (PRM-5, Q-240)
                 ExportData::class, // owner only, paid or unpaid (PRM-6, Q-220)
                 PermissionsPage::class, // owner only (Q-186)
                 SupportAccessPage::class, // owner only (Q-187)
@@ -105,6 +109,9 @@ class AdminPanelProvider extends PanelProvider
                 SubstituteBindings::class,
                 DispatchServingFilamentEvent::class,
             ])
+            ->authenticatedRoutes(function (): void {
+                Route::get('/prescriptions/photos/{photo}', PrescriptionPhotoController::class)->whereNumber('photo')->name('prescriptions.photo');
+            })
             ->authMiddleware([
                 Authenticate::class,
             ])
