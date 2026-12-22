@@ -1436,14 +1436,16 @@ Options (Claude). Recommended first.
 (a) The store's owner or manager, on a web "Recalls" page: product, one or more batch numbers, reason, who issued it (DRAP, manufacturer, distributor, other), reference and date. It applies to that branch and matches the batch number whatever its expiry, ignoring capitals and spaces at the ends.
 (b) Netrex staff enter recalls once for every store, by an operator command; stores only see them. Netrex then has to watch for DRAP notices.
 (c) Both.
-Status: open.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.
 
 ## Q-223 RX-5, SAF-1: a recalled batch the store has no record of
 Question (Claude, slice 25, 2026-12-22): a store may hold a recalled batch as opening stock, or received while "Batches at receiving" was off, so no batch row exists for `/sync/state` to mark `recalled`.
 Options (Claude). Recommended first.
 (a) The recall can be saved anyway, with a warning that the store has no record of that batch. The counter gets the recalled numbers themselves (a new `recalls` list in `/sync/state`), so scanning such a pack is still blocked. The page says plainly that unscanned packs must be checked by hand. A batch received later under a recalled number is recalled from the start, and receiving shows a warning.
 (b) Only batches the store has on record can be recalled.
-Status: open.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.
 
 ## Q-224 SAF-1, STK-2: when the counter stops and asks for a recall
 Question (Claude, slice 25, 2026-12-22): SAF-1 blocks a batch "confirmed as recalled" and warns for others on the list. Its text makes the unskippable batch question depend on expiry only; for recalls STK-2 says to work from batches "not yet presumed or confirmed gone", which relies on the estimate that Q-190 refused for expiry.
@@ -1451,25 +1453,29 @@ Options (Claude). Recommended first.
 (a) Treat recalls like expiry: while a recalled batch on record is not confirmed gone, adding that product opens the batch pick, with the recalled batch shown in red and not choosable, and a warning to check the pack. "Not in this list" sells the line without a batch and flags it. The estimate is ignored. SAF-1 and STK-2 are reworded to say so. For a recall with no batch on record (Q-223) the counter shows the warning with the recalled numbers, but does not force a pick.
 (b) As STK-2 says now: ask only while the recalled batch is neither presumed nor confirmed gone. Fewer questions, but a wrong estimate lets a recalled pack through unasked.
 In both, a scanned or picked recalled batch cannot be sold, offline too once the counter has synced. A sale made after the recall by a counter that did not know yet still posts, flagged `RECALLED_BATCH_SOLD_OFFLINE`.
-Status: open.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.
 
 ## Q-225 RX-5, STK-4: pulling recalled stock from the shelf
 Question (Claude, slice 25, 2026-12-22): RX-5 says the recall drives the pull list. Quarantine lots exist only for customer returns, and nothing moves saleable stock to quarantine.
 Options (Claude). Recommended first.
 (a) The Recalls page is the pull list: each batch is "To pull" until someone enters the units found, zero included. That posts a new `recall_pull` document moving the units from saleable to quarantine at average cost, and marks the batch confirmed gone, so the counter stops asking. From quarantine the lot goes back to the distributor (reason "recalled", as now) or is written off. It cannot be released to saleable while the recall stands. More units than saleable stock on record is refused, with advice to count the product first.
 (b) No new document: the page links to "Return to a distributor" and "Batch gone". Simpler, but pulled packs count as saleable until the distributor takes them.
-Status: open.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.
 
 ## Q-226 RX-5: bills that sold a recalled batch
 Question (Claude, slice 25, 2026-12-22): the approved Recalls design shows "Sold before the recall" and "Bills with this batch". Most lines carry no batch, because the counter asks only when it must.
 Options (Claude). Recommended first.
 (a) Show both, read-only: bills whose line names the batch (bill number, date, units, and customer name and phone when the bill has one); and, separately, a count of units of that product sold without a batch since the batch first arrived, labelled "may include this batch". No messages are sent to customers (deferred).
 (b) Leave it out of this slice.
-Status: open.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.
 
 ## Q-227 RX-5, AUD-1: correcting, closing and keeping recall records
 Question (Claude, slice 25, 2026-12-22): RX-5 keeps records for the legal period, with legal holds blocking deletion. Nothing says how a recall entered by mistake is undone.
 Options (Claude). Recommended first.
 (a) A recall is never edited or deleted. A mistake is withdrawn with a reason, which unblocks the batch at the next sync and lets its quarantined units be released; the record stays, marked withdrawn. Entering, pulling and withdrawing are audit events. As nothing can be deleted, no legal-hold feature is built here. Allowed to the owner and manager through a new "recalls" permission the owner can edit (Q-186).
 (b) As (a), but only the owner can withdraw.
-Status: open.
+Answer (owner, 2026-12-22): (a).
+Status: answered 2026-12-22 by the owner.
