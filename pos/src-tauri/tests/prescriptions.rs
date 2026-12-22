@@ -301,7 +301,12 @@ fn test_RX_1_exchange_new_lines_need_the_capture() {
         .pos()
         .complete_sale(&sale(vec![line(PRODUCT_ID)]))
         .unwrap();
-    let line_id = rig.pos().find_bill(&bought.receipt_number).unwrap().lines[0]
+    let line_id = rig
+        .pos()
+        .find_bill(&bought.receipt_number)
+        .unwrap()
+        .unwrap()
+        .lines[0]
         .line_id
         .clone();
     let exchange = |prescription, medicines_checked| SaleInput {
