@@ -39,6 +39,7 @@ import {
   DEFAULT_MEDICINES_ON_SCREEN,
   SaleScreen,
 } from "./SaleScreen";
+import type { Prescriber } from "./prescription";
 import { type CompletedRefund, type ExchangeCredit, type FoundBill, type NoBillReturn, type ReturnLine, type ReturnsApi, ReturnsScreen } from "./ReturnsScreen";
 import {
   type ClockCheck,
@@ -67,6 +68,8 @@ const api: SaleApi = {
   catalog: () => invoke<CatalogPack[]>("catalog"),
   // The product's batches for the counter's pick (SAF-1, Q-204).
   batchesForPick: (productId: number) => invoke<PickBatch[]>("batches_for_pick", { productId }),
+  searchPrescribers: (query: string) => invoke<Prescriber[]>("search_prescribers", { query }),
+  confirmDispenser: (userId: number, pin: string) => invoke<void>("confirm_dispenser", { userId, pin }),
   completeSale: (sale: SaleDraft) => invoke<Completed>("complete_sale", { sale, utcOffsetMinutes: utcOffsetMinutes() }),
   searchCustomers: (query: string) => invoke<CustomerSummary[]>("search_customers", { query }),
   createCustomer: (name: string, phone: string) => invoke<CustomerSummary>("create_customer", { name, phone }),

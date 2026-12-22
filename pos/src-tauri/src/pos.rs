@@ -29,7 +29,9 @@ use crate::transport::{HttpRequest, Transport};
 use crate::volumes::{SystemVolumes, Volumes};
 use crate::Error;
 
+mod prescriptions;
 mod returns;
+pub use prescriptions::{Prescriber, PrescriptionInput};
 pub use returns::{
     CompletedRefund, ExchangeCredit, FoundBill, FoundBillLine, NoBillReturnInput, ReturnInput,
     ReturnLineInput,
@@ -199,7 +201,7 @@ pub struct Identity {
     pub device_token: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SaleLineInput {
     pub pack_id: i64,
     pub quantity_base_units: i64,
@@ -207,6 +209,9 @@ pub struct SaleLineInput {
     /// (SAF-1, STK-2, Q-190, Q-203, Q-204).
     #[serde(default)]
     pub batch: Option<LineBatch>,
+    /// This line's own prescription, instead of the bill's (RX-1, Q-235).
+    #[serde(default)]
+    pub prescription: Option<PrescriptionInput>,
 }
 
 /// An item not in the catalog, sold as a provisional item (CAT-3, Q-214): scanned (a barcode no
@@ -221,6 +226,9 @@ pub struct ProvisionalLineInput {
     pub mrp_paisa: i64,
 }
 
+/// A product sold only with a batch and a full record: controlled, or classified so (SAF-4, RX-1).
+const CONTROLLED_SQL: &str = "(p.controlled = 1 OR p.capture_level = 'full_record')";
+
 /// Name-only provisional lines a shift may sell (CAT-3, Q-214).
 pub const NAME_ONLY_PER_SHIFT: i64 = 5;
 
@@ -232,7 +240,11 @@ pub enum LineBatch {
     Picked { batch_id: i64 },
     /// Read from a GS1 DataMatrix: its batch number and expiry (YYYY-MM-DD).
     Scanned { number: String, expiry: String },
-    /// "Not in this list": sold without a batch; the server flags it (Q-202).
+    /// Typed from the pack of a controlled product whose batch is not on the list: its number and
+    /// expiry (YYYY-MM-DD), sent as `picked` (SAF-4, Q-239).
+    Typed { number: String, expiry: String },
+    /// "Not in this list": sold without a batch; the server flags it (Q-202). Never for a
+    /// controlled product.
     NotListed,
 }
 
@@ -302,6 +314,16 @@ pub struct SaleInput {
     /// and its total is signed.
     #[serde(default)]
     pub exchange: Option<ExchangeCredit>,
+    /// The one "Medicines checked" tap, for every line that needs an acknowledgement (RX-1, Q-234).
+    #[serde(default)]
+    pub medicines_checked: bool,
+    /// The prescription, for every line that needs one and has none of its own (RX-1, Q-235).
+    #[serde(default)]
+    pub prescription: Option<PrescriptionInput>,
+    /// Who dispensed the controlled lines: the cashier when None, or a user who entered their PIN
+    /// (`confirm_dispenser`; PRM-3, Q-238).
+    #[serde(default)]
+    pub dispensed_by_user_id: Option<i64>,
 }
 
 /// A promo code of the store from `/sync/state` (sync-api.yaml PromoCodeItem; PRM-2, Q-129):
@@ -623,6 +645,11 @@ pub struct CatalogPack {
     /// The product's batch numbers under a recall: never sold, and a warning while still to pull
     /// (SAF-1, RX-5, Q-223, Q-224).
     pub recalls: Vec<RecalledNumber>,
+    /// What the counter must capture: `none`, `acknowledgement`, `prescription_reference` or
+    /// `full_record` (RX-1).
+    pub capture_level: String,
+    /// Always sold with a batch and a full record (SAF-4).
+    pub controlled: bool,
 }
 
 /// The batch a priced line is sent with (sale.v2.schema.json line `batch`, `batch_source`).
@@ -649,6 +676,12 @@ struct PricedLine {
     /// This line's share of the bill discount (Q-127).
     discount_paisa: i64,
     batch: Option<SentBatch>,
+    /// The product's capture level, and whether it is controlled (RX-1, SAF-4).
+    capture_level: String,
+    controlled: bool,
+    /// What was captured, as sent (sale.v2.schema.json `rx`), and who dispensed a controlled line.
+    rx: Value,
+    dispensed_by_user_id: Option<i64>,
     /// A provisional item (CAT-3): product_id and pack_id are 0.
     provisional: Option<ProvisionalItem>,
 }
@@ -820,7 +853,7 @@ impl Pos {
     /// Packs that can be sold, from synced state.
     pub fn catalog(&self) -> Result<Vec<CatalogPack>, Error> {
         let sql = format!(
-            "SELECT k.id, k.product_id, p.name, k.gtin, k.pack_units, {MRP_SQL}, pp.selling_price_paisa, p.form, k.pack_name, k.reference_mrp_paisa
+            "SELECT k.id, k.product_id, p.name, k.gtin, k.pack_units, {MRP_SQL}, pp.selling_price_paisa, p.form, k.pack_name, k.reference_mrp_paisa, p.capture_level, {CONTROLLED_SQL}
              FROM packs k JOIN products p ON p.id = k.product_id
              LEFT JOIN pack_prices pp ON pp.pack_id = k.id
              ORDER BY p.pinned_at_ms IS NULL, p.pinned_at_ms, p.name, k.product_id, k.id"
@@ -840,6 +873,8 @@ impl Pos {
                 r.get::<_, Option<String>>(9)?,
                 r.get::<_, Option<String>>(10)?,
                 r.get::<_, i64>(11)?,
+                r.get::<_, String>(12)?,
+                r.get::<_, bool>(13)?,
             ))
         })?;
         let (_, soon) = self.expiry_dates()?;
@@ -859,6 +894,8 @@ impl Pos {
                 form,
                 pack_name,
                 pack_reference,
+                capture_level,
+                controlled,
             ) = row?;
             let mrp = pack_mrp(shelf_mrp, pack_units, largest, reference, pack_reference)?;
             packs.push(CatalogPack {
@@ -870,8 +907,10 @@ impl Pos {
                 pack_price_paisa: pack_price(branch, mrp),
                 form,
                 pack_name,
-                batch_question: self.batch_question(product_id, &soon)?,
+                batch_question: controlled || self.batch_question(product_id, &soon)?,
                 recalls: recalls.get(&product_id).cloned().unwrap_or_default(),
+                capture_level,
+                controlled,
             });
         }
         Ok(packs)
@@ -1018,11 +1057,16 @@ impl Pos {
                     Some(mrp),
                 )
             }
-            Some(LineBatch::Scanned { number, expiry }) => {
+            Some(LineBatch::Scanned { number, expiry } | LineBatch::Typed { number, expiry }) => {
+                let source = if matches!(batch, Some(LineBatch::Typed { .. })) {
+                    "picked"
+                } else {
+                    "scanned"
+                };
                 let number = number.trim();
                 if number.is_empty() || clock::parse_date(expiry).is_none() {
                     return Err(Error::Invalid(
-                        "a scanned batch needs a number and an expiry date".into(),
+                        "a batch needs a number and an expiry date".into(),
                     ));
                 }
                 match known(
@@ -1031,13 +1075,13 @@ impl Pos {
                     &[&product_id, &number, expiry],
                 )? {
                     Some((id, number, expiry, mrp)) => (
-                        SentBatch { json: json!({ "batch_id": id }), source: "scanned", number, expiry },
+                        SentBatch { json: json!({ "batch_id": id }), source, number, expiry },
                         Some(mrp),
                     ),
                     None => (
                         SentBatch {
                             json: json!({ "number": number, "expiry": expiry }),
-                            source: "scanned",
+                            source,
                             number: number.to_string(),
                             expiry: expiry.clone(),
                         },
@@ -1307,6 +1351,7 @@ impl Pos {
             },
         )?;
 
+        self.lock.set_dispenser(None);
         // Written after the commit and before printing (SYN-2, Q-077).
         self.journal(&journal::Entry {
             doc_id: &saved.doc_id,
@@ -1470,20 +1515,10 @@ impl Pos {
         let mut discount_paisa = 0;
         // A sale's lines, or the new lines of an exchange.
         for l in list(body, "lines").chain(list(body, "new_lines")) {
-            let product_id = int(&l["item"], "product_id")?;
-            let name: Option<String> = self
-                .db
-                .conn
-                .query_row(
-                    "SELECT name FROM products WHERE id = ?1",
-                    params![product_id],
-                    |r| r.get(0),
-                )
-                .optional()?;
             let line_discount = int(l, "discount_paisa")?;
             discount_paisa += line_discount;
             lines.push(BillDetailLine {
-                name: name.unwrap_or_else(|| format!("Product {product_id}")),
+                name: self.sold_item_name(&l["item"])?,
                 quantity_base_units: int(l, "quantity_base_units")?,
                 pack_units: int(l, "pack_units")?,
                 amount_paisa: int(l, "line_amount_paisa")?,
@@ -1527,6 +1562,19 @@ impl Pos {
             returned_lines,
             history,
         })
+    }
+
+    /// The name of a sale line's item as sent: the catalog product's, or for a provisional item
+    /// the name entered, else its scan code, as the first receipt shows it (CAT-3).
+    fn sold_item_name(&self, item: &Value) -> Result<String, Error> {
+        if item.get("kind").and_then(Value::as_str) == Some("provisional") {
+            return if item.get("name").is_some() {
+                string(item, "name")
+            } else {
+                string(item, "scan_code")
+            };
+        }
+        self.product_name(int(item, "product_id")?)
     }
 
     fn product_name(&self, product_id: i64) -> Result<String, Error> {
@@ -1677,16 +1725,6 @@ impl Pos {
         let mut lines = Vec::new();
         let mut discount_paisa = 0;
         for l in list(body, "lines") {
-            let product_id = int(&l["item"], "product_id")?;
-            let name: Option<String> = self
-                .db
-                .conn
-                .query_row(
-                    "SELECT name FROM products WHERE id = ?1",
-                    params![product_id],
-                    |r| r.get(0),
-                )
-                .optional()?;
             discount_paisa += int(l, "discount_paisa")?;
             // The batch as sold: a synced batch by id, or the scanned number and expiry (SAF-1).
             let batch = match l.get("batch") {
@@ -1703,7 +1741,7 @@ impl Pos {
                 None => None,
             };
             lines.push(ReceiptLine {
-                name: name.unwrap_or_else(|| format!("Product {product_id}")),
+                name: self.sold_item_name(&l["item"])?,
                 quantity_base_units: int(l, "quantity_base_units")?,
                 amount_paisa: int(l, "line_amount_paisa")?,
                 batch,
@@ -2638,6 +2676,7 @@ impl Pos {
         for item in &sale.provisional_lines {
             lines.push(self.price_provisional(item)?);
         }
+        self.capture(sale, &mut lines)?;
         // A provisional item is sold at the MRP entered: no share of the bill discount or promo
         // (CAT-3, Q-214), so they apply to the catalog lines only.
         let subtotal = lines
@@ -2682,7 +2721,7 @@ impl Pos {
             )));
         }
         let sql = format!(
-            "SELECT k.product_id, p.name, k.conversion_version, k.pack_units, {MRP_SQL}, pp.selling_price_paisa, k.reference_mrp_paisa
+            "SELECT k.product_id, p.name, k.conversion_version, k.pack_units, {MRP_SQL}, pp.selling_price_paisa, k.reference_mrp_paisa, p.capture_level, {CONTROLLED_SQL}
              FROM packs k JOIN products p ON p.id = k.product_id
              LEFT JOIN pack_prices pp ON pp.pack_id = k.id
              WHERE k.id = ?1"
@@ -2701,6 +2740,8 @@ impl Pos {
                     r.get::<_, Option<i64>>(6)?,
                     r.get::<_, Option<i64>>(7)?,
                     r.get::<_, i64>(8)?,
+                    r.get::<_, String>(9)?,
+                    r.get::<_, bool>(10)?,
                 ))
             })
             .optional()?
@@ -2715,6 +2756,8 @@ impl Pos {
             reference,
             branch_price,
             pack_reference,
+            capture_level,
+            controlled,
         ) = row;
         let chosen = self.line_batch(product_id, line.batch.as_ref())?;
         // A known batch's own printed MRP is authoritative (CAT-1, STK-2), prorated (Q-061).
@@ -2739,6 +2782,10 @@ impl Pos {
             amount_paisa: amount,
             discount_paisa: 0,
             batch: chosen.map(|(sent, _)| sent),
+            capture_level,
+            controlled,
+            rx: Value::Null,
+            dispensed_by_user_id: None,
             provisional: None,
         })
     }
@@ -2801,6 +2848,10 @@ impl Pos {
             amount_paisa: amount,
             discount_paisa: 0,
             batch: None,
+            capture_level: prescriptions::ACKNOWLEDGEMENT.into(),
+            controlled: false,
+            rx: Value::Null,
+            dispensed_by_user_id: None,
             provisional: Some(ProvisionalItem {
                 client_uuid: uuid::Uuid::now_v7().to_string(),
                 scan_code,
@@ -3030,7 +3081,7 @@ impl Pos {
             tx.execute_batch(
                 "DELETE FROM products; DELETE FROM packs; DELETE FROM pack_prices;
                  DELETE FROM batches; DELETE FROM stock; DELETE FROM credit_limits; DELETE FROM shelf_mrps;
-                 DELETE FROM cashiers; DELETE FROM promo_codes;",
+                 DELETE FROM cashiers; DELETE FROM promo_codes; DELETE FROM prescribers;",
             )?;
             // The store's bills come again in full; this counter's own stay until they post.
             tx.execute(
@@ -3071,6 +3122,12 @@ impl Pos {
                     int(k, "reference_mrp_paisa")?,
                     k.get("pack_name").and_then(Value::as_str)
                 ],
+            )?;
+        }
+        for p in list(changes, "prescribers") {
+            tx.execute(
+                "INSERT OR REPLACE INTO prescribers (id, name, registration_number) VALUES (?1, ?2, ?3)",
+                params![int(p, "id")?, string(p, "name")?, string(p, "registration_number")?],
             )?;
         }
         for pp in list(changes, "pack_prices") {
@@ -3395,6 +3452,13 @@ impl Pos {
     /// in the database in device time, so a restart or a clock change does not shorten the wait
     /// (Q-085).
     pub fn unlock(&mut self, user_id: i64, pin: &str) -> Result<(), Error> {
+        self.check_pin(user_id, pin)?;
+        self.lock.unlocked(self.clock.monotonic(), user_id);
+        Ok(())
+    }
+
+    /// Checks a user's PIN offline, counting wrong ones and waiting as `unlock` says.
+    fn check_pin(&mut self, user_id: i64, pin: &str) -> Result<(), Error> {
         let now_ms = self.device_now_ms();
         let back_off = self.back_off()?;
         if let Some(left_ms) = back_off.waiting(now_ms) {
@@ -3419,7 +3483,6 @@ impl Pos {
                     [],
                 )?;
             }
-            self.lock.unlocked(self.clock.monotonic(), user_id);
             Ok(())
         } else {
             let next = back_off.after_wrong_pin(now_ms);
@@ -3951,10 +4014,13 @@ fn sale_line_json(l: &PricedLine) -> Value {
         "discount_paisa": l.discount_paisa,
         "batch_source": l.batch.as_ref().map_or("unconfirmed", |b| b.source),
         "tax_treatment": { "profile": "unregistered_retailer", "output_tax_paisa": 0 },
-        "rx": { "capture_level": "none" },
+        "rx": l.rx,
     });
     if let Some(b) = &l.batch {
         line["batch"] = b.json.clone();
+    }
+    if let Some(user_id) = l.dispensed_by_user_id {
+        line["dispensed_by_user_id"] = json!(user_id);
     }
     line
 }

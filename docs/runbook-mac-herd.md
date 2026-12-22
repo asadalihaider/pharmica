@@ -203,8 +203,21 @@ php artisan concepts:classify ~/worksheet.csv --verified-by="<name, registration
 - Corrections: `concepts:worksheet <new file> --all` includes the current answers. Earlier answers
   stay in `concept_classification_history`.
 - `--rule-version=PB_DRAFT_2026` makes a worksheet for the 2026 draft, which is never in force.
-- An unclassified medicine sells as `acknowledgement`, not controlled. The counter does not act on
-  classifications until the prescription slices (22b, 22c).
+- An unclassified medicine sells as `acknowledgement`, not controlled: the counter asks for the
+  "Medicines checked" tick. `prescription_reference` asks for the prescriber and the prescription's
+  number, and `full_record` also for the patient, the batch and who dispensed (RX-1).
+
+Trying the prescription capture on the dev database, with made-up medicines only:
+
+1. `concepts:create "test antibiotic" 5mg tablet`, then `concepts:worksheet`, fill that row with
+   `yes,prescription_reference,no,none,no` and import it with `concepts:classify`. Do the same with
+   a second made-up medicine and `yes,full_record,yes,none,no`.
+2. Link one dev product to each with `catalog:link`, then sync the counter.
+3. Sell each on the counter, offline too, and sync. The records are on Reports > Prescriptions
+   (owner, manager and QP only).
+
+Prescription photos are kept in `server/storage/app/prescriptions`, or the folder named in
+`PRESCRIPTION_PHOTOS_PATH`. They are private and not in Git.
 
 ## 10. First login and store setup
 

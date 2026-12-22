@@ -74,6 +74,7 @@ fn sale_with(batch: Option<LineBatch>) -> SaleInput {
             pack_id: PACK_ID,
             quantity_base_units: 5,
             batch,
+            ..Default::default()
         }],
         ..Rig::sale_of(5)
     }

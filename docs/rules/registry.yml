@@ -48,25 +48,25 @@ ACC-6: deferred # Double-entry journal and accounting screens (R1 stores posting
 
 PRM-1: required # roles and per-role permissions edited by the owner (Q-131, Q-186)
 PRM-2: required # bill discount limit (Q-127) and online approvals by permission for returns without a bill and voids (Q-162); other approvals in their own slices
-PRM-3: not_yet # slice 22b
+PRM-3: required # who dispensed each controlled line (Q-238); no QP duty state in R1
 PRM-4: required # owner-granted support access (Q-187)
-PRM-5: not_yet # slice 22b
+PRM-5: required # patient data only for QP, manager and owner, enforced by row-level security (Q-240)
 PRM-6: required # unpaid stores read-only for new documents online; pending bills sync; owner export (Q-218 to Q-221)
 
 SAF-1: required # expiry (slice 22a); recalls (slice 25)
 SAF-2: required # line rounding only so far (Q-059); MRP blocking and flags in their own slice
 SAF-3: not_yet # slice 24
 SAF-4: not_yet # slice 22c
-SAF-5: not_yet # slice 22b
+SAF-5: required # patient data never synced, printed or logged; accesses audited; photo storage off-site comes with slice 16b
 
 CAT-1: required
 CAT-2: required
 CAT-3: required
 
-RX-1: not_yet # slice 22b
+RX-1: required # capture levels at the counter; CAPTURE_INCOMPLETE at posting (Q-234, Q-235)
 RX-2: required
 RX-3: deferred # QP duty tracking, QP passkeys, cross-tenant QP registry
-RX-4: not_yet # slice 22b
+RX-4: required # patients, prescribers, prescriptions and photos (Q-235 to Q-237)
 RX-5: required # recalls and pull list (slice 25); retention of register entries comes with slice 22c
 
 AUD-1: required # events, refusals, daily hash chain, fingerprint email, Netrex-only trail (Q-184, Q-185, Q-188)

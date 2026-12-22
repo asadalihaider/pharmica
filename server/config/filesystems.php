@@ -38,6 +38,16 @@ return [
             'report' => false,
         ],
 
+        // Photos of prescriptions (SAF-5, Q-236): never served at an address of their own.
+        'prescriptions' => [
+            'driver' => 'local',
+            'root' => env('PRESCRIPTION_PHOTOS_PATH', storage_path('app/prescriptions')),
+            'serve' => false,
+            'visibility' => 'private',
+            'throw' => true,
+            'report' => false,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),

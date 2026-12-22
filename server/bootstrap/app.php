@@ -2,11 +2,13 @@
 
 use App\Http\Middleware\DeviceContext;
 use App\Http\Middleware\TenantWebContext;
+use App\Modules\Monitoring\DatabaseErrors;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Log;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -26,6 +28,17 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->appendToPriorityList(StartSession::class, TenantWebContext::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // A database error's message holds the row's values: log it without them (SAF-5).
+        $exceptions->report(function (Throwable $e): bool {
+            $cause = DatabaseErrors::in($e);
+            if ($cause === null) {
+                return true;
+            }
+            Log::error('Database error', DatabaseErrors::context($cause));
+
+            return false;
+        });
+
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
