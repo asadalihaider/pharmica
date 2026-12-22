@@ -2,6 +2,7 @@
 
 namespace App\Modules\Stock;
 
+use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Support\Facades\DB;
 
@@ -55,7 +56,8 @@ final class RecalledBatches
      */
     public function at(int $branchId, array $productIds, DateTimeInterface $moment): array
     {
-        $at = $moment->format('Y-m-d H:i:s.uP');
+        // In UTC: a counter may send any RFC 3339 offset, and PostgreSQL refuses the largest.
+        $at = CarbonImmutable::instance($moment)->utc()->format('Y-m-d H:i:s.u').'+00';
         $covering = [];
         foreach (DB::select(
             'select r.id, r.product_id, b.number, b.number_key
