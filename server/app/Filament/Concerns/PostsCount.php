@@ -8,6 +8,7 @@ use App\Modules\Stock\Data\StockCountData;
 use App\Modules\Stock\Data\StockCountLineData;
 use App\Modules\Stock\Exceptions\CountRefused;
 use App\Modules\Stock\Models\StockCount;
+use App\Modules\Stock\ReceivingOptions;
 use App\Modules\Tenancy\Models\User;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
@@ -74,9 +75,12 @@ trait PostsCount
             $documentId = app(CountPoster::class)->post($count, $this->user());
         } catch (CountRefused $e) {
             throw ValidationException::withMessages([
-                'data.lines' => $e->reason === 'product_already_counted'
-                    ? 'A product is already counted: change its stock with a stock count instead.'
-                    : $e->getMessage(),
+                'data.lines' => match ($e->reason) {
+                    'product_already_counted' => 'A product is already counted: change its stock with a stock count instead.',
+                    'product_without_cost' => 'No trade price yet for '.implode(', ', array_map(app(ReceivingOptions::class)->productName(...), $e->productIds))
+                        .'. Open Products and choose Activate to set it, then count again.',
+                    default => $e->getMessage(),
+                },
             ]);
         } catch (InvalidArgumentException $e) {
             throw ValidationException::withMessages(['data.lines' => $e->getMessage()]);
