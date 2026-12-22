@@ -38,10 +38,10 @@ abstract class TestCase extends BaseTestCase
 
     protected function tearDown(): void
     {
-        // The global catalog keeps the suspense product its migration seeded.
+        // The global catalog keeps the suspense product and the rule versions its migrations seeded.
         $tables = $this->fixture()->table('pg_tables')
             ->where('schemaname', 'public')
-            ->whereNotIn('tablename', ['migrations', 'products', 'concepts'])
+            ->whereNotIn('tablename', ['migrations', 'products', 'concepts', 'rule_versions'])
             ->pluck('tablename')
             ->map(fn (string $t) => '"'.$t.'"')
             ->implode(', ');
@@ -52,6 +52,8 @@ abstract class TestCase extends BaseTestCase
 
         $this->fixture()->delete('delete from products where not is_suspense');
         $this->fixture()->delete('delete from concepts');
+        $this->fixture()->delete("delete from rule_versions where code not in ('PB_DR_2007', 'PB_DRAFT_2026')");
+        $this->fixture()->update("update rule_versions set in_force_from = current_date where code = 'PB_DR_2007' and in_force_from is null");
 
         DB::disconnect('pgsql_fixture');
 
