@@ -403,7 +403,6 @@ class RecallsTest extends TestCase
     public function test_RX_5_bills_that_sold_the_batch(): void
     {
         $batch = $this->receiveBatch(10, 'B-101');
-        $this->fixture()->update("update receipt_lots set received_at = now() - interval '1 day'");
         $customer = $this->makeCustomer($this->acme, 'Bilal');
         $this->fixture()->update("update customers set phone = '03001234567' where id = ?", [$customer]);
 
@@ -504,7 +503,6 @@ class RecallsTest extends TestCase
         $this->assertSame(['RECALLED_BATCH_SOLD_OFFLINE'], $this->batchFlags($scanned), 'a number with no record');
 
         // Made on 2026-12-10 (the fixture's date), before the recall was recorded; synced now.
-        $this->fixture()->update("update recalls set recorded_at = '2026-12-11T00:00:00+05:00'");
         $earlier = $this->sale($this->device, 3, [$this->line(5, $picked)], ['captured_offline' => true]);
         $this->sendSale($this->device, $earlier)->assertOk();
         $this->assertSame([], $this->batchFlags($earlier), 'sold before the recall');
