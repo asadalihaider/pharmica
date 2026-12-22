@@ -96,8 +96,7 @@ class PrescriptionScreenTest extends TestCase
     public function test_SAF_5_opening_a_record_is_logged(): void
     {
         $this->page(fn ($page) => $page->mountTableAction('open', $this->controlled)
-            ->assertSee('Zubaida Khatoon')->assertSee('14 Canal Road, Lahore')->assertSee('One at night')
-            ->assertSee('REG-88')->assertSee('12345-P')->assertSee('qp@acme.example'));
+            ->assertMountedActionModalSee(['Zubaida Khatoon', '14 Canal Road, Lahore', 'One at night', 'REG-88', '12345-P', 'qp@acme.example']));
 
         $events = $this->auditEvents($this->acme, 'prescription.open');
         $this->assertCount(1, $events);

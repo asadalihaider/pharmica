@@ -492,7 +492,8 @@ class RowLevelSecurityTest extends TestCase
         $device = $this->makeDevice($acme);
 
         foreach ($this->tenantOwnedTables() as $table) {
-            $this->assertSame([], DB::select("select * from \"{$table}\""), "{$table} returned rows without context.");
+            // tenant_id only: the role may not read every column (raw signed bytes, section 19j).
+            $this->assertSame([], DB::select("select tenant_id from \"{$table}\""), "{$table} returned rows without context.");
         }
         $this->assertSame([], DB::select('select id from tenants'));
 
