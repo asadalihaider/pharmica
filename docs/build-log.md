@@ -30,7 +30,10 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 22a | Batch pick and expiry block | merged (asadalihaider/pharmica#25) | 50d2efd |
 | 16a | Monitoring, backup scripts and runbook | merged (asadalihaider/pharmica#26) | |
 | 18 | Catalog linking and provisional items | merged (asadalihaider/pharmica#27) | 5c2f90f |
-| 20 | Unpaid stores | tested by the owner on the dev server; PR open, waiting for review and merge | |
+| 20 | Unpaid stores | merged (asadalihaider/pharmica#28) | |
+| 25 | Recalls | merged (asadalihaider/pharmica#29) | |
+| 19 | Medicine classification | merged (asadalihaider/pharmica#30) | 8715b85 |
+| 22b | Prescription capture and records | tested by the owner on the dev server; PR open, waiting for review and merge | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
@@ -2247,12 +2250,12 @@ Counter (vitest, `src/Prescriptions.test.tsx`):
 
 #### Result
 
-Built 2026-12-22, committed on the branch, not pushed: waiting for the owner's dev test. Server Feature suite 613 passed (run in four parallel parts, each on its own PostgreSQL); cargo tests 176 passed (30 programs); POS vitest 108 passed; Pint, `rules:check` (59 required rules; PRM-3, PRM-5, SAF-5, RX-1 and RX-4 now required), migration checksums, `tsc`, `cargo fmt` and `clippy -D warnings` clean. Migration `000039`; counter schema 14. No dependency added.
+Built 2026-12-22. Server Feature suite 613 passed (run in four parallel parts, each on its own PostgreSQL); cargo tests 176 passed (30 programs); POS vitest 108 passed; Pint, `rules:check` (59 required rules; PRM-3, PRM-5, SAF-5, RX-1 and RX-4 now required), migration checksums, `tsc`, `cargo fmt` and `clippy -D warnings` clean. Migration `000039`; counter schema 14. No dependency added.
 
 - Test fixes: fix 1 (`select *` on `inbox` is now refused), fix 2 (`find_bill` answers an option), fix 3 (items not in the catalog need the tap).
 - Patient details stay in the open bill's memory on the counter: the bill shows only the prescriber, and Clear or a saved bill removes them.
 - "Medicines checked" is unticked when another medicine that needs it is added, so the tap always covers the whole bill.
 - The Urdu texts for the new screen words are drafts, like the rest, for the owner to check.
-- Found, not fixed (slice 18): `bill_detail` in `pos.rs` reads `product_id` on every line, and a provisional line has none, so opening a bill with an item not in the catalog on the counter's Bills screen fails.
+- Found, not fixed (slice 18): `bill_detail` in `pos.rs` reads `product_id` on every line, and a provisional line has none, so opening a bill with an item not in the catalog on the counter's Bills screen fails. Handled on its own branches, not here.
 
-For the owner on the dev server: runbook-mac-herd section 9, "Trying the prescription capture".
+Owner's dev test (2026-12-22): passed. Steps: runbook-mac-herd section 9, "Trying the prescription capture".
