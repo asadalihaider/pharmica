@@ -4,6 +4,7 @@ namespace App\Modules\Posting;
 
 use App\Modules\Ledger\KhataLedger;
 use App\Modules\Ledger\TenderLedger;
+use App\Modules\Prescriptions\Capture;
 use App\Modules\Returns\SaleBills;
 use App\Modules\Stock\BatchFacts;
 use App\Modules\Stock\CostLedger;
@@ -58,6 +59,7 @@ final class SalePoster
         private readonly Approvals $approvals,
         private readonly BatchFacts $batchFacts,
         private readonly RecalledBatches $recalled,
+        private readonly Capture $capture,
     ) {}
 
     /**
@@ -205,6 +207,9 @@ final class SalePoster
                 'cost_paisa' => $cogs[$i][2] ?? 0,
             ];
         }
+
+        // What the counter captured for each line, and the prescriptions (RX-1, RX-4).
+        $this->capture->record($db, $documentRow, $lines, $billLines, $flags);
 
         return $billLines;
     }
