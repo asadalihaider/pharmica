@@ -1095,3 +1095,34 @@ fn test_RET_3_cancel_of_a_mixed_bill_takes_its_udhaar_off_the_khata_first() {
     assert_eq!(done.khata_refund_paisa, 5000);
     assert_eq!(done.cash_refund_paisa, 200);
 }
+
+#[test]
+fn test_CAT_3_synced_item_not_in_the_catalog_refunded_by_a_void_but_never_returned() {
+    // Another counter's bill as the server sends it: 10 units for Rs 10 and an item not in the
+    // catalog for Rs 50, against the suspense product (Q-241).
+    let mut item = bill_line(LINE_B, 1, 5000, 0);
+    item["product_id"] = json!(1);
+    item["provisional"] = json!(true);
+    let mut rig = rig_with_bills(vec![bill_item(
+        STORE_BILL,
+        STORE_DOC,
+        "2026-12-09T15:00:00+05:00",
+        None,
+        0,
+        vec![bill_line(LINE_A, 10, 1_000, 0), item],
+    )]);
+
+    let found = rig.pos().find_bill(STORE_BILL).unwrap().unwrap();
+    let offered: Vec<&str> = found.lines.iter().map(|l| l.line_id.as_str()).collect();
+    assert_eq!(offered, vec![LINE_A], "only the catalog line is offered");
+    let refused = rig
+        .pos()
+        .record_return(&returning(STORE_BILL, &[(LINE_B, 1)]));
+    assert!(matches!(refused, Err(Error::Invalid(_))), "{refused:?}");
+
+    let done = rig
+        .pos()
+        .void_sale(CASHIER_USER_ID, STORE_BILL, "left", APPROVAL_ID)
+        .expect("void");
+    assert_eq!(done.refund_paisa, 6_000, "the whole bill is paid back");
+}
