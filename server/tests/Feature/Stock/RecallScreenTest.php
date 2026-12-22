@@ -84,7 +84,7 @@ class RecallScreenTest extends TestCase
         $this->assertSame(12, $this->balance($this->acme, $this->brufen['product_id'], 'quarantine'));
         $this->assertStringContainsString('12 units pulled', $this->pageText($this->acme, $this->manager, '/admin/recalls'));
 
-        $this->page(fn ($page) => $page->mountAction('bills', ['batch' => $this->recallBatch('B-101')])->assertSee('No bill names this batch'));
+        $this->page(fn ($page) => $page->mountAction('bills', ['batch' => $this->recallBatch('B-101')])->assertMountedActionModalSee('No bill names this batch'));
 
         $this->page(fn ($page) => $page->callAction('withdraw', ['reason' => ''], ['recall' => $recall])->assertHasActionErrors(['reason']));
         $this->page(fn ($page) => $page->callAction('withdraw', ['reason' => 'Notice cancelled'], ['recall' => $recall])->assertHasNoActionErrors());
