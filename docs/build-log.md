@@ -2167,4 +2167,4 @@ Built 2026-12-22. Server suite 591 passed; POS vitest 102 passed; cargo tests al
 - Test fix 1: a fixed in-force date in the test clean-up, since the superuser's and the app's current dates can differ.
 - No real medicine is classified: that needs the contracted pharmacist's signed worksheet.
 
-Owner's dev test: pending.
+Owner's dev test (2026-12-22): passed. Steps: create a staff account and a made-up medicine, export the worksheet, see a contradictory answer refused, then import the corrected one.
