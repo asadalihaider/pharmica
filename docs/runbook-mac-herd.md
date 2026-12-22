@@ -184,6 +184,28 @@ php artisan catalog:unlinked --tenant=city-care --staff=you@netrex.pk  # the sto
   Items sold at the counter that are not in the catalog join the queue as `provisional` rows;
   the store sees them on Reports > New items sold.
 
+Classifying medicines (CAT-2, RX-2). Only the contracted pharmacist's signed answers go in; Netrex
+never fills in a row itself:
+
+```sh
+php artisan concepts:worksheet ~/worksheet.csv --staff=you@netrex.pk   # the concepts not classified yet
+php artisan concepts:classify ~/worksheet.csv --verified-by="<name, registration number>" --verified-on=2026-12-22 --staff=you@netrex.pk
+```
+
+- The pharmacist checks each row's brands, then fills in the last five columns: `medicinal`,
+  `controlled` and `qp_supervision` take `yes` or `no`; `capture_level` takes `none`,
+  `acknowledgement`, `prescription_reference` or `full_record`; `licence_restriction` takes `none`
+  or `form_9_only`. A controlled medicine takes `full_record`, and only a controlled one does. A
+  non-medicine takes `no,none,no,none,no`. A doubtful row is left blank and stays unclassified.
+- If a brand is under the wrong medicine, relink it with `catalog:link`. If the medicine itself is
+  wrong, add the right one with `concepts:create` and relink its brands.
+- Keep the signed copy. Bad rows are listed by line and nothing is imported until all are right.
+- Corrections: `concepts:worksheet <new file> --all` includes the current answers. Earlier answers
+  stay in `concept_classification_history`.
+- `--rule-version=PB_DRAFT_2026` makes a worksheet for the 2026 draft, which is never in force.
+- An unclassified medicine sells as `acknowledgement`, not controlled. The counter does not act on
+  classifications until the prescription slices (22b, 22c).
+
 ## 10. First login and store setup
 
 Open `http://city-care.pharmica.test/admin` and log in with the owner's email and password. The
