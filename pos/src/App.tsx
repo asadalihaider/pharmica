@@ -40,6 +40,7 @@ import {
   SaleScreen,
 } from "./SaleScreen";
 import type { Prescriber } from "./prescription";
+import type { Substitute } from "./substitutes";
 import { type CompletedRefund, type ExchangeCredit, type FoundBill, type NoBillReturn, type ReturnLine, type ReturnsApi, ReturnsScreen } from "./ReturnsScreen";
 import {
   type ClockCheck,
@@ -70,6 +71,10 @@ const api: SaleApi = {
   batchesForPick: (productId: number) => invoke<PickBatch[]>("batches_for_pick", { productId }),
   searchPrescribers: (query: string) => invoke<Prescriber[]>("search_prescribers", { query }),
   confirmDispenser: (userId: number, pin: string) => invoke<void>("confirm_dispenser", { userId, pin }),
+  // Another brand of the same verified medicine, confirmed by a QP (SAF-3, Q-249 to Q-251).
+  substitutes: (productId: number) => invoke<Substitute[]>("substitutes", { productId }),
+  confirmSubstitute: (requestedProductId: number, productId: number, userId: number, pin: string | null) =>
+    invoke<string>("confirm_substitute", { requestedProductId, productId, userId, pin }),
   completeSale: (sale: SaleDraft) => invoke<Completed>("complete_sale", { sale, utcOffsetMinutes: utcOffsetMinutes() }),
   searchCustomers: (query: string) => invoke<CustomerSummary[]>("search_customers", { query }),
   createCustomer: (name: string, phone: string) => invoke<CustomerSummary>("create_customer", { name, phone }),
@@ -281,7 +286,7 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [settingsNote, setSettingsNote] = useState<string | null>(null);
   // Whoever unlocked the counter: role is the key (cashier, manager, ...), photo base64url.
-  const [user, setUser] = useState<{ name: string; role: string; photo: string | null } | null>(null);
+  const [user, setUser] = useState<{ id: number; name: string; role: string; photo: string | null } | null>(null);
   // The counter's language, kept by the shell (LOC-1, Q-130).
   const [language, setLanguage] = useState<Language>("en");
   const [languageOpen, setLanguageOpen] = useState(false);
@@ -437,7 +442,7 @@ export function App() {
     Promise.all([invoke<number | null>("current_user_id"), invoke<CashierItem[] | null>("cashiers")]).then(
       ([id, list]) => {
         const me = list?.find((c) => c.user_id === id);
-        setUser(me ? { name: displayName(me.name), role: me.role ?? "", photo: me.photo ?? null } : null);
+        setUser(me ? { id: me.user_id, name: displayName(me.name), role: me.role ?? "", photo: me.photo ?? null } : null);
       },
       () => setUser(null),
     );
@@ -960,6 +965,7 @@ export function App() {
                 active={view === "sale" && !locked && !settingsOpen && !todayOpen && !shortcutsOpen}
                 slots={slots}
                 onSaved={onSaved}
+                signedInUserId={user?.id}
                 exchange={exchange}
                 onClearExchange={() => setExchange(null)}
               />
@@ -1130,7 +1136,7 @@ export function App() {
             onClose={closeProfile}
             save={(name, photo, pin) => invoke<CashierItem>("update_profile", { name, photo, pin })}
             onSaved={(me) => {
-              setUser({ name: displayName(me.name), role: me.role ?? user.role, photo: me.photo ?? null });
+              setUser({ id: me.user_id, name: displayName(me.name), role: me.role ?? user.role, photo: me.photo ?? null });
               setProfileOpen(false);
             }}
           />

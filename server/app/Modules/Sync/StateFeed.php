@@ -123,7 +123,8 @@ final class StateFeed
                 select p.id, p.brand_name as name, p.concept_id is not null as linked,
                        coalesce(c.capture_level, 'acknowledgement') as capture_level,
                        coalesce(c.controlled, false) as controlled,
-                       k.form,
+                       k.form, k.ingredients, k.strength,
+                       case when c.concept_id is not null then k.id end as substitute_concept_id,
                        to_char(t.pinned_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') as pinned_at
                 from products p
                 left join concepts k on k.id = p.concept_id
@@ -147,6 +148,10 @@ final class StateFeed
             'capture_level' => (string) $p->capture_level,
             'controlled' => (bool) $p->controlled,
             'form' => $p->form,
+            // For salt search, and which products may stand in for one another (SAF-3, Q-249, Q-250).
+            'ingredients' => $p->ingredients,
+            'strength' => $p->strength,
+            'substitute_concept_id' => $p->substitute_concept_id === null ? null : (int) $p->substitute_concept_id,
             'pinned_at' => $p->pinned_at,
         ], DB::select($sql.' order by p.id', $bindings));
     }

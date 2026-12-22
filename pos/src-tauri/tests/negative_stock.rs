@@ -1,4 +1,4 @@
-//! Slice 21: negative stock at the counter (STK-5, Q-194, Q-198; sale.v2.schema.json;
+//! Slice 21: negative stock at the counter (STK-5, Q-194, Q-198; sale.v3.schema.json;
 //! sync-api.yaml StockItem.counted, StateResponse.sell_through, ApprovalRequest stock_override).
 //!
 //! API under test:
@@ -82,7 +82,7 @@ fn test_STK_5_sell_through_lets_line_through() {
     let mut rig = rig_with_stock(20, true, Some(true));
 
     let doc = sold(&mut rig, &Rig::sale_of(30));
-    assert_eq!(doc["schema_version"], json!(2));
+    assert_eq!(doc["schema_version"], json!(3));
     assert_eq!(doc["body"]["lines"][0]["approval_ref"], Value::Null);
 
     // Switched off at the next sync: refused again.
@@ -143,7 +143,7 @@ fn test_STK_5_manager_override_lets_line_through() {
             ..Rig::sale_of(30)
         },
     );
-    assert_eq!(doc["schema_version"], json!(2));
+    assert_eq!(doc["schema_version"], json!(3));
     assert_eq!(doc["body"]["lines"][0]["approval_ref"], json!(APPROVAL_ID));
 
     // A sale within stock carries no approval even when one is given.

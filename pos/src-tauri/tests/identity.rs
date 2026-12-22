@@ -258,8 +258,8 @@ fn test_SYN_3_envelope_fields_and_signature_match_contract() {
     assert_eq!(doc["doc_type"], json!("sale"));
     assert_eq!(
         doc["schema_version"],
-        json!(2),
-        "sale.v2.schema.json since slice 21 (Q-198)"
+        json!(3),
+        "sale.v3.schema.json since slice 24 (Q-252)"
     );
     assert_eq!(doc["install_epoch"], json!(2));
     assert_eq!(doc["device_sequence"], json!(1));
@@ -282,7 +282,7 @@ fn test_SYN_3_envelope_fields_and_signature_match_contract() {
     assert!(business_date.starts_with("20"));
     assert!(is_uuid(doc["shift_id"].as_str().unwrap()));
 
-    // Body per sale.v2.schema.json: integer paisa and base units, cash tender of the total.
+    // Body per sale.v3.schema.json: integer paisa and base units, cash tender of the total.
     let body = &doc["body"];
     assert_eq!(body["cashier_user_id"], json!(CASHIER_USER_ID));
     assert_eq!(body["lines"].as_array().unwrap().len(), 1);

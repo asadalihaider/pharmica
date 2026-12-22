@@ -140,7 +140,7 @@ class DocumentRulesTest extends TestCase
         }
 
         $this->assertGreaterThanOrEqual(11, $found, 'every document type and version in docs/contracts');
-        $this->assertSame([1, 2], array_keys($decoders['sale']), 'sale versions 1 and 2');
+        $this->assertSame([1, 2, 3], array_keys($decoders['sale']), 'sale versions 1 to 3');
     }
 
     public function test_TXN_4_old_schema_versions_still_post(): void
@@ -162,7 +162,7 @@ class DocumentRulesTest extends TestCase
 
     public function test_TXN_4_unknown_schema_version_goes_to_review(): void
     {
-        $future = $this->sale($this->device, 1, [$this->saleLine($this->product['product_id'], $this->product['pack_id'], 1)], ['schema_version' => 3]);
+        $future = $this->sale($this->device, 1, [$this->saleLine($this->product['product_id'], $this->product['pack_id'], 1)], ['schema_version' => 4]);
         $this->sendSale($this->device, $future)->assertOk()->assertJsonPath('results.0.status', 'acknowledged');
 
         $posting = $this->postingOf($future['doc_id']);

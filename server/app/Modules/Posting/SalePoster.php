@@ -2,6 +2,7 @@
 
 namespace App\Modules\Posting;
 
+use App\Modules\Catalog\Substitutions;
 use App\Modules\Ledger\KhataLedger;
 use App\Modules\Ledger\TenderLedger;
 use App\Modules\Prescriptions\Capture;
@@ -40,7 +41,7 @@ use Illuminate\Database\Connection;
  *
  * A line of a counted product that leaves the branch's saleable stock below zero, line by line
  * in bill order, still posts and carries one line flag (STK-4, STK-5; Q-194, Q-198):
- * STOCK_OVERRIDE when its approval_ref (schema version 2) is a stock_override approval this
+ * STOCK_OVERRIDE when its approval_ref (from schema version 2) is a stock_override approval this
  * device got and no other document used; else SELL_THROUGH when the sale was captured online while
  * the store's sell-through is on; else NEGATIVE_STOCK. Only saleable stock counts. An exchange's
  * new lines can only be NEGATIVE_STOCK.
@@ -60,6 +61,7 @@ final class SalePoster
         private readonly BatchFacts $batchFacts,
         private readonly RecalledBatches $recalled,
         private readonly Capture $capture,
+        private readonly Substitutions $substitutions,
     ) {}
 
     /**
@@ -79,12 +81,13 @@ final class SalePoster
 
         $sellThrough = ! $document->captured_offline
             && (bool) $db->selectOne('select sell_through from tenants where id = ?', [$row->tenant_id])->sell_through;
-        // Only schema version 2 carries an approval's UUID in approval_ref (Q-198).
+        // Only schema version 2 and later carry an approval's UUID in approval_ref (Q-198).
         $override = fn (object $line): bool => $document->schema_version >= 2 && is_string($line->approval_ref ?? null)
             && $this->approvals->useStockOverride($db, $row, $line->approval_ref, (int) $documentRow->id);
         $billLines = $this->postLines($db, $row, $documentRow, $body->lines, $flags, $sellThrough, $override);
         $this->flagCatalog($db, $row, $body, $flags);
         $this->flagBatches($db, $row, $document, $billLines, $flags);
+        $this->substitutions->record($db, $row, $document, $documentRow, $body->lines, $billLines, $flags);
 
         $tendered = 0;
         $entries = [];

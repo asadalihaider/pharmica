@@ -34,11 +34,12 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 25 | Recalls | merged (asadalihaider/pharmica#29) | |
 | 19 | Medicine classification | merged (asadalihaider/pharmica#30) | 8715b85 |
 | 22b | Prescription capture and records | merged (asadalihaider/pharmica#33) | |
-| 22c | Controlled register | built; owner's dev test passed 2026-12-22; PR open | |
+| 22c | Controlled register | merged (asadalihaider/pharmica#34) | |
+| 24 | Substitute suggestions by salt | PR open, waiting for the owner's merge | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
-Current slice: 22c (branch `slice-22c-controlled-register`, base d9c31d0, main after PR #32). The owner lifted its hold on 2026-12-22 by asking to start it; 22d stays on hold. Q-242 to Q-248 answered (a) by the owner, 2026-12-22. 16b and 17 follow once the VPS is bought (Q-205). From slice 11 Claude builds directly in the main session (Q-157).
+Current slice: 24 (branch `slice-24-substitutes`, base 0222209, main after PR #34), brought forward from "after pilots" by the owner asking to start it on 2026-12-22; 22d stays on hold. Q-249 to Q-252 answered (a) by the owner, 2026-12-22. 16b and 17 follow once the VPS is bought (Q-205). From slice 11 Claude builds directly in the main session (Q-157).
 
 ## Arbiter answers pending owner review
 
@@ -2335,3 +2336,79 @@ Built 2026-12-22. Server Feature suite 643 passed; Pint, `rules:check` (60 requi
 - Not covered: narcotics have no electronic register in R1 (plan.md); a returned or voided line shows no batch when that batch was typed from the pack and the server does not know it.
 
 Owner's dev test: passed 2026-12-22. Steps: runbook-mac-herd section 9, "Trying the controlled register".
+
+### Slice 24: Substitute suggestions by salt (SAF-3, PRM-3; Q-249 to Q-252)
+
+Branch: `slice-24-substitutes`, base commit 0222209 (main after PR #34). Built in the main session (Q-157).
+
+#### What the survey found
+
+- `concepts` already holds ingredients, strength and form, and products link to one (slices 18, 19). No new catalog data model is needed, but the salt data itself is not loaded: the dev database has 2 linked products of 10, both test rows.
+- The counter gets only the concept's `form`. Its search matches brand names and barcodes, so salt search needs `/sync/state` to send the ingredients and strength.
+- The counter already checks another user's PIN offline (`confirm_dispenser`, Q-238) and knows each user's role.
+- Nothing in the sale or return contract records a substitution or who confirmed it.
+
+Q-249 to Q-252 answered (a) by the owner, 2026-12-22.
+
+#### Plan
+
+- **Contracts:** `sale.v3.schema.json`; ProductItem `ingredients`, `strength`, `substitute_concept_id`; core-tables.md section 19l; flag `SUBSTITUTE_NOT_CONFIRMED`.
+- **Migration `000042`:** `sale_substitutions` and the flag code.
+- **Server:** sale version 3 decodes; `Catalog\Substitutions` records a line's substitution at posting, flags it, and reads the web list. `StateFeed` sends the three fields. Web page Substitutions.
+- **Shell:** database version 15; `substitutes(product_id)`; `confirm_substitute` returns a confirmation tied to that pair of products, which the bill line then names; sales are sent as version 3.
+- **Counter:** search by salt; the salt on each card; "Substitutes" on a card that has any; the QP's PIN, or one tap when the QP is signed in; "In place of ..." on the bill line; who dispensed shown for a substitute too.
+- Deploy order: the server first, as with every new document version. An older server would hold version 3 sales for review.
+
+#### Test list
+
+Server (`tests/Feature/Catalog/SubstitutionTest.php`):
+- `test_SAF_3_state_sends_the_salt_and_the_verified_concept`
+- `test_SAF_3_state_sends_no_substitute_concept_for_an_unverified_medicine`
+- `test_SAF_3_classifying_a_concept_resends_its_products_for_substitutes`
+- `test_PRM_3_substitution_records_who_confirmed_and_who_dispensed`
+- `test_SAF_3_substitution_moves_the_stock_of_the_brand_sold`
+- `test_SAF_3_substitution_not_confirmed_by_a_qp_posts_flagged`
+- `test_SAF_3_substitution_with_an_unknown_product_still_posts`
+- `test_SAF_3_substitution_without_a_dispenser_does_not_decode`
+- `test_TXN_4_sale_versions_1_and_2_still_decode_without_substitutions`
+- `test_TXN_3_substitutions_are_never_changed_or_deleted`
+- `test_SAF_3_substitutions_page_lists_what_was_asked_for_and_sold`
+- `test_SAF_3_substitutions_page_only_for_qp_manager_and_owner`
+- `test_SAF_3_manager_sees_own_branch_substitutions_only`
+
+Shell (`pos/src-tauri/tests/substitutes.rs`):
+- `test_SAF_3_catalog_carries_the_salt`
+- `test_SAF_3_substitutes_are_other_brands_of_the_same_verified_concept`
+- `test_SAF_3_substitutes_in_stock_come_first`
+- `test_SAF_3_qp_confirms_with_their_own_pin_offline`
+- `test_SAF_3_signed_in_qp_confirms_without_a_pin`
+- `test_SAF_3_only_a_qp_confirms`
+- `test_SAF_3_confirmation_is_for_that_pair_only`
+- `test_SAF_3_confirmation_lasts_one_bill_and_survives_a_lock`
+- `test_PRM_3_substitute_line_names_who_dispensed`
+- `test_SAF_3_no_substitutes_on_an_exchange`
+- `test_SAF_3_controlled_substitute_still_needs_batch_and_full_record`
+
+Counter (`pos/src/Substitutes.test.tsx`):
+- `test_SAF_3_search_by_salt_adds_without_a_confirmation`
+- `test_SAF_3_name_matches_come_before_salt_matches`
+- `test_SAF_3_substitutes_button_only_where_there_are_any`
+- `test_SAF_3_substitute_added_only_after_the_qp_confirms`
+- `test_SAF_3_signed_in_qp_confirms_with_one_tap`
+- `test_SAF_3_no_qp_no_substitute`
+- `test_SAF_3_substitute_is_its_own_line`
+- `test_SAF_3_substitute_with_a_batch_question_keeps_its_confirmation`
+- `test_SAF_3_no_substitutes_during_an_exchange`
+- `test_PRM_3_substitute_shows_who_dispensed`
+
+#### Result
+
+Built 2026-12-22. Server Feature suite 656 passed, shell 194, counter 118; Pint, `rules:check` (61 required rules, SAF-3 now required), migration checksums, `tsc`, `cargo fmt` and clippy clean. Migration `000042`, device schema 15. No dependency added.
+
+- The confirmation is kept in the shell's memory for one bill: it survives a lock, not a restart of the app. The counter then asks for the substitute to be chosen again.
+- The screen gets the signed-in user only to offer the one-tap confirmation; the shell checks it again, and the sale still takes its cashier from the shell.
+- An enrolled counter pulls everything once after the update, so its products get their salts.
+- Test fix 1: the existing checks that list the sale versions and the tenant tables now include version 3 and `sale_substitutions`.
+- Not covered: the salt data itself. Substitutes appear only once brands are linked to concepts and the pharmacist's worksheet is imported.
+
+Owner's dev test: passed 2026-12-22. Steps: runbook-mac-herd section 9, "Trying substitutes".

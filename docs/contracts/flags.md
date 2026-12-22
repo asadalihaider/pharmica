@@ -43,6 +43,7 @@ A flag never blocks posting. A flagged document posts and its `document_postings
 | `LATE_REGISTER_ENTRY` | A controlled register entry arrived after later entries were numbered: a movement of the same medicine that happened later already has a number (Q-243). `details` `{"number": …}` | sale, return (new line) (controlled line) | line | SAF-4 |
 | `REGISTER_DISCREPANCY` | A controlled sale posted with missing stock and a discrepancy entry was written (Q-244). `details` `{"number": …, "missing_base_units": …}`, the discrepancy entry's number | sale, return (new line) (controlled line) | line | SAF-4 |
 | `REGISTER_REISSUED` | After a server restore, register numbers were reassigned and the affected printout is marked "reissued": the sale happened before the current `server_epoch` started and was numbered after it (Q-247). `details` `{"number": …}` | sale, return (new line) (controlled line) | line | SAF-4 |
+| `SUBSTITUTE_NOT_CONFIRMED` | A line sold in place of another brand names a confirming user who is not a qualified person of the store: unknown, another role at posting, or disabled before the sale (Q-252). It still posts. `details` `{"requested_product_id": …, "confirmed_by_user_id": …}` | sale | line | SAF-3, PRM-3 |
 
 There are no QP duty or QP presence flags (PRM-3, D5).
 

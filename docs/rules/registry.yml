@@ -55,7 +55,7 @@ PRM-6: required # unpaid stores read-only for new documents online; pending bill
 
 SAF-1: required # expiry (slice 22a); recalls (slice 25)
 SAF-2: required # line rounding only so far (Q-059); MRP blocking and flags in their own slice
-SAF-3: not_yet # slice 24
+SAF-3: required # same concept only, confirmed by a QP; not on exchanges (Q-249 to Q-252)
 SAF-4: required # controlled register (Q-242 to Q-247); the paper register stays the legal record (D7)
 SAF-5: required # patient data never synced, printed or logged; accesses audited; photo storage off-site comes with slice 16b
 

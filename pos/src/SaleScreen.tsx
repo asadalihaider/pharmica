@@ -24,6 +24,7 @@ import { ERROR_TOAST_MS, useFieldFault } from "./fieldError";
 import { localYmd } from "./format";
 import { type Translate, useT } from "./i18n";
 import { DispenserDialog, isComplete, NO_PRESCRIPTION, type Prescriber, type Prescription, PrescriptionDialog, type PrescriptionNeeds, TypedBatch } from "./prescription";
+import { type Substitute, SubstitutesDialog } from "./substitutes";
 import type { ExchangeCredit } from "./ReturnsScreen";
 import { unitWord, unitWordPlural } from "./units";
 
@@ -46,6 +47,10 @@ export type CatalogPack = {
   capture_level?: string;
   /** Always sold with its batch and a full record (SAF-4). */
   controlled?: boolean;
+  /** The ingredients and strength, for the search: "paracetamol 500mg" (SAF-3, Q-250). */
+  salt?: string | null;
+  /** Products with the same value may stand in for one another once a QP confirms (SAF-3, Q-249). */
+  substitute_concept_id?: number | null;
 };
 
 /** A batch on the pick list, soonest expiry first (SAF-1, Q-204). */
@@ -105,7 +110,7 @@ export type ProvisionalDraftLine = { scan_code?: string; name?: string; mrp_pais
 
 export type SaleDraft = {
   cashier_user_id?: number;
-  lines: { pack_id: number; quantity_base_units: number; batch?: LineBatch; prescription?: Prescription }[];
+  lines: { pack_id: number; quantity_base_units: number; batch?: LineBatch; prescription?: Prescription; substitution?: string }[];
   /** Items not in the catalog, sent after the catalog lines (CAT-3, Q-214). */
   provisional_lines?: ProvisionalDraftLine[];
   tenders?: Tender[];
@@ -148,6 +153,10 @@ export type SaleApi = {
   searchPrescribers?(query: string): Promise<Prescriber[]>;
   /** Checks another user's PIN so the next bill can name them as dispenser (PRM-3, Q-238). */
   confirmDispenser?(userId: number, pin: string): Promise<void>;
+  /** The other brands of the same verified medicine, those in stock first (SAF-3, Q-249). */
+  substitutes?(productId: number): Promise<Substitute[]>;
+  /** A QP confirms one brand in place of another; `pin` null when that QP is signed in (SAF-3, Q-251). */
+  confirmSubstitute?(requestedProductId: number, productId: number, userId: number, pin: string | null): Promise<string>;
 };
 
 /** A phone search lists nothing before this many digits; a name search before this many letters (Q-150). */
@@ -256,7 +265,7 @@ function formOf(form: string | null, name: string): Form {
   return FORMS.tablet;
 }
 
-type Product = { id: number; name: string; form: string | null; packs: CatalogPack[]; units: Unit[] };
+type Product = { id: number; name: string; form: string | null; salt: string | null; packs: CatalogPack[]; units: Unit[] };
 
 /** The product's recalled batch numbers; every pack of it carries the same list (RX-5). */
 const recallsOf = (product: Product) => product.packs[0]?.recalls ?? [];
@@ -280,8 +289,13 @@ const toPull = (product: Product) =>
     .map((r) => r.number)
     .join(", ");
 
-/** A bill line: one product, its batch when the counter asked (SAF-1), and its own prescription if any (Q-235). */
-type Line = { productId: number; unitKey: string; quantity: string; batch?: LineBatch; batchLabel?: string; prescription?: Prescription };
+const conceptOf = (product: Product) => product.packs[0]?.substitute_concept_id ?? null;
+
+/** A brand a QP confirmed in place of the one asked for: the shell's confirmation (SAF-3, Q-251). */
+type Substitution = { confirmation: string; requestedName: string };
+
+/** A bill line: one product, its batch when the counter asked (SAF-1), its own prescription if any (Q-235), and the brand it stands in for. */
+type Line = { productId: number; unitKey: string; quantity: string; batch?: LineBatch; batchLabel?: string; prescription?: Prescription; substitution?: Substitution };
 
 /** An item not in the catalog on the bill (CAT-3, Q-214). */
 type ItemLine = { id: number; scanCode: string | null; name: string; mrpPaisa: number; quantity: number };
@@ -345,6 +359,7 @@ function groupProducts(packs: CatalogPack[]): Product[] {
     id,
     name: group[0].name,
     form: group.find((p) => p.form)?.form ?? null,
+    salt: group[0].salt ?? null,
     packs: group,
     units: unitsOf(group),
   }));
@@ -503,6 +518,7 @@ function InSlot({ slots, slot, children }: { slots: SaleSlots; slot: keyof SaleS
 export function SaleScreen({
   api,
   cashierUserId,
+  signedInUserId = cashierUserId,
   leaseLapsed = false,
   storeUnpaid = false,
   maxDiscountPercent = 0,
@@ -516,6 +532,8 @@ export function SaleScreen({
 }: {
   api: SaleApi;
   cashierUserId?: number;
+  /** Who unlocked the counter: a QP confirms a substitute without a PIN (Q-251). Never sent with the sale. */
+  signedInUserId?: number;
   /** The licence lease lapsed (SYN-4): no new sale until a sync renews it. */
   leaseLapsed?: boolean;
   /** The last sync said the store is unpaid (PRM-6, Q-219): no new sale until a sync says it is paid. */
@@ -548,7 +566,9 @@ export function SaleScreen({
   const [toast, setToast] = useState<Toast | null>(null);
   const [overrideOpen, setOverrideOpen] = useState(false);
   // The product whose batch is being picked, and its list (SAF-1, Q-204).
-  const [pickFor, setPickFor] = useState<{ product: Product; batches: PickBatch[] } | null>(null);
+  const [pickFor, setPickFor] = useState<{ product: Product; batches: PickBatch[]; substitution?: Substitution } | null>(null);
+  // The medicine whose substitutes are on show (SAF-3).
+  const [substitutesFor, setSubstitutesFor] = useState<Product | null>(null);
   // What the bill captures (RX-1): the tap, the prescription, who dispensed. `prescribing` is the
   // dialog open, for the bill or for one line.
   const [checked, setChecked] = useState(false);
@@ -654,10 +674,32 @@ export function SaleScreen({
   const products = useMemo(() => groupProducts(packs), [packs]);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q === ""
-      ? products.slice(0, Math.max(1, medicinesOnScreen))
-      : products.filter((p) => p.name.toLowerCase().includes(q) || p.packs.some((k) => (k.gtin ?? "").includes(q)));
+    if (q === "") return products.slice(0, Math.max(1, medicinesOnScreen));
+    // By name or barcode first, then by salt, its words in any order (SAF-3, Q-250).
+    const words = q.split(/[\s,/+]+/).filter((w) => w !== "");
+    const named = products.filter((p) => p.name.toLowerCase().includes(q) || p.packs.some((k) => (k.gtin ?? "").includes(q)));
+    const byName = new Set(named);
+    const salted = products.filter((p) => {
+      const salt = p.salt?.toLowerCase();
+      return salt !== undefined && words.length > 0 && !byName.has(p) && words.every((w) => salt.includes(w));
+    });
+    return [...named, ...salted];
   }, [products, query, medicinesOnScreen]);
+
+  // The verified medicines with more than one brand; an exchange offers no substitutes (Q-252).
+  const canSubstitute = api.substitutes !== undefined && api.confirmSubstitute !== undefined && api.cashiers !== undefined && exchange === null;
+  const conceptsWithBrands = useMemo(() => {
+    const seen = new Set<number>();
+    const several = new Set<number>();
+    for (const p of products) {
+      const concept = conceptOf(p);
+      if (concept === null) continue;
+      if (seen.has(concept)) several.add(concept);
+      seen.add(concept);
+    }
+    return several;
+  }, [products]);
+  const hasSubstitutes = (p: Product) => canSubstitute && conceptsWithBrands.has(conceptOf(p) ?? -1);
 
   const priced = lines.map((line) => {
     const product = products.find((p) => p.id === line.productId);
@@ -673,10 +715,14 @@ export function SaleScreen({
   const prescribed = priced.flatMap((l) => (l.product && needsPrescription(l.product) ? [{ line: l.line, product: l.product }] : []));
   const onBillPrescription = prescribed.filter((l) => l.line.prescription === undefined).map((l) => l.product);
   const controlledOnBill = prescribed.some((l) => isControlled(l.product));
+  // Who dispensed is recorded for a controlled medicine and for a substitute (PRM-3).
+  const dispenserOnBill = controlledOnBill || lines.some((l) => l.substitution !== undefined);
   const subtotal = priced.reduce((sum, l) => sum + l.amount, 0n);
   // Items not in the catalog sell at their MRP: no share of the discount or promo (CAT-3, Q-214).
   const itemsTotal = items.reduce((sum, i) => sum + BigInt(i.mrpPaisa) * BigInt(i.quantity), 0n);
   const empty = lines.length === 0 && items.length === 0;
+  // Cards are taller once any of them shows a salt.
+  const anySalt = shown.some((p) => p.salt !== null);
   const lineCount = lines.length + items.length;
 
   // The bill discount, typed once in whole rupees or whole percent (Q-127).
@@ -765,25 +811,25 @@ export function SaleScreen({
   }
 
   /** A product whose shell asks for its batch opens the pick first (SAF-1, Q-190). */
-  async function chooseProduct(product: Product) {
+  async function chooseProduct(product: Product, substitution?: Substitution) {
     if (toast?.kind === "error") setToast(null);
     if (!product.packs.some((p) => p.batch_question)) {
-      addProduct(product);
+      addProduct(product, undefined, undefined, substitution);
       // Recalled, but nothing on record to pick: the cashier checks the pack (Q-224).
       const numbers = toPull(product);
       if (numbers !== "") setToast({ kind: "warn", text: t("{name}: batch {numbers} is recalled. Check the pack before you sell it.", { name: product.name, numbers }) });
       return;
     }
     const batches = api.batchesForPick ? await api.batchesForPick(product.id) : [];
-    setPickFor({ product, batches });
+    setPickFor({ product, batches, substitution });
   }
 
-  function addProduct(product: Product, batch?: LineBatch, batchLabel?: string) {
+  function addProduct(product: Product, batch?: LineBatch, batchLabel?: string, substitution?: Substitution) {
     if (toast?.kind === "error") setToast(null);
     // A medicine added after the tap has not been checked (Q-234).
     if (needsTap(product)) setChecked(false);
     setLines((current) => {
-      const existing = current.find((l) => l.productId === product.id && sameBatch(l.batch, batch));
+      const existing = current.find((l) => l.productId === product.id && sameBatch(l.batch, batch) && l.substitution?.confirmation === substitution?.confirmation);
       if (existing) {
         const next = (wholeNumber(existing.quantity, 999_999) ?? 0) + 1;
         return current.map((l) => (l === existing ? { ...l, quantity: String(next) } : l));
@@ -793,21 +839,22 @@ export function SaleScreen({
         line.batch = batch;
         line.batchLabel = batchLabel;
       }
+      if (substitution !== undefined) line.substitution = substitution;
       return [...current, line];
     });
   }
 
   function pickBatch(b: PickBatch | null) {
     if (pickFor === null || (b !== null && (b.expired || b.recalled))) return;
-    if (b === null) addProduct(pickFor.product, { kind: "not_listed" }, t("Batch not in list"));
-    else addProduct(pickFor.product, { kind: "picked", batch_id: b.batch_id }, t("Batch {number} · Exp {month}", { number: b.number, month: expiryMonth(b.expiry) }));
+    if (b === null) addProduct(pickFor.product, { kind: "not_listed" }, t("Batch not in list"), pickFor.substitution);
+    else addProduct(pickFor.product, { kind: "picked", batch_id: b.batch_id }, t("Batch {number} · Exp {month}", { number: b.number, month: expiryMonth(b.expiry) }), pickFor.substitution);
     setPickFor(null);
   }
 
   /** The batch typed from a controlled medicine's pack (SAF-4, Q-239). */
   function useTypedBatch(number: string, expiry: string) {
     if (pickFor === null) return;
-    addProduct(pickFor.product, { kind: "typed", number, expiry }, t("Batch {number} · Exp {month}", { number, month: expiryMonth(expiry) }));
+    addProduct(pickFor.product, { kind: "typed", number, expiry }, t("Batch {number} · Exp {month}", { number, month: expiryMonth(expiry) }), pickFor.substitution);
     setPickFor(null);
   }
 
@@ -1048,17 +1095,23 @@ export function SaleScreen({
     const methodsUsed = tenders.map((t) => t.method);
     if (new Set(methodsUsed).size !== methodsUsed.length) return no(t("Each payment method can be used only once on a bill. Remove the repeated payment."));
 
+    // Added before the exchange began (Q-252).
+    if (exchange !== null && lines.some((l) => l.substitution !== undefined)) {
+      return no(t("An exchange cannot include a substitute. Remove it, or sell it on its own bill."));
+    }
+
     const draft: SaleDraft = {
       lines: priced.map((l) => ({
         pack_id: l.unit!.pack.pack_id,
         quantity_base_units: l.base!,
         ...(l.line.batch ? { batch: l.line.batch } : {}),
         ...(l.line.prescription ? { prescription: l.line.prescription } : {}),
+        ...(l.line.substitution ? { substitution: l.line.substitution.confirmation } : {}),
       })),
     };
     if (tapNeeded) draft.medicines_checked = true;
     if (prescription !== null && onBillPrescription.length > 0) draft.prescription = prescription;
-    if (dispenser !== null && controlledOnBill) draft.dispensed_by_user_id = dispenser.user_id;
+    if (dispenser !== null && dispenserOnBill) draft.dispensed_by_user_id = dispenser.user_id;
     if (items.length > 0) {
       draft.provisional_lines = items.map((i) => ({
         ...(i.scanCode !== null ? { scan_code: i.scanCode } : {}),
@@ -1135,6 +1188,9 @@ export function SaleScreen({
         // The counter locked since they entered it (PRM-3, Q-238).
         setDispenser(null);
         setToast({ kind: "error", text: t("The person who dispensed must enter their PIN again.") });
+      } else if (message(e).includes("must confirm the substitute")) {
+        // The shell no longer holds the confirmation, for example after the app restarted (SAF-3).
+        setToast({ kind: "error", text: t("The substitute must be confirmed again. Remove it and choose it once more.") });
       } else if (message(e).includes("batch_required")) {
         setToast({ kind: "error", text: t("Choose the batch for every medicine the counter asks about.") });
       } else {
@@ -1264,30 +1320,43 @@ export function SaleScreen({
             {t("Item not in the catalog")}
           </button>
         </div>
-        <div style={{ flex: 1, minHeight: 0, overflow: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gridAutoRows: 132, gap: 12, alignContent: "start" }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gridAutoRows: anySalt ? 150 : 132, gap: 12, alignContent: "start" }}>
           {shown.map((p) => {
             const first = p.packs[0];
             const form = formOf(p.form, p.name);
             const inBill = lines.some((l) => l.productId === p.id);
             return (
+              <div key={p.id} style={{ position: "relative", display: "flex", minWidth: 0 }}>
               <button
-                key={p.id}
                 type="button"
                 className="product-card"
+                data-name={p.name}
                 onClick={() => void chooseProduct(p)}
-                style={{ display: "flex", flexDirection: "column", gap: 6, padding: 14, borderRadius: 14, border: `1.5px solid ${inBill ? "#B9A8FF" : "#ECEEF4"}`, background: inBill ? "#FAF8FF" : "#FFFFFF", textAlign: "start", boxShadow: "0 1px 2px rgba(30,34,53,.04)" }}
+                style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6, padding: 14, borderRadius: 14, border: `1.5px solid ${inBill ? "#B9A8FF" : "#ECEEF4"}`, background: inBill ? "#FAF8FF" : "#FFFFFF", textAlign: "start", boxShadow: "0 1px 2px rgba(30,34,53,.04)" }}
               >
                 <span style={{ display: "flex", alignItems: "center", gap: 6, padding: "2px 0", color: form.fg, fontSize: 12, fontWeight: 500 }}>
                   <FormIcon form={form} size={16} />
                   {t(form.label)}
                 </span>
                 <span style={{ flex: "none", minHeight: 36, fontSize: 14, fontWeight: 600, lineHeight: 1.3, color: "#1E2235", overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{p.name}</span>
+                {p.salt !== null && <span style={{ flex: "none", width: "100%", fontSize: 11, color: "#6B7187", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.salt}</span>}
                 <div style={{ flex: 1 }} />
                 <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", width: "100%" }}>
                   <span style={{ fontSize: 16, fontWeight: 600, color: "#6D4AFF" }}>{rupees(exact(first.pack_price_paisa))}</span>
                   <span style={{ fontSize: 12, color: "#8A90A6" }}>{packLabel(first, t)}</span>
                 </div>
               </button>
+              {hasSubstitutes(p) && (
+                <button
+                  type="button"
+                  aria-label={t("Substitutes for {name}", { name: p.name })}
+                  onClick={() => setSubstitutesFor(p)}
+                  style={{ position: "absolute", top: 8, insetInlineEnd: 8, height: 28, padding: "0 8px", border: "1px solid #D9D0FF", borderRadius: 8, background: "#F6F3FF", color: "#5536E0", fontSize: 12, fontWeight: 500 }}
+                >
+                  {t("Substitutes")}
+                </button>
+              )}
+              </div>
             );
           })}
         </div>
@@ -1340,7 +1409,7 @@ export function SaleScreen({
                 ? `= ${base ?? 0} ${t(unitWordPlural(product.form))}`
                 : t("{amount} each", { amount: rupees(exact(unit.loose ? Math.floor(unit.pack.pack_price_paisa / unit.pack.pack_units) : unit.pack.pack_price_paisa)) });
             return (
-              <div key={`${product.id}:${JSON.stringify(line.batch ?? null)}`} role="group" aria-label={product.name} style={{ borderBottom: "1px solid #F0F1F6" }}>
+              <div key={`${product.id}:${JSON.stringify(line.batch ?? null)}:${line.substitution?.confirmation ?? ""}`} role="group" aria-label={product.name} style={{ borderBottom: "1px solid #F0F1F6" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0" }}>
                   <span style={{ width: 22, height: 22, flex: "none", alignSelf: "flex-start", marginTop: 1, color: form.fg, display: "flex", alignItems: "center", justifyContent: "center" }}>
                     <FormIcon form={form} size={18} />
@@ -1357,6 +1426,7 @@ export function SaleScreen({
                         {line.prescription ? t("Prescription: {name}", { name: line.prescription.prescriber_name }) : t("Different prescription")}
                       </button>
                     )}
+                    {line.substitution && <span style={{ fontSize: 11, color: "#6B7187" }}>{t("In place of {name}", { name: line.substitution.requestedName })}</span>}
                     {line.batchLabel && <span style={{ fontSize: 11, color: "#6B7187" }}>{line.batchLabel}</span>}
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       {product.units.length > 1 && (
@@ -1658,7 +1728,7 @@ export function SaleScreen({
             </div>
           ) : null}
         </div>
-        {(tapNeeded || prescribed.length > 0) && (
+        {(tapNeeded || prescribed.length > 0 || dispenserOnBill) && (
           // What the medicines on the bill need before it can be saved (RX-1, PRM-3).
           <div style={{ margin: "10px 18px 0", display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
             {onBillPrescription.length > 0 && (
@@ -1672,7 +1742,7 @@ export function SaleScreen({
               </button>
             )}
             {fields.message("prescription")}
-            {controlledOnBill && (
+            {dispenserOnBill && (
               <div style={{ display: "flex", alignItems: "center", gap: 8, color: "#4A5068" }}>
                 <span style={{ flex: 1 }}>{dispenser === null ? t("Dispensed by you") : t("Dispensed by {name}", { name: dispenser.name })}</span>
                 {api.cashiers && api.confirmDispenser && (
@@ -1966,6 +2036,27 @@ export function SaleScreen({
               : undefined
           }
           onClose={() => setPrescribing(null)}
+        />
+      )}
+      {substitutesFor !== null && api.substitutes && api.confirmSubstitute && api.cashiers && (
+        <SubstitutesDialog
+          requested={{ id: substitutesFor.id, name: substitutesFor.name, salt: substitutesFor.salt }}
+          signedInUserId={signedInUserId}
+          priceOf={(id) => {
+            const pack = products.find((p) => p.id === id)?.packs[0];
+            return pack ? `${rupees(exact(pack.pack_price_paisa))} · ${packLabel(pack, t)}` : "";
+          }}
+          substitutes={api.substitutes}
+          cashiers={api.cashiers}
+          confirmSubstitute={api.confirmSubstitute}
+          onConfirmed={(productId, confirmation) => {
+            const chosen = products.find((p) => p.id === productId);
+            const requestedName = substitutesFor.name;
+            setSubstitutesFor(null);
+            setQuery("");
+            if (chosen) void chooseProduct(chosen, { confirmation, requestedName });
+          }}
+          onClose={() => setSubstitutesFor(null)}
         />
       )}
       {dispenserOpen && api.cashiers && api.confirmDispenser && (
