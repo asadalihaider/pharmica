@@ -34,7 +34,7 @@ Branches: one per slice off `main`, small commits, a PR per slice; the next slic
 | 25 | Recalls | merged (asadalihaider/pharmica#29) | |
 | 19 | Medicine classification | merged (asadalihaider/pharmica#30) | 8715b85 |
 | 22b | Prescription capture and records | merged (asadalihaider/pharmica#33) | |
-| 22c | Controlled register | built; waiting for the owner's dev test | |
+| 22c | Controlled register | built; owner's dev test passed 2026-12-22; PR open | |
 
 Order: 4, 6, 6b, 7, 5a, 5b, 8 (Q-099).
 
@@ -2334,4 +2334,4 @@ Built 2026-12-22. Server Feature suite 643 passed; Pint, `rules:check` (60 requi
 - Also from the dev test: a first count of products with no trade price names them and says to activate them under Products (`test_STK_7_count_of_products_never_activated_names_them`, `CountScreensTest`).
 - Not covered: narcotics have no electronic register in R1 (plan.md); a returned or voided line shows no batch when that batch was typed from the pack and the server does not know it.
 
-Owner's dev test: pending. Steps: runbook-mac-herd section 9, "Trying the controlled register".
+Owner's dev test: passed 2026-12-22. Steps: runbook-mac-herd section 9, "Trying the controlled register".
