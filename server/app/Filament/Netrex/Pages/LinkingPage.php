@@ -16,6 +16,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
+use Filament\Tables\Enums\RecordActionsPosition;
 use Filament\Tables\Table;
 use Illuminate\Support\HtmlString;
 
@@ -74,7 +75,7 @@ class LinkingPage extends Page implements HasTable
                         fn (NetrexDesk $desk, Staff $by) => $desk->linkProvisional($by, (int) $record['id'], (int) $data['product_id']),
                         'Item linked',
                     )),
-            ])
+            ], position: RecordActionsPosition::BeforeColumns)
             ->emptyStateHeading('Nothing waiting to be linked');
     }
 

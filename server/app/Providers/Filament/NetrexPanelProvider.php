@@ -18,6 +18,7 @@ use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\Support\Enums\Width;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -42,6 +43,7 @@ class NetrexPanelProvider extends PanelProvider
             ->authGuard('staff')
             ->login(Login::class)
             ->multiFactorAuthentication([AppAuthentication::make()->brandName('PharmicaPro Netrex')], isRequired: true)
+            ->maxContentWidth(Width::Full)
             ->colors(['primary' => Color::Indigo]) // told apart from a store's back office at a glance
             ->pages([
                 StoresPage::class,

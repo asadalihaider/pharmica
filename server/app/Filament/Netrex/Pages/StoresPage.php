@@ -7,6 +7,7 @@ use App\Modules\Support\Models\Staff;
 use App\Modules\Support\NetrexDesk;
 use App\Modules\Tenancy\StoreOperations;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -17,6 +18,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
+use Filament\Tables\Enums\RecordActionsPosition;
 use Filament\Tables\Table;
 use Illuminate\Support\Carbon;
 
@@ -67,11 +69,11 @@ class StoresPage extends Page implements HasTable
                     ->formatStateUsing(fn (string $state, array $record) => 'Until '.self::time($state).($record['support_changes'] ? ' (changes allowed)' : ' (read-only)'))
                     ->placeholder('Closed'),
             ])
-            ->recordActions([
-                Action::make('openStore')->label('Open')->link()
+            ->recordActions([ActionGroup::make([
+                Action::make('openStore')->label('Open back office')
                     ->visible(fn (array $record) => $record['support_until'] !== null)
                     ->url(fn (array $record) => request()->getScheme().'://'.$record['slug'].'.'.config('tenancy.product_domain').'/admin', shouldOpenInNewTab: true),
-                Action::make('paidThrough')->label('Paid through')->link()
+                Action::make('paidThrough')->label('Set paid-through date')
                     ->visible(fn () => self::isSuperAdmin())
                     ->modalDescription(fn (array $record) => "{$record['name']}: the store becomes read-only for new entries after this date and the grace days.")
                     ->fillForm(fn (array $record) => ['date' => $record['paid_through_date']])
@@ -80,7 +82,7 @@ class StoresPage extends Page implements HasTable
                         fn (NetrexDesk $desk, Staff $by) => $desk->setPaidThrough($by, $record['slug'], substr((string) $data['date'], 0, 10)),
                         "{$record['name']}: paid-through date saved",
                     )),
-                Action::make('activitySummary')->label('Activity summary')->link()
+                Action::make('activitySummary')->label('Set activity summary')
                     ->visible(fn () => self::isSuperAdmin())
                     ->fillForm(fn (array $record) => ['frequency' => $record['activity_summary']])
                     ->schema([
@@ -91,7 +93,7 @@ class StoresPage extends Page implements HasTable
                         fn (NetrexDesk $desk, Staff $by) => $desk->setActivitySummary($by, $record['slug'], (string) $data['frequency']),
                         "{$record['name']}: activity summary saved",
                     )),
-            ])
+            ])], position: RecordActionsPosition::BeforeColumns)
             ->emptyStateHeading('No stores');
     }
 
