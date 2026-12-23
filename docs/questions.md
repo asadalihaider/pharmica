@@ -1723,3 +1723,28 @@ Status: answered 2026-12-23 by the owner.
 Question (owner, 2026-12-23, after the dev test): the panel needs a dashboard for the super admin with figures such as how many stores there are. The owner left the choice of figures to Claude, and asked for it before the PR.
 Choice (Claude): stores by billing state and the payments due next; counters enrolled and those not synced for 24 hours; open support access; the catalog work waiting; and what needs attention, from the monitoring checks. No sales, stock or khata figures: PRM-4 keeps business data behind a support grant. No growth over time: a store's creation date is not stored.
 Status: asked for by the owner 2026-12-23; figures accepted at their dev test the same day.
+
+## Q-258 PRM-1, ACC-1, ACC-5: money figures on the store dashboard
+Question (Claude, 2026-12-23): the store back office opens on an empty page; the owner asked for a useful one at the slice 23 dev test. Which money figures should people with the `reports` permission see? They can already open all of these on the report pages.
+Options (Claude). Recommended first.
+(a) Today so far and yesterday: number of bills and net takings (after returns and voids); total khata owed to the store and total owed to distributors; each links to its report. Profit stays on the Daily report, since a first page is often open where others can see it.
+(b) As (a), with today's and yesterday's margin.
+(c) Today's and yesterday's bills and net takings only.
+Answer (owner, 2026-12-23): (a).
+Status: answered 2026-12-23 by the owner.
+
+## Q-259 PRM-1: work waiting on the store dashboard
+Question (Claude, 2026-12-23): which counts of waiting work should it show, each only to a role with the permission for that screen, and linking to it?
+Options (Claude). Recommended first.
+(a) Stock out, negative, expiring within the store's margin and never counted; deliveries with no invoice after 48 hours; items in quarantine; recalled batches to pull; counters not synced for 24 hours; differences found by the last reconciliation.
+(b) The stock figures, quarantine and recalls only.
+Answer (owner, 2026-12-23): (a).
+Status: answered 2026-12-23 by the owner.
+
+## Q-260 PRM-1, PRM-5, STK-7: the store dashboard for QPs and cashiers
+Question (Claude, 2026-12-23): by default neither role has any of the permissions of Q-258 and Q-259. What should their first page show?
+Options (Claude). Recommended first.
+(a) QP: controlled medicines never counted, and links to Prescriptions, Controlled register and Substitutions, with no patient details; the owner and managers see this section too. Cashier: a short note that their work is at the counter. A permission the owner gives either role adds its figures.
+(b) The short note for both, unless their role is given a permission.
+Answer (owner, 2026-12-23): (a).
+Status: answered 2026-12-23 by the owner.

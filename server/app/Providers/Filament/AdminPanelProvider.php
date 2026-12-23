@@ -18,6 +18,7 @@ use App\Filament\Pages\ReconciliationPage;
 use App\Filament\Pages\RegisterPage;
 use App\Filament\Pages\ReturnsReport;
 use App\Filament\Pages\Stock;
+use App\Filament\Pages\StoreDashboard;
 use App\Filament\Pages\StoreSettings;
 use App\Filament\Pages\SubstitutionsPage;
 use App\Filament\Pages\SupportAccessPage;
@@ -41,7 +42,6 @@ use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
-use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
@@ -67,7 +67,7 @@ class AdminPanelProvider extends PanelProvider
                 'primary' => Color::Amber,
             ])
             ->pages([
-                Dashboard::class,
+                StoreDashboard::class, // every user, each figure by its permission (Q-258 to Q-260)
                 StoreSettings::class, // owner only (Q-110)
                 Stock::class, // owner and manager (Q-174)
                 BatchSearch::class,

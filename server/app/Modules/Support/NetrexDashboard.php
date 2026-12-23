@@ -83,17 +83,14 @@ final class NetrexDashboard
     /** @return array{enrolled: int, not_syncing: int} counters of unpaid stores are never "not syncing", as in monitoring */
     private function counters(): array
     {
-        $limit = CarbonImmutable::now()->subHours((int) config('monitoring.unsynced_max_hours'));
         $enrolled = 0;
         $notSyncing = 0;
 
         foreach ($this->tenants->ids() as $tenantId) {
-            $this->transaction->run(new TenantContext(tenantId: $tenantId, role: ''), function () use ($limit, &$enrolled, &$notSyncing): void {
+            $this->transaction->run(new TenantContext(tenantId: $tenantId, role: ''), function () use (&$enrolled, &$notSyncing): void {
                 $counters = $this->leases->counters();
                 $enrolled += count($counters);
-                if (! $this->leases->storeLapsed()) {
-                    $notSyncing += count(array_filter($counters, fn (array $c) => ($c['last_synced_at'] ?? $c['registered_at'])->lessThan($limit)));
-                }
+                $notSyncing += $this->leases->notSyncing($counters);
             });
         }
 
