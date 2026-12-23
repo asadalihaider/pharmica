@@ -1718,3 +1718,8 @@ Options (Claude). Recommended first.
 (b) As the commands: support does everything except staff accounts.
 Answer (owner, 2026-12-23): (a).
 Status: answered 2026-12-23 by the owner.
+
+## Q-257 PRM-4, REC-5: a dashboard for the super admin (slice 23)
+Question (owner, 2026-12-23, after the dev test): the panel needs a dashboard for the super admin with figures such as how many stores there are. The owner left the choice of figures to Claude, and asked for it before the PR.
+Choice (Claude): stores by billing state and the payments due next; counters enrolled and those not synced for 24 hours; open support access; the catalog work waiting; and what needs attention, from the monitoring checks. No sales, stock or khata figures: PRM-4 keeps business data behind a support grant. No growth over time: a store's creation date is not stored.
+Status: asked for by the owner 2026-12-23; the figures are to be confirmed at their dev test.

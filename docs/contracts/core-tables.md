@@ -1131,12 +1131,15 @@ A second Filament panel for Netrex staff, only on the host `netrex.<product doma
 
 | Screen | Support | Super admin | Command it matches |
 |---|---|---|---|
+| Dashboard (the super admin's first page; Q-257): the figures below | no | yes | |
 | Stores: slug, name, paid-through date, billing state, activity summary, support access open until | see | see | |
 | Create a store; paid-through date; activity summary | no | yes | `tenants:create`, `tenants:paid-through`, `tenant:activity-summary` |
 | Linking queue; add a concept; link a product; link a provisional item; a store's unlinked products | yes | yes | `catalog:queue`, `concepts:create`, `catalog:link`, `catalog:link-provisional`, `catalog:unlinked` |
 | Catalog import; classification worksheet out and in | no | yes | `catalog:import`, `concepts:worksheet`, `concepts:classify` |
 | A store's audit trail, only while the store has an active support grant; each reading is an `audit.view` event | yes | yes | `audit:trail` |
 | Staff accounts: list, create, disable, reset the code | no | yes | `staff:create`, `staff:disable`, `staff:reset-code` |
+
+The dashboard counts, across stores: stores by billing state (`StoreBilling`); stores whose paid-through date is past or within 14 days, soonest first; enrolled counters, and those of stores not yet unpaid with no sync for `monitoring.unsynced_max_hours`; stores with support access open; linking-queue rows open and past due; catalog products with no concept; and concepts not classified under the rule version in force. "Needs attention" is the messages of the monitoring checks `Stores`, `Hosts` and `LinkQueue` only: `Queues` and `WalArchive` remember what they last reported, so running them for a page would hide a failure from `monitor:check`'s emails. It shows no sales, stock or khata figure.
 
 The panel shows no other store data: a staff member opens a store's back office on the store's own address, under a grant, as before. PINs and enrolment codes stay in the store's back office and on commands.
 

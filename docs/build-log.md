@@ -2466,6 +2466,13 @@ Q-253 to Q-256 answered (a) by the owner, 2026-12-23.
 - `test_CAT_1_catalog_file_imports`
 - `test_AUD_1_trail_only_under_an_active_grant_and_each_reading_logged`
 
+`tests/Feature/Support/NetrexDashboardTest.php` (added after the owner's first dev test, Q-257):
+- `test_PRM_4_dashboard_counts_stores_by_billing_and_lists_payments_due`
+- `test_REC_5_dashboard_counts_counters_and_those_not_syncing`
+- `test_CAT_3_dashboard_counts_catalog_work_waiting`
+- `test_REC_5_dashboard_shows_failures_without_hiding_them_from_the_monitor`
+- `test_PRM_4_dashboard_is_the_super_admins_first_page_only`
+
 #### Result
 
 Built 2026-12-23. Server Feature suite 680 tests passed; Pint, `rules:check` and migration checksums clean. Migration `000043`. No dependency added. Nothing changed in `pos/`, so its tests were not run.
