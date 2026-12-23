@@ -71,6 +71,22 @@ final class LeaseWarnings
         ));
     }
 
+    /**
+     * How many of these counters have not synced (or, never synced, were enrolled) within
+     * `monitoring.unsynced_max_hours`; none once the store has lapsed, as in monitoring (REC-5).
+     *
+     * @param  list<array{last_synced_at: ?CarbonImmutable, registered_at: CarbonImmutable}>  $counters  from counters()
+     */
+    public function notSyncing(array $counters): int
+    {
+        if ($this->storeLapsed()) {
+            return 0;
+        }
+        $limit = CarbonImmutable::now()->subHours((int) config('monitoring.unsynced_max_hours'));
+
+        return count(array_filter($counters, fn (array $c) => ($c['last_synced_at'] ?? $c['registered_at'])->lessThan($limit)));
+    }
+
     /** Whether the store is past its paid-through date and grace, so no lease would be issued now. */
     public function storeLapsed(): bool
     {
