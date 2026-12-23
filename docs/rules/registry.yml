@@ -49,7 +49,7 @@ ACC-6: deferred # Double-entry journal and accounting screens (R1 stores posting
 PRM-1: required # roles and per-role permissions edited by the owner (Q-131, Q-186)
 PRM-2: required # bill discount limit (Q-127) and online approvals by permission for returns without a bill and voids (Q-162); other approvals in their own slices
 PRM-3: required # who dispensed each controlled line (Q-238); no QP duty state in R1
-PRM-4: required # owner-granted support access (Q-187)
+PRM-4: required # owner-granted support access (Q-187); the Netrex panel (Q-253 to Q-256)
 PRM-5: required # patient data only for QP, manager and owner, enforced by row-level security (Q-240)
 PRM-6: required # unpaid stores read-only for new documents online; pending bills sync; owner export (Q-218 to Q-221)
 

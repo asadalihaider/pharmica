@@ -2440,6 +2440,7 @@ Q-253 to Q-256 answered (a) by the owner, 2026-12-23.
 - `test_PRM_4_panel_only_on_the_netrex_host`
 - `test_PRM_4_slug_netrex_is_reserved`
 - `test_PRM_4_sign_in_needs_password_then_app_code`
+- `test_PRM_4_sign_in_form_posts_on_the_netrex_host`
 - `test_PRM_4_staff_without_a_code_can_only_set_one_up`
 - `test_PRM_4_disabled_staff_session_ends`
 - `test_PRM_4_store_user_cannot_enter_the_panel`
@@ -2464,3 +2465,17 @@ Q-253 to Q-256 answered (a) by the owner, 2026-12-23.
 - `test_CAT_2_worksheet_downloads_and_imports`
 - `test_CAT_1_catalog_file_imports`
 - `test_AUD_1_trail_only_under_an_active_grant_and_each_reading_logged`
+
+#### Result
+
+Built 2026-12-23. Server Feature suite 680 tests passed; Pint, `rules:check` and migration checksums clean. Migration `000043`. No dependency added. Nothing changed in `pos/`, so its tests were not run.
+
+- The suite was run in four parts at once, each on its own database. Eight incremental-sync tests failed that way and passed when their classes ran alone: the sync cursor is `pg_snapshot_xmin`, which waits for open transactions anywhere on the PostgreSQL server, other databases included. Run the sync tests with nothing else on the server.
+- The sign-in, the code setup and all five screens were also opened in a browser on a throwaway database.
+- A super admin cannot disable their own account in the panel, so the last one is not locked out by a slip. The command still allows it.
+- Test fix 1: the home page only forwards to Stores, so it is not in the list of pages a staff member without a code is kept from; the unlinked count is read from its notification; the worksheet's blank row has one comma more than the test had.
+- Not in the panel: `audit:verify` and `monitor:check` stay commands. There is no way to change a staff password yet, by command or in the panel: disable the account and make a new one with another email.
+- Known cost: the Stores screen reads each store in its own tenant transaction, which is fine for the pilots and would need another way at hundreds of stores.
+- Deploy: `netrex.<product domain>` needs DNS and a certificate, as each store's address does (slice 16b).
+
+Owner's dev test: pending. Steps: runbook-mac-herd section 10a.
