@@ -2475,7 +2475,7 @@ Q-253 to Q-256 answered (a) by the owner, 2026-12-23.
 
 #### Result
 
-Built 2026-12-23. Server Feature suite 680 tests passed; Pint, `rules:check` and migration checksums clean. Migration `000043`. No dependency added. Nothing changed in `pos/`, so its tests were not run.
+Built 2026-12-23. Server Feature suite 685 tests passed (run in parallel parts; the incremental-sync tests that the parallel run disturbs passed when run alone); Pint, `rules:check` and migration checksums clean. Migration `000043`. No dependency added. Nothing changed in `pos/`, so its tests were not run.
 
 - The suite was run in four parts at once, each on its own database. Eight incremental-sync tests failed that way and passed when their classes ran alone: the sync cursor is `pg_snapshot_xmin`, which waits for open transactions anywhere on the PostgreSQL server, other databases included. Run the sync tests with nothing else on the server.
 - The sign-in, the code setup and all five screens were also opened in a browser on a throwaway database.
@@ -2485,4 +2485,4 @@ Built 2026-12-23. Server Feature suite 680 tests passed; Pint, `rules:check` and
 - Known cost: the Stores screen reads each store in its own tenant transaction, which is fine for the pilots and would need another way at hundreds of stores.
 - Deploy: `netrex.<product domain>` needs DNS and a certificate, as each store's address does (slice 16b).
 
-Owner's dev test: pending. Steps: runbook-mac-herd section 10a.
+Owner's dev test: the panel passed 2026-12-23; the dashboard asked for after it (Q-257) is pending. Steps: runbook-mac-herd section 10a.

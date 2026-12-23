@@ -288,7 +288,9 @@ php artisan staff:create --email=you@netrex.pk --name="Your Name" --role=super_a
 If you already have one, use it (a second one needs `--staff=<super admin's email>`).
 
 1. **Sign in** with the staff email and password. The first time, scan the QR code with an
-   authenticator app and enter its code. Every later sign-in asks for a code.
+   authenticator app and enter its code. Every later sign-in asks for a code. A super admin lands
+   on the **Dashboard**: stores by billing state, counters, catalog work waiting, what needs
+   attention and the payments due next. After step 2, its figures follow the dates you set.
 2. **Stores:** the ⋮ menu sets the paid-through date and the activity summary. **New store** makes
    one: sign in to it at its own address with the owner's email and password.
 3. **Audit trail:** choose a store and press **Show**: it is refused while support access is closed.
