@@ -105,7 +105,8 @@ class NetrexPanelTest extends TestCase
     {
         $ali = Staff::query()->findOrFail($this->staffUser());
 
-        foreach (['/', '/stores', '/linking', '/audit-trail'] as $path) {
+        // The home page only forwards to the first screen.
+        foreach (['/stores', '/linking', '/audit-trail'] as $path) {
             $response = $this->netrexGet($ali, $path);
             $response->assertRedirect();
             $this->assertStringContainsString('/multi-factor-authentication/set-up', (string) $response->headers->get('Location'), $path);

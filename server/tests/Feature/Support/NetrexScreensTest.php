@@ -116,13 +116,13 @@ class NetrexScreensTest extends TestCase
             Livewire::test(LinkingPage::class)
                 ->assertSee('Brufen')->assertSee('brufin tab')
                 ->callAction('unlinked', ['store' => 'acme'])
-                ->assertSee('1 active product')
                 ->callAction('createConcept', ['ingredients' => 'cetirizine', 'strength' => '10mg', 'form' => 'tablet'])->assertHasNoFormErrors()
                 ->callAction(TestAction::make('linkProvisional')->table((string) $provisionalRow), ['product_id' => $product['product_id']])->assertHasNoFormErrors()
                 ->callAction(TestAction::make('link')->table((string) $productRow), ['concept_id' => $concept])->assertHasNoFormErrors()
                 ->assertDontSee('brufin tab');
         });
 
+        $this->assertStringContainsString('1 active product not linked', implode(' ', $this->notificationTexts()));
         $this->assertSame($concept, $this->conceptOf($product['product_id']));
         $this->assertNotNull($this->fixture()->selectOne("select 1 as x from concepts where ingredients = 'cetirizine'"));
         foreach ($this->queueRows() as $closed) {
@@ -142,7 +142,7 @@ class NetrexScreensTest extends TestCase
             $csv = base64_decode($page->effects['download']['content']);
             $this->assertStringContainsString("PB_DR_2007,{$concept},paracetamol", $csv);
 
-            $filled = str_replace(',,,,,', ',,yes,none,no,none,no', $csv, $rows);
+            $filled = str_replace(',,,,,,', ',,yes,none,no,none,no', $csv, $rows);
             $this->assertSame(1, $rows, 'one blank row to fill');
             $page->callAction('importWorksheet', [
                 'file' => UploadedFile::fake()->createWithContent('worksheet.csv', $filled),
