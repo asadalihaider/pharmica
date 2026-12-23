@@ -14,8 +14,8 @@ use InvalidArgumentException;
 /**
  * Netrex's catalog linking work (CAT-3; Q-211, Q-213, Q-215, Q-216; core-tables.md section 19h).
  * Runs as the owner role: concepts, products and the linking queue are not writable by the
- * application role. Every method is called by an operator command run as a staff member (Q-193),
- * whose ID is recorded on the queue row it closes. Concepts made here are typed by Netrex staff
+ * application role. Every method is called by an operator command (Q-193) or the Netrex panel
+ * (NetrexDesk, Q-253) as a staff member, whose ID is recorded on the queue row it closes. Concepts made here are typed by Netrex staff
  * from the pack label; the contracted pharmacist classifies them through Classification (CAT-2).
  */
 final class Linking
@@ -126,12 +126,12 @@ final class Linking
     /**
      * The open rows, oldest first, with times in Asia/Karachi.
      *
-     * @return list<object{id: int, kind: string, source: string, item: string, store: ?string, requested_at: string, due_at: string}>
+     * @return list<object{id: int, kind: string, source: string, product_id: ?int, item: string, store: ?string, requested_at: string, due_at: string}>
      */
     public function queue(): array
     {
         return $this->owner()->select(
-            "select q.id, q.kind, q.source,
+            "select q.id, q.kind, q.source, q.product_id,
                     coalesce(p.brand_name || ' (' || p.manufacturer || ')', concat_ws(' ', q.scan_code, q.name)) as item,
                     t.slug as store,
                     to_char(q.requested_at at time zone 'Asia/Karachi', 'YYYY-MM-DD HH24:MI') as requested_at,
@@ -142,6 +142,42 @@ final class Linking
              where q.linked_at is null
              order by q.requested_at, q.id",
         );
+    }
+
+    /**
+     * Concepts whose ingredients, strength or form contain every word, for the panel's search.
+     *
+     * @return array<int, string> id => "ingredients strength form"
+     */
+    public function searchConcepts(string $text, int $limit = 50): array
+    {
+        return $this->search("select id, concat_ws(' ', ingredients, strength, form) as label from concepts", "concat_ws(' ', ingredients, strength, form)", $text, $limit);
+    }
+
+    /**
+     * Catalog products by brand or manufacturer, never the suspense product.
+     *
+     * @return array<int, string> id => "brand (manufacturer)"
+     */
+    public function searchProducts(string $text, int $limit = 50): array
+    {
+        return $this->search("select id, brand_name || ' (' || manufacturer || ')' as label from products where not is_suspense", "brand_name || ' ' || manufacturer", $text, $limit);
+    }
+
+    /** @return array<int, string> */
+    private function search(string $select, string $column, string $text, int $limit): array
+    {
+        $words = preg_split('/\s+/', trim($text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $where = str_contains($select, ' where ') ? ' and ' : ' where ';
+        $conditions = implode(' and ', ['true', ...array_fill(0, count($words), "{$column} ilike ? escape '\\'")]);
+        $bindings = array_map(fn (string $w) => '%'.str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $w).'%', $words);
+
+        $found = [];
+        foreach ($this->owner()->select("{$select}{$where}{$conditions} order by lower({$column}), id limit ?", [...$bindings, $limit]) as $row) {
+            $found[(int) $row->id] = "{$row->label} [{$row->id}]";
+        }
+
+        return $found;
     }
 
     /** The store's ID by slug, for the commands that name a store. */
