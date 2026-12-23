@@ -22,6 +22,9 @@ use Throwable;
  * `disabled_staff` or `not_super_admin`, and keeps the email given. Commands that change no store
  * (catalog:import, staff:create, staff:disable) have no tenant trail: they are logged to the
  * application log instead.
+ *
+ * beginPanel() does the same for an action in the Netrex panel (slice 23), where the staff member
+ * has signed in: the row is read again for each action, and there is no server login.
  */
 final class OperatorStaff
 {
@@ -52,12 +55,7 @@ final class OperatorStaff
         $email = strtolower(trim((string) $email));
 
         $staff = $email === '' ? null : DB::selectOne('select id, role, disabled_at from staff_users where email = ?', [$email]);
-        $reason = match (true) {
-            $staff === null => 'unknown_staff',
-            $staff->disabled_at !== null => 'disabled_staff',
-            $superAdmin && $staff->role !== 'super_admin' => 'not_super_admin',
-            default => null,
-        };
+        $reason = self::reasonToRefuse($staff, $superAdmin);
 
         if ($reason !== null) {
             $this->refuse($reason, $email, $command, $tenantId);
@@ -69,6 +67,34 @@ final class OperatorStaff
         }
 
         return $this->staffUserId;
+    }
+
+    /**
+     * Checks the signed-in staff member for one panel action and starts recording them.
+     *
+     * @throws OperatorRefused
+     */
+    public function beginPanel(int $staffUserId, string $command, ?int $tenantId = null, bool $superAdmin = false): void
+    {
+        $this->end();
+
+        $staff = DB::selectOne('select email, role, disabled_at from staff_users where id = ?', [$staffUserId]);
+        $reason = self::reasonToRefuse($staff, $superAdmin);
+        if ($reason !== null) {
+            $this->refuse($reason, (string) $staff?->email, $command, $tenantId, $staff === null ? null : $staffUserId);
+        }
+
+        $this->staffUserId = $staffUserId;
+    }
+
+    private static function reasonToRefuse(?object $staff, bool $superAdmin): ?string
+    {
+        return match (true) {
+            $staff === null => 'unknown_staff',
+            $staff->disabled_at !== null => 'disabled_staff',
+            $superAdmin && $staff->role !== 'super_admin' => 'not_super_admin',
+            default => null,
+        };
     }
 
     /** Stops recording; begin() must be called again for the next command. */
@@ -90,16 +116,16 @@ final class OperatorStaff
     }
 
     /** @throws OperatorRefused */
-    private function refuse(string $reason, string $email, string $command, ?int $tenantId): never
+    private function refuse(string $reason, string $email, string $command, ?int $tenantId, ?int $signedInId = null): never
     {
         if ($tenantId !== null) {
             try {
-                app(Audit::class)->refused("netrex.{$command}", $reason, after: ['staff' => $email, 'command' => $command], context: new TenantContext(tenantId: $tenantId, role: ''));
+                app(Audit::class)->refused("netrex.{$command}", $reason, after: ['staff' => $email, 'command' => $command], context: new TenantContext(tenantId: $tenantId, role: '', staffUserId: $signedInId));
             } catch (Throwable $e) {
                 report($e); // an unknown store has no trail to write to
             }
         } else {
-            Log::warning("Operator command {$command} refused: {$reason}", ['staff' => $email, 'server_login' => $this->serverLogin]);
+            Log::warning(($signedInId === null ? 'Operator command' : 'Netrex panel')." {$command} refused: {$reason}", ['staff' => $email, 'server_login' => $this->serverLogin]);
         }
 
         $this->end();
@@ -107,7 +133,7 @@ final class OperatorStaff
         throw new OperatorRefused($reason, match ($reason) {
             'unknown_staff' => '--staff must be the email of a Netrex staff account.',
             'disabled_staff' => 'That staff account is disabled.',
-            default => 'This command needs a super admin.',
+            default => $signedInId === null ? 'This command needs a super admin.' : 'Only a super admin can do this.',
         });
     }
 }
