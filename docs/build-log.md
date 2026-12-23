@@ -2486,3 +2486,39 @@ Built 2026-12-23. Server Feature suite 685 tests passed (run in parallel parts; 
 - Deploy: `netrex.<product domain>` needs DNS and a certificate, as each store's address does (slice 16b).
 
 Owner's dev test: passed 2026-12-23, the dashboard asked for after the first round (Q-257) included. Steps: runbook-mac-herd section 10a.
+
+### Store dashboard (PRM-1, PRM-5, ACC-1, ACC-2, ACC-5; Q-258 to Q-260)
+
+Branch: `store-dashboard`, base commit da0d85d (main after PR #36). Built in the main session (Q-157). Not a slice: asked for by the owner at the slice 23 dev test, 2026-12-23.
+
+#### What the survey found
+
+- `/admin` is Filament's stock dashboard with no widgets, so every store user lands on an empty page.
+- Nearly every figure already has a service that checks the permission and the branch. Only quick-receives still without an invoice and quarantine lots need a count of their own.
+- Those services log a refused event when the permission is missing, so the dashboard must check first and not call them.
+
+Q-258 to Q-260 answered (a) by the owner, 2026-12-23.
+
+#### Plan
+
+- **Contract:** core-tables.md section 19m.
+- **Service:** `Reports\StoreDashboard::figures(User)`; a section the user may not see is null.
+- **Page:** `Filament\Pages\StoreDashboard` in place of Filament's, at the same address and route name. It only renders.
+- No migration, column, endpoint or dependency.
+
+#### Test list
+
+`tests/Feature/Reports/StoreDashboardTest.php`:
+- `test_ACC_5_dashboard_shows_today_and_yesterday_as_the_daily_report_does`
+- `test_ACC_1_dashboard_totals_khata_and_distributor_dues`
+- `test_STK_2_dashboard_counts_stock_by_status`
+- `test_STK_6_dashboard_counts_deliveries_without_an_invoice_after_48_hours`
+- `test_RX_5_dashboard_counts_quarantine_and_recalled_batches_to_pull`
+- `test_REC_5_dashboard_counts_counters_not_syncing`
+- `test_ACC_2_dashboard_shows_the_latest_reconciliation`
+- `test_STK_7_dashboard_names_controlled_medicines_never_counted`
+- `test_PRM_1_dashboard_shows_each_figure_only_with_its_permission`
+- `test_PRM_1_dashboard_shows_the_users_own_branch_only`
+- `test_TEN_2_dashboard_shows_no_other_store`
+- `test_PRM_1_dashboard_page_for_each_role`
+- `test_PRM_5_support_sees_no_prescription_section`

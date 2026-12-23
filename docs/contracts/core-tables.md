@@ -1459,6 +1459,27 @@ Primary key `(tenant_id, document_id, line_id)`; FK `(tenant_id, document_id)` â
 - A substitution on a voided bill stays, shown as voided.
 - `/admin/substitutions`: read-only, for `owner`, `manager` and `qp`, always. The owner sees every branch, the others their own. It shows no patient detail.
 
+## 19m. The store dashboard
+
+PRM-1, PRM-5, ACC-1, ACC-2, ACC-5; Q-258 to Q-260. `/admin`, the first page of a store's back office, for every user who can sign in. It adds no table, column or endpoint, changes nothing, and shows only what the user could already open: a figure whose permission the user lacks is not computed or shown, and is no refused event.
+
+Every figure is for the user's own branch, as on the page it links to, except counters, which the owner sees for every branch (Q-117).
+
+| Figure | Needs | Links to |
+|---|---|---|
+| Today so far and yesterday (business dates, Asia/Karachi): number of bills, net takings and refunding documents, as the Daily report has them; late documents stay on that report | `reports` | Daily report of that date |
+| Khata owed to the store: the Khata report's "Owed at the end" today, and how many customers owe | `reports` | Khata report |
+| Owed to distributors: that page's "Total owed", and how many are owed | `reports` | Distributor dues |
+| Differences in the branch's latest reconciliation, and when it ran | `reports` | Reconciliation |
+| Products out, negative, expiring within the store's margin, and uncounted: the Stock screen's statuses, one per product | `stock_and_purchases` | Stock |
+| Quick-receives received 48 hours ago or more with a line no invoice line settles | `stock_and_purchases` | Quick-receives |
+| Lots in quarantine | `release_quarantine` | Quarantine |
+| Batch numbers of standing recalls still to pull | `recalls` | Recalls |
+| Enrolled counters, and those with no sync (or, never synced, enrolled) for more than `monitoring.unsynced_max_hours`; none counts as behind while the store is unpaid | `devices` | Devices |
+| Controlled medicines never counted, by name (STK-7, Q-245), with links to Prescriptions, Controlled register and Substitutions | role `qp`, `manager` or `owner`, always (PRM-5) | Controlled register |
+
+It never shows profit or cost (Q-258) or any patient detail (SAF-5). A user with none of these, by default a cashier, sees a note that their work is at the counter.
+
 ## 20. Not in this contract
 
 - Users, sessions and device tokens: slice 2 (TEN). `created_by_user_id` references the users table defined there.
