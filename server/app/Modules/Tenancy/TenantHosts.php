@@ -7,6 +7,9 @@ use Illuminate\Database\DatabaseManager;
 /** Maps {slug}.<product domain> to a tenant (TEN-4, Q-028). */
 final class TenantHosts
 {
+    /** The Netrex panel's own subdomain, never a store's (PRM-4, Q-254). */
+    public const NETREX = 'netrex';
+
     private const SLUG = '/^[a-z0-9-]{3,30}$/';
 
     public function __construct(private readonly DatabaseManager $db) {}
@@ -22,9 +25,14 @@ final class TenantHosts
         return $this->tenantIdForSlug(substr($host, 0, -strlen($suffix)));
     }
 
+    public static function netrexHost(): string
+    {
+        return self::NETREX.'.'.config('tenancy.product_domain');
+    }
+
     public function tenantIdForSlug(string $slug): ?int
     {
-        if (! preg_match(self::SLUG, $slug)) {
+        if ($slug === self::NETREX || ! preg_match(self::SLUG, $slug)) {
             return null;
         }
 

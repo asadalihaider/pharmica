@@ -44,6 +44,9 @@ final class StoreProvisioning
         if (! self::validSlug($slug)) {
             throw new InvalidArgumentException('The slug must be 3 to 30 characters: lower-case letters, digits and hyphens.');
         }
+        if ($slug === TenantHosts::NETREX) {
+            throw new InvalidArgumentException("The slug '{$slug}' is reserved for Netrex.");
+        }
         if (trim($branchCode) === '' || $branchCode !== trim($branchCode)) {
             throw new InvalidArgumentException('The branch code must not be empty or have surrounding spaces.');
         }
