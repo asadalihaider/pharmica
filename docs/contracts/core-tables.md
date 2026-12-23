@@ -1117,9 +1117,28 @@ Global, not tenant-owned and without row-level security; read-only to the applic
 | `password_hash` | text | no | PRM-4 |
 | `role` | text, `CHECK IN ('support','super_admin')` | no | PRM-1 |
 | `disabled_at` | timestamptz | yes | PRM-4 |
+| `app_code_secret` | text | yes | PRM-4 (Q-254; the authenticator-app secret, encrypted by the application with `APP_KEY`; null until set up, and after a reset) |
 | `created_at` | timestamptz | no | PRM-4 |
 
 - Created by `staff:create` and disabled by `staff:disable`, operator commands run as the owner role. Super admin has no business-data screens; it enters a store, or reads its audit trail, only through a grant, as support does.
+
+### The Netrex panel (slice 23; Q-253 to Q-256)
+
+A second Filament panel for Netrex staff, only on the host `netrex.<product domain>`; every other host answers 404 for it, and that host answers 404 for a store's back office. The slug `netrex` cannot be given to a store. It adds no table and no API endpoint.
+
+- **Sign-in:** a `staff_users` email and password, then a code from an authenticator app. A staff member with no `app_code_secret` can reach only the page that sets it up. A super admin clears a lost phone's secret in the panel, or `staff:reset-code --email --staff` does. A disabled staff member's session ends at their next request. Sign-ins and failed sign-ins go to the application log, since they belong to no store.
+- **Writing:** the panel calls the same services as the operator commands, on the owner connection (Q-253). Every action checks the staff member again in `staff_users` (enabled, and the role below) and writes the same audit event as its command, with `staff_user_id` and a null `server_login`. A refused action on a known store is a `refused` event, as for commands (Q-193).
+
+| Screen | Support | Super admin | Command it matches |
+|---|---|---|---|
+| Stores: slug, name, paid-through date, billing state, activity summary, support access open until | see | see | |
+| Create a store; paid-through date; activity summary | no | yes | `tenants:create`, `tenants:paid-through`, `tenant:activity-summary` |
+| Linking queue; add a concept; link a product; link a provisional item; a store's unlinked products | yes | yes | `catalog:queue`, `concepts:create`, `catalog:link`, `catalog:link-provisional`, `catalog:unlinked` |
+| Catalog import; classification worksheet out and in | no | yes | `catalog:import`, `concepts:worksheet`, `concepts:classify` |
+| A store's audit trail, only while the store has an active support grant; each reading is an `audit.view` event | yes | yes | `audit:trail` |
+| Staff accounts: list, create, disable, reset the code | no | yes | `staff:create`, `staff:disable`, `staff:reset-code` |
+
+The panel shows no other store data: a staff member opens a store's back office on the store's own address, under a grant, as before. PINs and enrolment codes stay in the store's back office and on commands.
 
 ### `support_grants`
 

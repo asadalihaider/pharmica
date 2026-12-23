@@ -2412,3 +2412,55 @@ Built 2026-12-22. Server Feature suite 656 passed, shell 194, counter 118; Pint,
 - Not covered: the salt data itself. Substitutes appear only once brands are linked to concepts and the pharmacist's worksheet is imported.
 
 Owner's dev test: passed 2026-12-22. Steps: runbook-mac-herd section 9, "Trying substitutes".
+
+### Slice 23: Super admin panel (PRM-4, AUD-1; Q-253 to Q-256)
+
+Branch: `slice-23-super-admin-panel`, base commit 7febf07 (main after PR #35). Built in the main session (Q-157). Brought forward from "after pilots" by the owner, 2026-12-23.
+
+#### What the survey found
+
+- Everything Netrex does is an operator command run as the owner role, with the staff member checked by `OperatorStaff` (Q-193). The services behind them can be called by a panel unchanged, except that three commands write their audit events themselves.
+- The Livewire update route runs every request inside a store's tenant transaction, so a panel on a host that is no store would get 404.
+- The audit trail reader (`AuditViewer`) already needs an active grant and logs each reading.
+- Filament's authenticator-app sign-in is installed with its packages; no dependency is added.
+
+Q-253 to Q-256 answered (a) by the owner, 2026-12-23.
+
+#### Plan
+
+- **Contracts:** core-tables.md section 19f: `staff_users.app_code_secret` and "The Netrex panel".
+- **Migration `000043`:** the column.
+- **Support:** `Staff` model and `staff` guard; `OperatorStaff::beginPanel`; `NetrexDesk`, the one service the panel's screens call, which checks the staff member and role for each action; `staff:reset-code`.
+- **Tenancy:** `StoreOperations` holds the three store changes with their audit events, for the commands and the panel; the slug `netrex` is reserved.
+- **Panel:** host and session middleware; Stores, Linking, Catalog files, Audit trail and Staff screens.
+
+#### Test list
+
+`tests/Feature/Support/NetrexPanelTest.php` (sign-in and hosts):
+- `test_PRM_4_panel_only_on_the_netrex_host`
+- `test_PRM_4_slug_netrex_is_reserved`
+- `test_PRM_4_sign_in_needs_password_then_app_code`
+- `test_PRM_4_staff_without_a_code_can_only_set_one_up`
+- `test_PRM_4_disabled_staff_session_ends`
+- `test_PRM_4_store_user_cannot_enter_the_panel`
+- `test_PRM_4_staff_session_does_not_open_a_store`
+- `test_PRM_4_app_code_secret_is_stored_encrypted`
+- `test_PRM_4_reset_code_needs_a_super_admin`
+
+`tests/Feature/Support/NetrexDeskTest.php` (what each role may do):
+- `test_PRM_4_support_cannot_do_super_admin_work`
+- `test_PRM_4_role_and_disabling_are_checked_on_every_action`
+- `test_AUD_1_panel_changes_write_the_same_events_as_commands`
+- `test_AUD_1_refused_panel_change_is_logged_in_the_store_trail`
+- `test_PRM_4_store_list_shows_account_data_only`
+- `test_PRM_4_super_admin_cannot_disable_themself`
+- `test_CAT_3_panel_links_and_records_the_staff_member`
+
+`tests/Feature/Support/NetrexScreensTest.php`:
+- `test_PRM_4_stores_screen_lists_and_changes_stores`
+- `test_PRM_4_support_sees_no_super_admin_screens_or_actions`
+- `test_PRM_4_staff_screen_creates_disables_and_resets`
+- `test_CAT_3_linking_screen_works_the_queue`
+- `test_CAT_2_worksheet_downloads_and_imports`
+- `test_CAT_1_catalog_file_imports`
+- `test_AUD_1_trail_only_under_an_active_grant_and_each_reading_logged`

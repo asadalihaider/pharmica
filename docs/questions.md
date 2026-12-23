@@ -1686,3 +1686,35 @@ Options (Claude). Recommended first.
 (c) As (a), for exchanges too: a new return version as well.
 Answer (owner, 2026-12-22): (a).
 Status: answered 2026-12-22 by the owner.
+
+## Q-253 PRM-4, TEN-1: how the Netrex panel writes (slice 23)
+Question (Claude, slice 23, 2026-12-23): creating a store, setting its paid-through date, staff accounts and catalog linking all need the owner role; the application role cannot do them. So far only operator commands use that role, never a web request. Neither role bypasses row-level security.
+Options (Claude). Recommended first.
+(a) The panel calls the same services as the commands, on the owner connection, only after a staff member has signed in and only on the panel's own host. No new database role. Known cost: the web server process then uses a role that can also change the schema, so a serious hole in the panel would reach further. Its password is already in the server's `.env`.
+(b) A third database role, `pharmica_netrex`, with only the grants the panel needs. A hole reaches less; adds a role, a password and a grant list to keep up to date, and changes the server bootstrap.
+Answer (owner, 2026-12-23): (a).
+Status: answered 2026-12-23 by the owner.
+
+## Q-254 PRM-4: where Netrex staff sign in to the panel, and how (slice 23)
+Question (Claude, slice 23, 2026-12-23): `staff_users` has an email and a password only. The panel controls every store, and will be reachable from the internet.
+Options (Claude). Recommended first.
+(a) Its own address, `netrex.<product domain>`, with its own sign-in, separate from the stores'; the slug `netrex` can no longer be given to a store. After the password, a code from an authenticator app, set up at the first sign-in and required for everyone. Filament has this built in and its packages are already installed; it needs one new encrypted column for the secret on `staff_users`. A lost phone is reset by a super admin, or by an operator command.
+(b) As (a), with the password only.
+Answer (owner, 2026-12-23): (a).
+Status: answered 2026-12-23 by the owner.
+
+## Q-255 PRM-4, CAT-2, CAT-3, AUD-1: what the panel has in this slice (slice 23)
+Question (Claude, slice 23, 2026-12-23): slices.md says "Filament screens for Netrex staff, including a tenant's audit trail", without a list.
+Options (Claude). Recommended first.
+(a) Everything Netrex does by command today: stores (list, create, paid-through date, activity summary, whether support access is open), staff accounts, the audit trail under a grant, catalog import, concepts, the linking queue, and the classification worksheet out and in. Not included: PINs and enrolment codes, which are set inside the store. The commands stay.
+(b) Stores, staff accounts and the audit trail only; catalog work stays on commands.
+Answer (owner, 2026-12-23): (a).
+Status: answered 2026-12-23 by the owner.
+
+## Q-256 PRM-1, PRM-4: what a support account may do in the panel (slice 23)
+Question (Claude, slice 23, 2026-12-23): by command, any enabled staff member can create a store or change its paid-through date; only the staff commands need a super admin.
+Options (Claude). Recommended first.
+(a) Support sees the store list, does the catalog linking work, and reads an audit trail under a grant. Only a super admin creates stores, changes billing or the activity summary, manages staff, and imports the catalog or classifications. The commands keep their present checks.
+(b) As the commands: support does everything except staff accounts.
+Answer (owner, 2026-12-23): (a).
+Status: answered 2026-12-23 by the owner.
