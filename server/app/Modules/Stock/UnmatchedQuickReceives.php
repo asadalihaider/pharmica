@@ -14,6 +14,22 @@ final class UnmatchedQuickReceives
 {
     public const HOURS = 48;
 
+    /** The branch's quick-receives past the 48 hours and still unmatched, flagged or not yet (Q-259). */
+    public function waiting(int $branchId): int
+    {
+        return (int) DB::selectOne(
+            'select count(*) as n from quick_receives q
+             where q.branch_id = ?
+               and q.received_at <= now() - make_interval(hours => ?)
+               and exists (
+                   select 1 from quick_receive_lines l
+                   where l.tenant_id = q.tenant_id and l.quick_receive_id = q.id
+                     and not exists (select 1 from supplier_invoice_lines s where s.tenant_id = l.tenant_id and s.quick_receive_line_id = l.id)
+               )',
+            [$branchId, self::HOURS],
+        )->n;
+    }
+
     /** @return int how many quick-receives were flagged */
     public function flag(): int
     {
