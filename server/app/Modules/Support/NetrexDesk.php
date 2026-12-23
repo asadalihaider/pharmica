@@ -47,7 +47,18 @@ final class NetrexDesk
         private readonly TenantTransaction $transaction,
         private readonly SupportAccess $support,
         private readonly StoreBilling $billing,
+        private readonly NetrexDashboard $dashboard,
     ) {}
+
+    /**
+     * The super admin's figures across stores (Q-257): see NetrexDashboard.
+     *
+     * @return array{stores: array<string, int>, payments: list<array<string, mixed>>, counters: array<string, int>, catalog: array<string, int>, attention: list<string>}
+     */
+    public function dashboard(Staff $by): array
+    {
+        return $this->as($by, 'dashboard', fn (): array => $this->dashboard->figures($this->storeRows()), superAdmin: true, log: false);
+    }
 
     // Stores.
 
@@ -58,7 +69,13 @@ final class NetrexDesk
      */
     public function stores(Staff $by): array
     {
-        return $this->as($by, 'stores', fn (): array => array_map(
+        return $this->as($by, 'stores', fn (): array => $this->storeRows(), log: false);
+    }
+
+    /** @return list<array<string, mixed>> stores() */
+    private function storeRows(): array
+    {
+        return array_map(
             fn (object $t): array => $this->transaction->run(new TenantContext(tenantId: (int) $t->id, role: ''), function () use ($t): array {
                 $grant = $this->support->activeGrant();
 
@@ -74,7 +91,7 @@ final class NetrexDesk
             }),
             // The owner role sees every tenants row, and only that table's (policy slug_lookup).
             DB::connection(StoreProvisioning::CONNECTION)->select('select id, slug, name, paid_through_date, activity_summary from tenants order by slug'),
-        ), log: false);
+        );
     }
 
     public function createStore(Staff $by, string $slug, string $branchCode, string $ownerEmail, string $password, ?string $name): int
