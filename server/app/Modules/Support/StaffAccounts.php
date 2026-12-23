@@ -3,14 +3,16 @@
 namespace App\Modules\Support;
 
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use InvalidArgumentException;
+use SensitiveParameter;
 
 /**
  * Netrex staff accounts (PRM-1, PRM-4, Q-187; core-tables.md section 19f `staff_users`): global,
- * made and disabled only by operator commands run as the owner role. The application role can only
- * read them, to check a staff sign-in under a store's grant.
+ * changed only as the owner role, by operator commands and the Netrex panel (Q-253). The application
+ * role can only read them, to check a staff sign-in.
  */
 final class StaffAccounts
 {
@@ -58,6 +60,40 @@ final class StaffAccounts
     {
         $changed = DB::connection(self::CONNECTION)->update(
             'update staff_users set disabled_at = coalesce(disabled_at, now()) where email = ?',
+            [strtolower(trim($email))],
+        );
+        if ($changed !== 1) {
+            throw new InvalidArgumentException("No staff account has the email [{$email}].");
+        }
+    }
+
+    /**
+     * Every staff account, enabled ones first.
+     *
+     * @return list<object{id: int, email: string, name: string, role: string, disabled: bool, has_app_code: bool}>
+     */
+    public function list(): array
+    {
+        return DB::connection(self::CONNECTION)->select(
+            'select id, email, name, role, disabled_at is not null as disabled, app_code_secret is not null as has_app_code
+             from staff_users order by disabled_at is not null, lower(name), id',
+        );
+    }
+
+    /** Stores the authenticator-app secret encrypted, or clears it (Q-254). */
+    public function saveAppCode(int $id, #[SensitiveParameter] ?string $secret): void
+    {
+        DB::connection(self::CONNECTION)->update(
+            'update staff_users set app_code_secret = ? where id = ?',
+            [$secret === null ? null : Crypt::encryptString($secret), $id],
+        );
+    }
+
+    /** @throws InvalidArgumentException no such staff account */
+    public function resetAppCode(string $email): void
+    {
+        $changed = DB::connection(self::CONNECTION)->update(
+            'update staff_users set app_code_secret = null where email = ?',
             [strtolower(trim($email))],
         );
         if ($changed !== 1) {

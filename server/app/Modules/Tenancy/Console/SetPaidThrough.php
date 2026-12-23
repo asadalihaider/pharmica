@@ -2,10 +2,8 @@
 
 namespace App\Modules\Tenancy\Console;
 
-use App\Modules\Audit\Audit;
 use App\Modules\Support\Console\RunsAsStaff;
-use App\Modules\Tenancy\StoreProvisioning;
-use App\Modules\Tenancy\TenantContext;
+use App\Modules\Tenancy\StoreOperations;
 use App\Modules\Tenancy\TenantHosts;
 use Illuminate\Console\Command;
 use InvalidArgumentException;
@@ -25,13 +23,13 @@ final class SetPaidThrough extends Command
 
     protected $description = "Set a store's paid-through date (licence lease end) as the owner role";
 
-    public function handle(StoreProvisioning $stores, TenantHosts $hosts, Audit $audit): int
+    public function handle(StoreOperations $stores, TenantHosts $hosts): int
     {
         $slug = (string) $this->argument('slug');
         $date = (string) $this->argument('date');
         $tenantId = $hosts->tenantIdForSlug($slug);
 
-        return $this->asStaff('paid_through', $tenantId, function () use ($stores, $audit, $slug, $date, $tenantId): int {
+        return $this->asStaff('paid_through', $tenantId, function () use ($stores, $slug, $date): int {
             try {
                 $stores->setPaidThrough($slug, $date);
             } catch (InvalidArgumentException $e) {
@@ -40,9 +38,6 @@ final class SetPaidThrough extends Command
                 return self::FAILURE;
             }
 
-            if ($tenantId !== null) {
-                $audit->outside('netrex.paid_through', 'tenant', $tenantId, after: ['paid_through_date' => $date], context: new TenantContext(tenantId: $tenantId, role: ''));
-            }
             $this->info("Store {$slug} is paid through {$date}.");
 
             return self::SUCCESS;

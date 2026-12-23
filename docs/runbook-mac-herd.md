@@ -274,6 +274,37 @@ In the back office (menu group **Setup**):
 4. **Opening stock** is its own menu item (no group); stock counts are under **Stock**; suppliers,
    purchase invoices and quick-receives under **Receiving**.
 
+## 10a. The Netrex panel (slice 23)
+
+For Netrex staff only, at `http://netrex.pharmica.test`. Herd serves it as it does the stores'
+addresses. It does the same work as the operator commands with `--staff`, which all still work.
+
+The first staff account is made by command; a super admin adds the rest in the panel:
+
+```sh
+php artisan staff:create --email=you@netrex.pk --name="Your Name" --role=super_admin
+```
+
+If you already have one, use it (a second one needs `--staff=<super admin's email>`).
+
+1. **Sign in** with the staff email and password. The first time, scan the QR code with an
+   authenticator app and enter its code. Every later sign-in asks for a code. A super admin lands
+   on the **Dashboard**: stores by billing state, counters, catalog work waiting, what needs
+   attention and the payments due next. After step 2, its figures follow the dates you set.
+2. **Stores:** the ⋮ menu sets the paid-through date and the activity summary. **New store** makes
+   one: sign in to it at its own address with the owner's email and password.
+3. **Audit trail:** choose a store and press **Show**: it is refused while support access is closed.
+   As that store's owner, give access on **Setup > Support access**, then press **Show** again.
+   End the access: **Show** is refused again.
+4. **Linking queue:** link a product to a concept; it leaves the queue.
+5. **Catalog files:** download the worksheet.
+6. **Staff:** add a support account and sign in as it in a private window: it sees Stores, Linking
+   queue and Audit trail only, and cannot change a store. Then disable it: its next click goes to
+   the sign-in page.
+
+A lost phone: **Staff > Reset app code**, or, for the only super admin,
+`php artisan staff:reset-code --email=you@netrex.pk --staff=you@netrex.pk`.
+
 ## 11. Enrol the POS
 
 1. In **Setup → Devices**, choose **Enrolment code**, the branch (a manager may choose only their

@@ -2412,3 +2412,77 @@ Built 2026-12-22. Server Feature suite 656 passed, shell 194, counter 118; Pint,
 - Not covered: the salt data itself. Substitutes appear only once brands are linked to concepts and the pharmacist's worksheet is imported.
 
 Owner's dev test: passed 2026-12-22. Steps: runbook-mac-herd section 9, "Trying substitutes".
+
+### Slice 23: Super admin panel (PRM-4, AUD-1; Q-253 to Q-256)
+
+Branch: `slice-23-super-admin-panel`, base commit 7febf07 (main after PR #35). Built in the main session (Q-157). Brought forward from "after pilots" by the owner, 2026-12-23.
+
+#### What the survey found
+
+- Everything Netrex does is an operator command run as the owner role, with the staff member checked by `OperatorStaff` (Q-193). The services behind them can be called by a panel unchanged, except that three commands write their audit events themselves.
+- The Livewire update route runs every request inside a store's tenant transaction, so a panel on a host that is no store would get 404.
+- The audit trail reader (`AuditViewer`) already needs an active grant and logs each reading.
+- Filament's authenticator-app sign-in is installed with its packages; no dependency is added.
+
+Q-253 to Q-256 answered (a) by the owner, 2026-12-23.
+
+#### Plan
+
+- **Contracts:** core-tables.md section 19f: `staff_users.app_code_secret` and "The Netrex panel".
+- **Migration `000043`:** the column.
+- **Support:** `Staff` model and `staff` guard; `OperatorStaff::beginPanel`; `NetrexDesk`, the one service the panel's screens call, which checks the staff member and role for each action; `staff:reset-code`.
+- **Tenancy:** `StoreOperations` holds the three store changes with their audit events, for the commands and the panel; the slug `netrex` is reserved.
+- **Panel:** host and session middleware; Stores, Linking, Catalog files, Audit trail and Staff screens.
+
+#### Test list
+
+`tests/Feature/Support/NetrexPanelTest.php` (sign-in and hosts):
+- `test_PRM_4_panel_only_on_the_netrex_host`
+- `test_PRM_4_slug_netrex_is_reserved`
+- `test_PRM_4_sign_in_needs_password_then_app_code`
+- `test_PRM_4_sign_in_form_posts_on_the_netrex_host`
+- `test_PRM_4_staff_without_a_code_can_only_set_one_up`
+- `test_PRM_4_disabled_staff_session_ends`
+- `test_PRM_4_store_user_cannot_enter_the_panel`
+- `test_PRM_4_staff_session_does_not_open_a_store`
+- `test_PRM_4_app_code_secret_is_stored_encrypted`
+- `test_PRM_4_reset_code_needs_a_super_admin`
+
+`tests/Feature/Support/NetrexDeskTest.php` (what each role may do):
+- `test_PRM_4_support_cannot_do_super_admin_work`
+- `test_PRM_4_role_and_disabling_are_checked_on_every_action`
+- `test_AUD_1_panel_changes_write_the_same_events_as_commands`
+- `test_AUD_1_refused_panel_change_is_logged_in_the_store_trail`
+- `test_PRM_4_store_list_shows_account_data_only`
+- `test_PRM_4_super_admin_cannot_disable_themself`
+- `test_CAT_3_panel_links_and_records_the_staff_member`
+
+`tests/Feature/Support/NetrexScreensTest.php`:
+- `test_PRM_4_stores_screen_lists_and_changes_stores`
+- `test_PRM_4_support_sees_no_super_admin_screens_or_actions`
+- `test_PRM_4_staff_screen_creates_disables_and_resets`
+- `test_CAT_3_linking_screen_works_the_queue`
+- `test_CAT_2_worksheet_downloads_and_imports`
+- `test_CAT_1_catalog_file_imports`
+- `test_AUD_1_trail_only_under_an_active_grant_and_each_reading_logged`
+
+`tests/Feature/Support/NetrexDashboardTest.php` (added after the owner's first dev test, Q-257):
+- `test_PRM_4_dashboard_counts_stores_by_billing_and_lists_payments_due`
+- `test_REC_5_dashboard_counts_counters_and_those_not_syncing`
+- `test_CAT_3_dashboard_counts_catalog_work_waiting`
+- `test_REC_5_dashboard_shows_failures_without_hiding_them_from_the_monitor`
+- `test_PRM_4_dashboard_is_the_super_admins_first_page_only`
+
+#### Result
+
+Built 2026-12-23. Server Feature suite 685 tests passed (run in parallel parts; the incremental-sync tests that the parallel run disturbs passed when run alone); Pint, `rules:check` and migration checksums clean. Migration `000043`. No dependency added. Nothing changed in `pos/`, so its tests were not run.
+
+- The suite was run in four parts at once, each on its own database. Eight incremental-sync tests failed that way and passed when their classes ran alone: the sync cursor is `pg_snapshot_xmin`, which waits for open transactions anywhere on the PostgreSQL server, other databases included. Run the sync tests with nothing else on the server.
+- The sign-in, the code setup and all five screens were also opened in a browser on a throwaway database.
+- A super admin cannot disable their own account in the panel, so the last one is not locked out by a slip. The command still allows it.
+- Test fix 1: the home page only forwards to Stores, so it is not in the list of pages a staff member without a code is kept from; the unlinked count is read from its notification; the worksheet's blank row has one comma more than the test had.
+- Not in the panel: `audit:verify` and `monitor:check` stay commands. There is no way to change a staff password yet, by command or in the panel: disable the account and make a new one with another email.
+- Known cost: the Stores screen reads each store in its own tenant transaction, which is fine for the pilots and would need another way at hundreds of stores.
+- Deploy: `netrex.<product domain>` needs DNS and a certificate, as each store's address does (slice 16b).
+
+Owner's dev test: passed 2026-12-23, the dashboard asked for after the first round (Q-257) included. Steps: runbook-mac-herd section 10a.

@@ -2,10 +2,9 @@
 
 namespace App\Modules\Tenancy\Console;
 
-use App\Modules\Audit\Audit;
 use App\Modules\Support\Console\RunsAsStaff;
+use App\Modules\Tenancy\StoreOperations;
 use App\Modules\Tenancy\StoreProvisioning;
-use App\Modules\Tenancy\TenantContext;
 use Illuminate\Console\Command;
 use InvalidArgumentException;
 
@@ -28,7 +27,7 @@ final class CreateTenant extends Command
 
     protected $description = 'Create a store (tenant, legal entity, branch and first owner) as the owner role';
 
-    public function handle(StoreProvisioning $stores, Audit $audit): int
+    public function handle(StoreOperations $stores): int
     {
         $slug = (string) $this->argument('slug');
 
@@ -38,23 +37,22 @@ final class CreateTenant extends Command
             return self::FAILURE;
         }
 
-        return $this->asStaff('tenant_create', null, fn (): int => $this->create($stores, $audit, $slug));
+        return $this->asStaff('tenant_create', null, fn (): int => $this->create($stores, $slug));
     }
 
-    private function create(StoreProvisioning $stores, Audit $audit, string $slug): int
+    private function create(StoreOperations $stores, string $slug): int
     {
         $password = $this->option('password') ?? $this->secret("Password for the owner of {$slug}");
 
         try {
             $name = $this->option('name');
-            $tenantId = $stores->createTenant($slug, (string) $this->argument('branch-code'), (string) $this->argument('owner-email'), (string) $password, is_string($name) ? $name : null);
+            $tenantId = $stores->create($slug, (string) $this->argument('branch-code'), (string) $this->argument('owner-email'), (string) $password, is_string($name) ? $name : null);
         } catch (InvalidArgumentException $e) {
             $this->error($e->getMessage());
 
             return self::FAILURE;
         }
 
-        $audit->outside('netrex.tenant_create', 'tenant', $tenantId, after: ['slug' => $slug, 'branch_code' => (string) $this->argument('branch-code'), 'owner_email' => (string) $this->argument('owner-email')], context: new TenantContext(tenantId: $tenantId, role: ''));
         $this->info("Created store {$slug} (tenant {$tenantId}) with branch {$this->argument('branch-code')} and owner {$this->argument('owner-email')}.");
         $this->line('Back office: '.$slug.'.'.config('tenancy.product_domain').'/admin');
 
