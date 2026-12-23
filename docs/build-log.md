@@ -2485,4 +2485,4 @@ Built 2026-12-23. Server Feature suite 685 tests passed (run in parallel parts; 
 - Known cost: the Stores screen reads each store in its own tenant transaction, which is fine for the pilots and would need another way at hundreds of stores.
 - Deploy: `netrex.<product domain>` needs DNS and a certificate, as each store's address does (slice 16b).
 
-Owner's dev test: the panel passed 2026-12-23; the dashboard asked for after it (Q-257) is pending. Steps: runbook-mac-herd section 10a.
+Owner's dev test: passed 2026-12-23, the dashboard asked for after the first round (Q-257) included. Steps: runbook-mac-herd section 10a.
