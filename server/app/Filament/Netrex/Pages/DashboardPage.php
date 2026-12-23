@@ -64,7 +64,11 @@ class DashboardPage extends Page
             self::stats([
                 self::warn(
                     Stat::make('Counters', $f['counters']['enrolled'])
-                        ->description($f['counters']['not_syncing'] === 0 ? 'All syncing' : "{$f['counters']['not_syncing']} not synced for ".config('monitoring.unsynced_max_hours').' hours'),
+                        ->description(match (true) {
+                            $f['counters']['enrolled'] === 0 => 'None enrolled yet',
+                            $f['counters']['not_syncing'] === 0 => 'None behind on syncing',
+                            default => "{$f['counters']['not_syncing']} not synced for ".config('monitoring.unsynced_max_hours').' hours',
+                        }),
                     $f['counters']['not_syncing'], 'warning',
                 ),
                 self::warn(
