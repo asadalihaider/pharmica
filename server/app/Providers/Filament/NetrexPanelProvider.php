@@ -5,6 +5,7 @@ namespace App\Providers\Filament;
 use App\Filament\Netrex\Pages\AuditTrailPage;
 use App\Filament\Netrex\Pages\Auth\Login;
 use App\Filament\Netrex\Pages\CatalogFilesPage;
+use App\Filament\Netrex\Pages\DashboardPage;
 use App\Filament\Netrex\Pages\LinkingPage;
 use App\Filament\Netrex\Pages\StaffPage;
 use App\Filament\Netrex\Pages\StoresPage;
@@ -46,6 +47,7 @@ class NetrexPanelProvider extends PanelProvider
             ->maxContentWidth(Width::Full)
             ->colors(['primary' => Color::Indigo]) // told apart from a store's back office at a glance
             ->pages([
+                DashboardPage::class, // super admin only (Q-257)
                 StoresPage::class,
                 LinkingPage::class,
                 AuditTrailPage::class,
