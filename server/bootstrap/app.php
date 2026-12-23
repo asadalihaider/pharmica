@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\DeviceContext;
 use App\Http\Middleware\TenantWebContext;
+use App\Http\Middleware\WebContext;
 use App\Modules\Monitoring\DatabaseErrors;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -20,12 +21,14 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'tenant.web' => TenantWebContext::class,
+            'web.context' => WebContext::class,
             'tenant.device' => DeviceContext::class,
         ]);
 
         // The tenant transaction opens after the session starts and before any
         // authentication middleware loads the user (TEN-2).
         $middleware->appendToPriorityList(StartSession::class, TenantWebContext::class);
+        $middleware->appendToPriorityList(StartSession::class, WebContext::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // A database error's message holds the row's values: log it without them (SAF-5).

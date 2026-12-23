@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Support\Models\Staff;
 use App\Modules\Tenancy\Models\User;
 
 return [
@@ -16,12 +17,22 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
+
+        // Netrex staff, only in the Netrex panel on its own host (PRM-4, Q-254).
+        'staff' => [
+            'driver' => 'session',
+            'provider' => 'staff',
+        ],
     ],
 
     'providers' => [
         'users' => [
             'driver' => 'eloquent',
             'model' => User::class,
+        ],
+        'staff' => [
+            'driver' => 'eloquent',
+            'model' => Staff::class,
         ],
     ],
 

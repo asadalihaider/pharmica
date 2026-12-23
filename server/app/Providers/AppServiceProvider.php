@@ -28,6 +28,7 @@ use App\Modules\Stock\Console\RecomputeBalances;
 use App\Modules\Support\Console\CreateStaff;
 use App\Modules\Support\Console\DisableStaff;
 use App\Modules\Support\Console\ResetStaffCode;
+use App\Modules\Support\Models\Staff;
 use App\Modules\Support\OperatorStaff;
 use App\Modules\Tenancy\Console\CreateTenant;
 use App\Modules\Tenancy\Console\SetActivitySummary;
@@ -43,6 +44,7 @@ use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
@@ -87,7 +89,7 @@ class AppServiceProvider extends ServiceProvider
         // Once the session user is known, bind them to the tenant transaction and set their role (TEN-2).
         // A disabled user is never bound: TenantWebContext ends their session instead (Q-119).
         Event::listen(Authenticated::class, function (Authenticated $event): void {
-            if (! ($event->user instanceof User && $event->user->isDisabled())) {
+            if ($event->user instanceof User && ! $event->user->isDisabled()) {
                 $this->app->make(TenantTransaction::class)->bindUser($event->user);
             }
         });
@@ -96,9 +98,22 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(Login::class, fn (Login $event) => $this->app->make(SignIns::class)->signedIn($event));
         Event::listen(Failed::class, fn (Failed $event) => $this->app->make(SignIns::class)->failed($event));
 
-        // Livewire form posts (the Filament login) run inside the tenant transaction too,
+        // Sign-ins to the Netrex panel belong to no store, so they go to the application log (Q-254).
+        Event::listen(Login::class, function (Login $event): void {
+            if ($event->user instanceof Staff) {
+                Log::info('Netrex panel sign-in', ['staff_user_id' => $event->user->id]);
+            }
+        });
+        Event::listen(Failed::class, function (Failed $event): void {
+            if ($event->guard === 'staff') {
+                Log::warning('Netrex panel sign-in failed', ['staff_user_id' => $event->user?->getAuthIdentifier(), 'email' => mb_substr((string) ($event->credentials['email'] ?? ''), 0, 254)]);
+            }
+        });
+
+        // Livewire form posts (the Filament login) run inside the tenant transaction too, or on the
+        // Netrex panel's host in its own context (WebContext),
         // as real route middleware rather than Livewire's re-applied "persistent" middleware.
-        Livewire::setUpdateRoute(fn ($handle, $path) => Route::post($path, $handle)->middleware(['web', 'tenant.web']));
+        Livewire::setUpdateRoute(fn ($handle, $path) => Route::post($path, $handle)->middleware(['web', 'web.context']));
 
         if ($this->app->runningInConsole()) {
             $this->commands([CheckRules::class, MigrationChecksumsCommand::class, SweepInbox::class, RecomputeBalances::class, ReconcileNightly::class, FlagUnmatchedQuickReceives::class, CreateEnrolmentCode::class, SetCashierPin::class, CreateTenant::class, SetPaidThrough::class, ImportCatalog::class, CreateStaff::class, DisableStaff::class, ResetStaffCode::class, ChainAudit::class, VerifyAudit::class, AuditTrail::class, SetActivitySummary::class, MonitorCheck::class, CreateConcept::class, LinkProduct::class, LinkProvisional::class, ShowQueue::class, ListUnlinked::class, WriteWorksheet::class, ClassifyConcepts::class]);
