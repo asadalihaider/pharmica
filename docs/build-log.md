@@ -2522,3 +2522,14 @@ Q-258 to Q-260 answered (a) by the owner, 2026-12-23.
 - `test_TEN_2_dashboard_shows_no_other_store`
 - `test_PRM_1_dashboard_page_for_each_role`
 - `test_PRM_5_support_sees_no_prescription_section`
+
+#### Result
+
+Built 2026-12-23. Server Feature suite 698 passed; Pint, `rules:check` and migration checksums clean. No migration, column, endpoint or dependency. Nothing changed in `pos/`, so its tests were not run.
+
+- Checked in a browser on a throwaway database as manager, QP and cashier; every link opens, and it fits a phone.
+- `LeaseWarnings::notSyncing` now holds the count of counters behind, used by the Netrex dashboard too.
+- The Quarantine page lists the whole store's lots, the dashboard the user's branch only. The same thing while stores have one branch (deferred.md).
+- Known cost: the page works out the whole Stock screen and two daily reports at each opening. Not measured on a large store.
+
+Owner's dev test: pending. Steps: runbook-mac-herd section 10, "Trying the store dashboard".

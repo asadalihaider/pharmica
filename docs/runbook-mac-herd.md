@@ -274,6 +274,22 @@ In the back office (menu group **Setup**):
 4. **Opening stock** is its own menu item (no group); stock counts are under **Stock**; suppliers,
    purchase invoices and quick-receives under **Receiving**.
 
+### Trying the store dashboard
+
+`/admin` opens on the **Dashboard** (Q-258 to Q-260). No migration is needed.
+
+1. Sign in as the owner. **Sales and dues** shows net takings today and yesterday, the khata owed to
+   the store and what is owed to distributors. Click each: the page it opens shows the same figure.
+2. **Work waiting** shows stock out, negative, expiring and never counted, deliveries without an
+   invoice, quarantine, recalled batches, counters not syncing and reconciliation differences.
+   Click two or three and compare. Make a sale on the counter, let it sync and reload: today's
+   figures change.
+3. Sign in as a cashier in a private window: only a note that their work is at the counter.
+4. Sign in as a QP: only controlled medicines never counted, and links to Prescriptions, Controlled
+   register and Substitutions.
+5. As the owner, on **Setup > Permissions**, give cashiers **Recalls**. The cashier's dashboard now
+   shows recalled batches and nothing else. Take it back afterwards.
+
 ## 10a. The Netrex panel (slice 23)
 
 For Netrex staff only, at `http://netrex.pharmica.test`. Herd serves it as it does the stores'
