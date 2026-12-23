@@ -2532,4 +2532,4 @@ Built 2026-12-23. Server Feature suite 698 passed; Pint, `rules:check` and migra
 - The Quarantine page lists the whole store's lots, the dashboard the user's branch only. The same thing while stores have one branch (deferred.md).
 - Known cost: the page works out the whole Stock screen and two daily reports at each opening. Not measured on a large store.
 
-Owner's dev test: pending. Steps: runbook-mac-herd section 10, "Trying the store dashboard".
+Owner's dev test: passed 2026-12-23. Steps: runbook-mac-herd section 10, "Trying the store dashboard".
