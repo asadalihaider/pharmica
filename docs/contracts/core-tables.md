@@ -667,6 +667,8 @@ Primary key `(tenant_id, id)`; unique `(tenant_id, document_id)`.
 | `counted_units` | bigint, `CHECK (>= 0)` | no | STK-7, STK-10 |
 | `ledger_units` | bigint | no | STK-10 (saleable quantity when posted) |
 | `first_count` | boolean | no | STK-7 (true: the product was uncounted and this count set its opening stock) |
+| `rate_amount_paisa` | bigint | yes | STK-7, ACC-2 (Q-265; the rate a first count valued its units at, for `rate_units` base units; null for a later count) |
+| `rate_units` | integer, `CHECK (> 0)` | yes | STK-7, ACC-2 (Q-265; set whenever `rate_amount_paisa` is) |
 
 Primary key `(tenant_id, stock_count_id, product_id)`.
 
@@ -1014,7 +1016,7 @@ Insert-only. One run per branch each night, or when the owner runs it (ACC-2, Q-
 The checks, per branch:
 
 - `stock_quantity`: each `stock_balances` row against the sum of its movements (STK-1).
-- `stock_value`: per product, the costing method (`docs/worked-examples/costing.md`) re-run in memory over its saleable movements, document by document in document order, with each document's own inputs (invoice and quick-receive lines, count lines, quarantine lot, return-line and reversal costs, count adjustments), against `product_costs` (row present, `counted`, `value_paisa`, `rate_amount_paisa`, `rate_units`). The trade price an uncounted product falls back to is not kept as it was; it reaches the cost row only through a first count of a product with no row yet, so such a count takes its value as posted: its `OPENING_BALANCE` fact plus the value recorded before it (receipt costs less `COGS` facts, as the count worked it out).
+- `stock_value`: per product, the costing method (`docs/worked-examples/costing.md`) re-run in memory over its saleable movements, document by document in document order, with each document's own inputs (invoice and quick-receive lines, count lines, quarantine lot, return-line and reversal costs, count adjustments), against `product_costs` (row present, `counted`, `value_paisa`, `rate_amount_paisa`, `rate_units`). The rate a first count used is read from its line (Q-265); a line without one, from before that column, takes the product's trade price today, and its value as posted: its `OPENING_BALANCE` fact plus the value recorded before it (receipt costs less `COGS` facts, as the count worked it out).
 - `lots`: per product, the units of lots in `quarantine` against the quarantine balance, and the open units of returns to a distributor against the `with_supplier` balance.
 - `khata`: each `khata_balances` row against the sum of its entries, and each sale's, return's, void's, cancellation's and khata payment's entries against the document (its `udhaar` tenders, or −`amount_paisa`).
 - `distributor`: each `supplier_balances` row against the sum of its entries, and each purchase's, credit's and payment's entry against the document.
