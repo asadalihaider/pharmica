@@ -10,10 +10,11 @@
 import { type CSSProperties, useCallback, useEffect, useState } from "react";
 import { ApprovalDialog, type ApprovalAction, type ApprovalUser } from "./ApprovalDialog";
 import type { Bill } from "./BillsScreen";
-import { dateLabel, shortNumber, timeLabel } from "./format";
+import { plainError } from "./errors";
+import { dateTimeLabel, shortNumber, timeLabel } from "./format";
 import { useT } from "./i18n";
 import { typedNumber, wholeNumber } from "./numbers";
-import { type CatalogPack, rupees } from "./SaleScreen";
+import { type CatalogPack, lineAmountPaisa, rupees } from "./SaleScreen";
 
 export type FoundBillLine = {
   line_id: string;
@@ -92,10 +93,6 @@ const REASONS: { value: string; label: string }[] = [
   { value: "other", label: "Other" },
 ];
 
-function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
 /** floor(units x paid / sold) in exact integers. */
 function share(units: number, paid: number, sold: number): bigint {
   return sold <= 0 ? 0n : (BigInt(units) * BigInt(paid)) / BigInt(sold);
@@ -171,7 +168,8 @@ export function ReturnsScreen({
   const t = useT();
   const [number, setNumber] = useState(receipt ?? "");
   const [bill, setBill] = useState<FoundBill | null>(null);
-  const [picked, setPicked] = useState<Record<string, number>>({});
+  // The quantity typed for each line, as text; one that is not a whole number up to what is left counts as 0.
+  const [typed, setTyped] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [overCap, setOverCap] = useState(false);
@@ -218,12 +216,12 @@ export function ReturnsScreen({
       }
       try {
         const found = await api.findBill(receiptNumber);
-        setPicked({});
+        setTyped({});
         setBill(found);
         if (found === null) setError(t("No bill {number} on this counter. Bills of the last {days} days can be returned.", { number: receiptNumber.trim().toUpperCase(), days: windowDays }));
         else if (found.voided) setError(t("This bill was voided or cancelled. Nothing can come back."));
       } catch (e) {
-        setError(message(e));
+        setError(plainError(e, t));
       }
     },
     [api, t, windowDays],
@@ -239,10 +237,12 @@ export function ReturnsScreen({
 
   useEffect(() => {
     if (!noBill) return;
-    api.catalog().then(setPacks, (e: unknown) => setError(message(e)));
+    api.catalog().then(setPacks, (e: unknown) => setError(plainError(e, t)));
   }, [api, noBill]);
 
   const lines = bill?.lines ?? [];
+  const picked = Object.fromEntries(lines.map((l) => [l.line_id, unitsOf(l) ?? 0]));
+  const badQuantity = lines.some((l) => unitsOf(l) === null);
   const chosen = lines.filter((l) => (picked[l.line_id] ?? 0) > 0);
   const refund = chosen.reduce((sum, l) => sum + lineRefund(l, picked[l.line_id]), 0n);
   const refundedBefore = lines.reduce((sum, l) => sum + refundedSoFar(l), 0n);
@@ -250,20 +250,25 @@ export function ReturnsScreen({
   const khata = udhaarLeft > 0n ? (refund < udhaarLeft ? refund : udhaarLeft) : 0n;
   // Cash is paid back in whole rupees, rounded down as the shell does (ACC-4, Q-268).
   const cash = refund - khata - ((refund - khata) % 100n);
+  const canSubmit = chosen.length > 0 && !badQuantity;
   const items = chosen.reduce((sum, l) => sum + picked[l.line_id], 0);
   const returnLines: ReturnLine[] = chosen.map((l) => ({ original_line_id: l.line_id, quantity_base_units: picked[l.line_id] }));
 
   function step(l: FoundBillLine, by: number) {
     setOverCap(false);
     setError(null);
-    setPicked((current) => {
-      const next = Math.min(Math.max((current[l.line_id] ?? 0) + by, 0), l.remaining_base_units);
-      return { ...current, [l.line_id]: next };
-    });
+    const next = Math.min(Math.max((picked[l.line_id] ?? 0) + by, 0), l.remaining_base_units);
+    setTyped((current) => ({ ...current, [l.line_id]: String(next) }));
+  }
+
+  /** The units typed for a line (0 when empty), or null when it is not a whole number up to what is left. */
+  function unitsOf(l: FoundBillLine): number | null {
+    const text = (typed[l.line_id] ?? "").trim();
+    return text === "" ? 0 : wholeNumber(text, l.remaining_base_units);
   }
 
   async function submit() {
-    if (!bill || busy || chosen.length === 0) return;
+    if (!bill || busy || !canSubmit) return;
     setBusy(true);
     setError(null);
     setToast(null);
@@ -280,7 +285,7 @@ export function ReturnsScreen({
       onSaved?.();
       await find(bill.receipt_number, true);
     } catch (e) {
-      setError(t("The return was not saved: {error}", { error: message(e) }));
+      setError(t("The return was not saved: {error}", { error: plainError(e, t) }));
     } finally {
       setBusy(false);
     }
@@ -291,6 +296,12 @@ export function ReturnsScreen({
       ? { kind: "ok", text: t("Return {number} saved. Refund slip printed.", { number: done.receipt_number }) }
       : { kind: "warn", text: t("Return {number} saved. The slip did not print.", { number: done.receipt_number }) };
   }
+
+  // What a return without a bill pays back: the pack's price for the units, rounded down (RET-2, Q-268).
+  const noBillPack = packs.find((p) => String(p.pack_id) === packId);
+  const noBillUnits = wholeNumber(units, 1_000_000);
+  const noBillExact = noBillPack && noBillUnits ? lineAmountPaisa(noBillUnits, noBillPack.pack_price_paisa, noBillPack.pack_units) : null;
+  const noBillRefund = noBillExact === null ? null : noBillExact - (noBillExact % 100n);
 
   function askNoBillApproval() {
     setError(null);
@@ -322,7 +333,7 @@ export function ReturnsScreen({
       setNote("");
       onSaved?.();
     } catch (e) {
-      setError(t("The return was not saved: {error}", { error: message(e) }));
+      setError(t("The return was not saved: {error}", { error: plainError(e, t) }));
     } finally {
       setBusy(false);
     }
@@ -356,7 +367,7 @@ export function ReturnsScreen({
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3 }}>
                 <span style={{ fontSize: 18, fontWeight: 600 }}>{bill.receipt_number}</span>
                 <span style={{ fontSize: 13, color: "#6B7187" }}>
-                  {dateLabel(bill.occurred_at)}, {timeLabel(bill.occurred_at)} · {bill.customer_name ?? (bill.customer_id === null ? t("Walk-in") : t("Customer"))}
+                  {dateTimeLabel(bill.occurred_at, t)} · {bill.customer_name ?? (bill.customer_id === null ? t("Walk-in") : t("Customer"))}
                   {bill.udhaar_paisa > 0 ? ` · ${t("{amount} on khata", { amount: rupees(BigInt(bill.udhaar_paisa)) })}` : ""}
                 </span>
               </div>
@@ -371,6 +382,7 @@ export function ReturnsScreen({
             <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
               {lines.map((l) => {
                 const q = picked[l.line_id] ?? 0;
+                const wrong = unitsOf(l) === null;
                 return (
                   <div key={l.line_id} style={{ display: "grid", gridTemplateColumns: COLUMNS, gap: 10, alignItems: "center", padding: "10px 4px", borderBottom: "1px solid #F3F4F8", fontSize: 14 }}>
                     <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
@@ -389,16 +401,41 @@ export function ReturnsScreen({
                       </span>
                     </span>
                     <span style={{ color: "#6B7187" }}>{l.quantity_base_units}</span>
-                    <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                       <button type="button" aria-label={t("Less {name}", { name: l.name })} onClick={() => step(l, -1)} disabled={q === 0 || bill.voided} style={stepper}>
                         −
                       </button>
-                      <span data-testid={`return-qty-${l.line_id}`} style={{ minWidth: 24, textAlign: "center", fontWeight: 600 }}>
-                        {q}
-                      </span>
+                      <input
+                        data-testid={`return-qty-${l.line_id}`}
+                        aria-label={t("Units of {name} to return", { name: l.name })}
+                        aria-invalid={wrong ? true : undefined}
+                        inputMode="numeric"
+                        disabled={l.remaining_base_units === 0 || bill.voided}
+                        value={typed[l.line_id] ?? "0"}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => {
+                          const text = typedNumber(e.target.value);
+                          setOverCap(false);
+                          setError(null);
+                          setTyped((current) => ({ ...current, [l.line_id]: text }));
+                        }}
+                        style={{ width: 48, height: 34, boxSizing: "border-box", border: "1px solid #E3E6EF", borderRadius: 9, padding: 0, textAlign: "center", fontSize: 14, fontWeight: 600, color: wrong ? "#D6334F" : "#1E2235" }}
+                      />
                       <button type="button" aria-label={t("More {name}", { name: l.name })} onClick={() => step(l, 1)} disabled={q >= l.remaining_base_units || bill.voided} style={stepper}>
                         +
                       </button>
+                      {l.pack_units > 1 && l.remaining_base_units >= l.pack_units && (
+                        <button
+                          type="button"
+                          aria-label={t("One pack more of {name}", { name: l.name })}
+                          onClick={() => step(l, l.pack_units)}
+                          disabled={q + l.pack_units > l.remaining_base_units || bill.voided}
+                          style={{ border: 0, background: "transparent", padding: 0, fontSize: 12, fontWeight: 500, color: "#6D4AFF" }}
+                        >
+                          + {t("Pack of {n}", { n: l.pack_units })}
+                        </button>
+                      )}
+                      {wrong && <span className="field-error">{t("Enter a whole number up to {n}.", { n: l.remaining_base_units })}</span>}
                     </span>
                     <span style={{ textAlign: "end", fontWeight: 500 }}>{q > 0 ? rupees(lineRefund(l, q)) : "—"}</span>
                   </div>
@@ -448,7 +485,7 @@ export function ReturnsScreen({
                     <span style={{ color: "#9A4A0A" }}>{t(KIND_LABELS[b.kind ?? ""] ?? "Return")}</span>
                     <span style={{ flex: 1, color: "#6B7187" }}>
                       {b.against_receipt_number ? t("Against {number}", { number: shortNumber(b.against_receipt_number) }) : t("No bill")}
-                      {` · ${timeLabel(b.occurred_at)}`}
+                      {` · ${timeLabel(b.occurred_at, t)}`}
                     </span>
                     <span style={{ fontWeight: 500 }}>{rupees(BigInt(b.total_paisa))}</span>
                   </button>
@@ -487,15 +524,15 @@ export function ReturnsScreen({
           <button
             type="button"
             onClick={() => void submit()}
-            disabled={busy || chosen.length === 0}
-            style={{ height: 50, border: 0, borderRadius: 14, background: chosen.length > 0 && !busy ? "#6D4AFF" : "#C2B6F5", color: "#FFFFFF", fontSize: 16, fontWeight: 600 }}
+            disabled={busy || !canSubmit}
+            style={{ height: 50, border: 0, borderRadius: 14, background: canSubmit && !busy ? "#6D4AFF" : "#C2B6F5", color: "#FFFFFF", fontSize: 16, fontWeight: 600 }}
           >
             {busy ? t("Saving…") : t("Refund {amount}", { amount: rupees(khata + cash) })}
           </button>
           <button
             type="button"
             onClick={() => bill && onExchange?.({ receipt_number: bill.receipt_number, lines: returnLines, credit_paisa: Number(refund), ...(udhaarLeft > 0n ? { khata_paisa: Number(udhaarLeft) } : {}) })}
-            disabled={chosen.length === 0 || !onExchange}
+            disabled={!canSubmit || !onExchange}
             style={{ height: 44, border: "1px solid #E3E6EF", borderRadius: 12, background: "#FFFFFF", fontSize: 14, fontWeight: 500 }}
           >
             {t("Exchange")}
@@ -529,6 +566,14 @@ export function ReturnsScreen({
                 {t("Units")}
               </label>
               <input id="nobill-units" inputMode="numeric" value={units} onChange={(e) => setUnits(typedNumber(e.target.value))} style={field} />
+              {noBillRefund !== null && (
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: "#6B7187" }}>
+                  <span>{t("Refund in cash")}</span>
+                  <span data-testid="nobill-refund" data-paisa={String(noBillRefund)} style={{ color: "#1E2235", fontWeight: 600 }}>
+                    {rupees(noBillRefund)}
+                  </span>
+                </div>
+              )}
               <label htmlFor="nobill-reason" style={{ fontSize: 13, fontWeight: 500, color: "#4A5068", marginBottom: -6 }}>
                 {t("Reason")}
               </label>
@@ -559,7 +604,16 @@ export function ReturnsScreen({
           requestApproval={api.requestApproval}
           onApproved={(id) => void returnWithoutBill(id)}
           onClose={() => setApproving(false)}
-        />
+        >
+          {noBillPack && noBillRefund !== null && (
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "10px 12px", borderRadius: 10, background: "#F8F8FC", fontSize: 14, fontWeight: 600 }}>
+              <span>
+                {noBillUnits} × {noBillPack.name}
+              </span>
+              <span>{rupees(noBillRefund)}</span>
+            </div>
+          )}
+        </ApprovalDialog>
       )}
     </div>
   );

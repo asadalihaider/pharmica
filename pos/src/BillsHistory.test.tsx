@@ -38,8 +38,8 @@ function row(n: number, kind: string, total: number, against: number | null = nu
   };
 }
 
-// Newest first: a void of 5, a cancel of 4, the exchange 3 against 2, the return 2 against 1.
-const bills = [row(6, "void", -400, 5), row(5, "sale", 400), row(4, "cancel", -150, 1), row(3, "exchange", 300, 2), row(2, "return", -100, 1), row(1, "sale", 300)];
+// Newest first: a void of 5, a cancel of 7 (not listed), the exchange 3 against 2, the return 2 against 1.
+const bills = [row(6, "void", -400, 5), row(5, "sale", 400), row(4, "cancel", -150, 7), row(3, "exchange", 300, 2), row(2, "return", -100, 1), row(1, "sale", 300)];
 
 function detail(docId: string) {
   const n = Number(docId.slice(1));

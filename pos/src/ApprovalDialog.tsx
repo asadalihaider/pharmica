@@ -2,9 +2,10 @@
 // picks their name and types their own PIN here, and the server checks both, online only. The
 // counter's users are listed, managers and owners first; the server decides who may approve.
 // The user who started the action may approve it themselves; the server flags it.
-import { type CSSProperties, useEffect, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { backdropClose, useEscape } from "./dismiss";
 import { type Translate, useT } from "./i18n";
+import { displayName } from "./LockScreen";
 
 export type ApprovalUser = { user_id: number; name: string; role: string };
 
@@ -42,6 +43,7 @@ export function ApprovalDialog({
   requestApproval,
   onApproved,
   onClose,
+  children,
 }: {
   action: ApprovalAction;
   /** The users of this counter (the shell's cashiers). */
@@ -50,6 +52,8 @@ export function ApprovalDialog({
   /** Called with the approval_id to put on the document. */
   onApproved: (approvalId: string) => void;
   onClose: () => void;
+  /** What is approved, shown to the approver. */
+  children?: ReactNode;
 }) {
   const t = useT();
   const [users, setUsers] = useState<ApprovalUser[]>([]);
@@ -116,13 +120,14 @@ export function ApprovalDialog({
           </button>
         </div>
         <span style={{ fontSize: 13, color: "#6B7187" }}>{t("A user allowed to approve this picks their name and types their own PIN. The counter must be online.")}</span>
+        {children}
         <label htmlFor="approver" style={{ fontSize: 13, fontWeight: 500, color: "#4A5068" }}>
           {t("Approved by")}
         </label>
         <select id="approver" value={approver ?? ""} onChange={(e) => setApprover(Number(e.target.value))} style={{ ...field, marginTop: -6 }}>
           {users.map((u) => (
             <option key={u.user_id} value={u.user_id}>
-              {u.name}
+              {displayName(u.name)}
             </option>
           ))}
         </select>

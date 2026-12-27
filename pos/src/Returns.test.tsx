@@ -79,7 +79,7 @@ async function findBill(receipt = "b2-w4-e1-000005") {
 }
 
 function qty(lineId: string): string {
-  return screen.getByTestId(`return-qty-${lineId}`).textContent ?? "";
+  return (screen.getByTestId(`return-qty-${lineId}`) as HTMLInputElement).value;
 }
 
 function refundTotal(): HTMLElement {
