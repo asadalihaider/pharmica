@@ -13,11 +13,15 @@ use App\Modules\Tenancy\TenantTransaction;
 use App\Modules\Users\Exceptions\UserRefused;
 use App\Modules\Users\UserAdmin;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
+use Filament\Facades\Filament;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\AuditFixtures;
 use Tests\Support\CostingFixtures;
@@ -206,7 +210,19 @@ class SupportAccessTest extends TestCase
             $this->fail('A read-only grant made a change.');
         } catch (QueryException $e) {
             $this->assertStringContainsString('read-only transaction', $e->getMessage());
+            $refused = $e;
         }
+
+        // The screen says so, and it is not logged as an error: nothing is wrong with the server.
+        Log::spy();
+        $handler = app(ExceptionHandler::class);
+        $handler->report($refused);
+        Log::shouldNotHaveReceived('error');
+        $request = Request::create('/livewire/update', 'POST');
+        $request->headers->set('X-Livewire', '1');
+        $this->assertSame(423, $handler->render($request, $refused)->getStatusCode());
+        $this->assertStringContainsString('read-only', Filament::getPanel('admin')->getErrorNotifications()[423]['title']);
+
         $this->assertSame(0, (int) $this->fixture()->selectOne('select count(*) as n from promo_codes')->n);
     }
 

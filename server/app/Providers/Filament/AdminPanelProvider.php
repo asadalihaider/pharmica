@@ -72,6 +72,8 @@ class AdminPanelProvider extends PanelProvider
                 Action::make('changePassword')->label('Change password')->icon('heroicon-o-key')
                     ->url(fn () => ChangePassword::getUrl())->visible(fn () => ChangePassword::canAccess()),
             ])
+            // Netrex support without "allow changes" (PRM-4, Q-187); see bootstrap/app.php.
+            ->registerErrorNotification('Your access is read-only', 'Nothing was saved. The store owner can allow changes on the Support access page.', 423)
             ->colors([
                 'primary' => Color::Amber,
             ])

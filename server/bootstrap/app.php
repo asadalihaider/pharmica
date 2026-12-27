@@ -37,10 +37,18 @@ return Application::configure(basePath: dirname(__DIR__))
             if ($cause === null) {
                 return true;
             }
+            if (DatabaseErrors::isReadOnly($e)) {
+                return false;
+            }
             Log::error('Database error', DatabaseErrors::context($cause));
 
             return false;
         });
+
+        // The back office shows its own message for this status (AdminPanelProvider).
+        $exceptions->render(fn (Throwable $e) => DatabaseErrors::isReadOnly($e)
+            ? response('Your access is read-only. Nothing was saved.', 423)
+            : null);
 
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
