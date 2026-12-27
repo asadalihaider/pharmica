@@ -216,7 +216,7 @@ trait StoreSetupFixtures
      * Drives the real Filament login form over HTTP on the tenant's subdomain (as SubdomainLoginTest):
      * the page request, then the Livewire update request that submits it.
      */
-    protected function submitLogin(string $slug, string $email, string $password): TestResponse
+    protected function submitLogin(string $slug, string $email, string $password, ?string $code = null): TestResponse
     {
         session()->invalidate();
         Auth::forgetGuards();
@@ -236,7 +236,7 @@ trait StoreSetupFixtures
         return $this->withHeaders(['X-Livewire' => '1'])->postJson($this->tenantUrl($slug, $updatePath), [
             'components' => [[
                 'snapshot' => $snapshot,
-                'updates' => ['data.email' => $email, 'data.password' => $password],
+                'updates' => ['data.email' => $email, 'data.password' => $password] + ($code === null ? [] : ['data.code' => $code]),
                 'calls' => [['path' => '', 'method' => 'authenticate', 'params' => []]],
             ]],
         ]);

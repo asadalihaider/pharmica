@@ -4,6 +4,7 @@ namespace Tests\Feature\Users;
 
 use App\Modules\Promotions\PromoCodes;
 use App\Modules\Reports\Reports;
+use App\Modules\Support\Models\Staff;
 use App\Modules\Support\SupportAccess;
 use App\Modules\Support\SupportSessions;
 use App\Modules\Tenancy\Models\User;
@@ -11,9 +12,11 @@ use App\Modules\Tenancy\TenantContext;
 use App\Modules\Tenancy\TenantTransaction;
 use App\Modules\Users\Exceptions\UserRefused;
 use App\Modules\Users\UserAdmin;
+use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\AuditFixtures;
@@ -40,6 +43,8 @@ class SupportAccessTest extends TestCase
     private array $acme;
 
     private int $owner;
+
+    private const APP_SECRET = 'JBSWY3DPEHPK3PXP';
 
     private int $staff;
 
@@ -136,7 +141,8 @@ class SupportAccessTest extends TestCase
         $this->grantSupport($this->acme, $this->owner, 1);
         $this->assertSame(1, (int) $this->fixture()->selectOne("select count(*) as n from users where role = 'support'")->n, 'one support user per store');
 
-        $this->assertLoggedIn($this->submitLogin('acme', 'ali@netrex.example', 'staff-pass-1'), (int) $support->id);
+        $this->giveAppCode($this->staff);
+        $this->assertLoggedIn($this->submitLogin('acme', 'ali@netrex.example', 'staff-pass-1', $this->appCode()), (int) $support->id);
         $this->assertSame($this->staff, session(SupportSessions::SESSION_STAFF));
 
         $grantEvents = $this->auditEvents($this->acme, 'support.grant');
@@ -148,6 +154,45 @@ class SupportAccessTest extends TestCase
         // A disabled staff member cannot use the grant.
         $this->fixture()->update('update staff_users set disabled_at = now() where id = ?', [$this->staff]);
         $this->assertLoginRefused($this->submitLogin('acme', 'ali@netrex.example', 'staff-pass-1'));
+    }
+
+    private function giveAppCode(int $staffId): void
+    {
+        $this->fixture()->update('update staff_users set app_code_secret = ? where id = ?', [Crypt::encryptString(self::APP_SECRET), $staffId]);
+    }
+
+    private function appCode(): string
+    {
+        return app(AppAuthentication::class)->getCurrentCode(Staff::query()->findOrFail($this->staff), self::APP_SECRET);
+    }
+
+    /** Signing in to a store asks for the authenticator code too, as the Netrex panel does (Q-263). */
+    public function test_PRM_4_staff_sign_in_to_a_store_needs_the_app_code(): void
+    {
+        $this->grantSupport($this->acme, $this->owner);
+        $support = $this->supportUserOf($this->acme);
+        $signIn = fn (?string $code = null) => $this->submitLogin('acme', 'ali@netrex.example', 'staff-pass-1', $code);
+
+        // No authenticator set up yet: told to do so on the Netrex panel.
+        $this->assertLoginRefused($response = $signIn());
+        $this->assertStringContainsString('Netrex panel', $response->getContent());
+
+        $this->giveAppCode($this->staff);
+        $this->assertLoginRefused($response = $signIn());
+        $this->assertStringContainsString('Authenticator code', $response->getContent(), 'the password alone asks for the code');
+        $this->assertLoginRefused($signIn('000000'));
+
+        $code = $this->appCode();
+        $this->assertLoggedIn($signIn($code), (int) $support->id);
+        $this->assertLoginRefused($signIn($code), 'a code works once');
+
+        // The wrong code is in the trail like a wrong password; being asked for one is not.
+        $events = $this->auditEvents($this->acme, 'sign_in');
+        $this->assertSame(
+            ['no authenticator code set up', 'wrong authenticator code', null, 'wrong authenticator code'],
+            array_map(fn ($e) => $e->reason, $events),
+        );
+        $this->assertSame([$this->staff], array_values(array_unique(array_map(fn ($e) => (int) $e->staff_user_id, $events))));
     }
 
     public function test_PRM_4_read_only_grant_refuses_changes(): void
