@@ -2,6 +2,8 @@
 
 namespace App\Modules\Stock;
 
+use App\Modules\Ledger\Rupees;
+use App\Modules\Tenancy\Models\User;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -10,6 +12,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class ReceivingOptions
 {
+    public function __construct(private readonly ReceiptLots $lots) {}
+
     /** @return array<int, string> supplier id => name */
     public function suppliers(): array
     {
@@ -44,6 +48,30 @@ final class ReceivingOptions
             ->get(['id', 'pack_units', 'gtin'])
             ->mapWithKeys(fn ($p) => [(int) $p->id => trim("{$p->pack_units} units ".($p->gtin ?? ''))])
             ->all();
+    }
+
+    /**
+     * What to say when a price typed in rupees is above the pack's MRP, at the product's last printed
+     * or catalog MRP (Q-264): probably a slip, so it is pointed out and not refused. Null otherwise.
+     */
+    public function aboveMrp(?int $productId, ?int $packId, ?string $rupees, User $by): ?string
+    {
+        $paisa = Rupees::toPaisa((string) $rupees);
+        $pack = $productId === null || $packId === null || $paisa === null ? null : DB::selectOne(
+            'select pack_units, (select max(l.pack_units) from packs l where l.product_id = k.product_id) as largest
+             from packs k where k.id = ? and k.product_id = ?',
+            [$packId, $productId],
+        );
+        if ($pack === null) {
+            return null;
+        }
+
+        $largestMrp = $this->lots->suggestedMrp($productId, $by);
+        if ($largestMrp <= 0 || $paisa * $pack->largest <= $largestMrp * $pack->pack_units) {
+            return null;
+        }
+
+        return "This is above the pack's MRP of ".Rupees::show(intdiv($largestMrp * $pack->pack_units, $pack->largest)).'. Check it.';
     }
 
     /**

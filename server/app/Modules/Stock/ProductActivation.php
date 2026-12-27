@@ -2,6 +2,7 @@
 
 namespace App\Modules\Stock;
 
+use App\Modules\Ledger\Rupees;
 use App\Modules\Stock\Data\ActivationCsvResult;
 use App\Modules\Stock\Exceptions\ActivationRefused;
 use App\Modules\Tenancy\Models\User;
@@ -13,7 +14,7 @@ use InvalidArgumentException;
 /**
  * Activating catalog products in the acting user's branch with a trade price for a chosen pack
  * (STK-7; core-tables.md tenant_products; Q-093, Q-113, Q-114), one by one or from the store's CSV
- * of GTIN and trade price. Owner or manager, inside the back-office request's tenant transaction;
+ * of GTIN and trade price in rupees (Q-264). Owner or manager, inside the back-office request's tenant transaction;
  * tenant, legal entity and branch come from the user (TEN-3). No deactivation in R1 (Q-114).
  *
  * A product that already has a row in the branch (created by an invoice and not activated, or
@@ -22,7 +23,7 @@ use InvalidArgumentException;
  */
 final class ProductActivation
 {
-    public const CSV_HEADER = 'gtin,trade_price_paisa';
+    public const CSV_HEADER = 'gtin,trade_price_rs';
 
     public function __construct(private readonly ReceivingAccess $access) {}
 
@@ -50,7 +51,7 @@ final class ProductActivation
         $lines = CsvLines::split($csv);
 
         if (($lines[1] ?? null) !== self::CSV_HEADER) {
-            throw new InvalidArgumentException('The first line must be exactly: '.self::CSV_HEADER);
+            throw new InvalidArgumentException('The first line must be exactly: '.self::CSV_HEADER.'. Prices are in rupees, for example 529.50, not in paisa.');
         }
 
         $activated = 0;
@@ -65,7 +66,7 @@ final class ProductActivation
             $gtin = $fields[0] ?? '';
             $price = $fields[1] ?? '';
 
-            $pack = count($fields) === 2 && $gtin !== ''
+            $pack = $gtin !== ''
                 ? DB::selectOne(
                     'select k.id, k.product_id from packs k join products p on p.id = k.product_id
                      where k.gtin = ? and not p.is_suspense order by k.id limit 1',
@@ -74,11 +75,14 @@ final class ProductActivation
                 : null;
 
             try {
+                if (count($fields) > 2) {
+                    throw new ActivationRefused('too_many_columns');
+                }
                 if ($pack === null) {
                     throw new ActivationRefused('unknown_gtin');
                 }
 
-                $this->activateIn($scope, (int) $pack->product_id, (int) $pack->id, self::price($price));
+                $this->activateIn($scope, (int) $pack->product_id, (int) $pack->id, Rupees::toPaisa($price));
                 $activated++;
             } catch (ActivationRefused $e) {
                 $rejected[$number] = $e->reason;
@@ -129,11 +133,5 @@ final class ProductActivation
                 [$tradePricePaisa, (int) $pack->pack_units, $scope->branch_id, $productId],
             );
         }
-    }
-
-    /** A whole number of paisa, or null when empty or not a number (refused as trade_price_required). */
-    private static function price(string $value): ?int
-    {
-        return preg_match('/\A-?[0-9]{1,18}\z/', $value) === 1 ? (int) $value : null;
     }
 }

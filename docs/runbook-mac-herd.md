@@ -266,8 +266,8 @@ In the back office (menu group **Setup**):
 
    The tenant ID is printed by `tenants:create`.
 3. **Products**: search the catalog by brand name or GTIN and **Activate** each product the store
-   sells, choosing the pack the trade price is for and entering that trade price in paisa (STK-7,
-   Q-114). Or use **Activate from CSV** with a file whose first line is `gtin,trade_price_paisa`:
+   sells, choosing the pack the trade price is for and entering that trade price in rupees (STK-7,
+   Q-114, Q-264). Or use **Activate from CSV** with a file whose first line is `gtin,trade_price_rs`:
    each line activates the product of the pack that GTIN names at that price; unknown GTINs and
    missing prices are listed and not activated. A product first received on a purchase invoice
    is activated the same way (Q-121). There is no deactivation in R1.

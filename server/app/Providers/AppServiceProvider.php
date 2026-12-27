@@ -38,6 +38,7 @@ use App\Modules\Tenancy\Models\User;
 use App\Modules\Tenancy\TenantTransaction;
 use App\Modules\Users\Console\SetCashierPin;
 use App\Modules\Users\RolePermissions;
+use Filament\Forms\Components\Field;
 use Filament\Notifications\Notification;
 use Illuminate\Auth\Events\Authenticated;
 use Illuminate\Auth\Events\Failed;
@@ -77,6 +78,14 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         DB::prohibitDestructiveCommands();
+
+        // "The PIN field is required", not "The pIN field": a label that starts with a word in capitals
+        // keeps them in a form's messages.
+        Field::configureUsing(fn (Field $field) => $field->validationAttribute(function (Field $component): ?string {
+            $label = $component->getLabel();
+
+            return is_string($label) && preg_match('/\A\p{Lu}{2}|\A\p{Lu}[^\p{L}]/u', $label) === 1 ? $label : null;
+        }));
 
         // A back-office document refused because the store is unpaid is shown, not an error page (PRM-6, Q-219).
         Livewire::listen('exception', function ($component, \Throwable $e, callable $stopPropagation): void {

@@ -2,6 +2,8 @@
 
 namespace App\Filament\Resources\SupplierInvoices;
 
+use App\Filament\Forms\RupeesInput;
+use App\Modules\Ledger\Rupees;
 use App\Modules\Stock\Data\ReceivedBatchData;
 use App\Modules\Stock\Exceptions\ReceivingRefused;
 use App\Modules\Stock\ReceiptLots;
@@ -53,7 +55,7 @@ final class BatchFields
 
     public static function mrp(string $name): TextInput
     {
-        return TextInput::make($name)->label('MRP of the largest pack (Rs)')->prefix('Rs')->regex('/^\d{1,9}(\.\d{1,2})?$/');
+        return RupeesInput::make($name)->label('MRP of the largest pack (Rs)');
     }
 
     /** "MM/YYYY" as "YYYY-MM"; null for blank. */
@@ -75,17 +77,15 @@ final class BatchFields
         if (blank($rupees)) {
             return null;
         }
-        if (preg_match('/^(\d{1,9})(?:\.(\d{1,2}))?$/', trim($rupees), $m) !== 1) {
-            throw ValidationException::withMessages(['data.lines' => "MRP {$rupees} is not an amount in rupees."]);
-        }
 
-        return (int) $m[1] * 100 + (int) str_pad($m[2] ?? '0', 2, '0');
+        return Rupees::toPaisa($rupees)
+            ?? throw ValidationException::withMessages(['data.lines' => "{$rupees} is not an amount in rupees."]);
     }
 
     /** Paisa as rupees for a field. */
     public static function rupees(int $paisa): string
     {
-        return intdiv($paisa, 100).'.'.str_pad((string) ($paisa % 100), 2, '0', STR_PAD_LEFT);
+        return Rupees::plain($paisa);
     }
 
     /**

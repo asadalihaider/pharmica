@@ -84,7 +84,7 @@ use Illuminate\Testing\TestResponse;
  *     string `$reason`: `unknown_product`, `pack_not_of_product`, `trade_price_required` (null or
  *     negative). Nothing is written.
  *   - `activateCsv(string $csv, User $by): App\Modules\Stock\Data\ActivationCsvResult` reads a CSV
- *     whose first line is `gtin,trade_price_paisa` and activates, per line, the product of the pack
+ *     whose first line is `gtin,trade_price_rs` and activates, per line, the product of the pack
  *     with that GTIN at that price for that pack's units. The result has public readonly
  *     `int $activated` and `array $rejected` (line number in the file, header = line 1, => reason
  *     `unknown_gtin` or `trade_price_required`); rejected lines write nothing, the others are

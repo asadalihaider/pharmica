@@ -37,9 +37,9 @@ class ListProducts extends ListRecords
         return [
             Action::make('activateCsv')
                 ->label('Activate from CSV')
-                ->modalDescription('A CSV whose first line is '.ProductActivation::CSV_HEADER.'. Each line activates the product of that pack at that trade price for the pack.')
+                ->modalDescription('A CSV whose first line is '.ProductActivation::CSV_HEADER.'. Each line activates the product of that pack at that trade price for the pack, in rupees (529.50).')
                 ->schema([
-                    FileUpload::make('file')->label('CSV file')->required()->storeFiles(false)
+                    FileUpload::make('file')->label('CSV file')->required()->validationMessages(['required' => 'Choose a CSV file.'])->storeFiles(false)
                         ->acceptedFileTypes(['text/csv', 'text/plain', 'application/vnd.ms-excel']),
                 ])
                 ->action(function (array $data): void {

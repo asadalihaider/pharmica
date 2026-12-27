@@ -6,6 +6,7 @@ use App\Modules\Stock\Exceptions\ActivationRefused;
 use App\Modules\Stock\ProductActivation;
 use App\Modules\Tenancy\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
+use InvalidArgumentException;
 use Tests\Support\CostingFixtures;
 use Tests\Support\DeviceFixtures;
 use Tests\Support\StoreSetupFixtures;
@@ -117,11 +118,13 @@ class ProductActivationTest extends TestCase
     public function test_STK_7_activation_csv_activates_by_gtin_and_reports_unknown(): void
     {
         $csv = implode("\n", [
-            'gtin,trade_price_paisa',                  // 1
-            self::gtin13('896000200100').',52000',     // 2 Augmentin box of 100
-            self::gtin13('896000300030').',7000',      // 3 Brufen pack of 30
+            'gtin,trade_price_rs',                     // 1 (rupees, Q-264)
+            self::gtin13('896000200100').',520',       // 2 Augmentin box of 100
+            self::gtin13('896000300030').',70.00',     // 3 Brufen pack of 30
             self::gtin13('896000999999').',1000',      // 4 not in the catalog
             self::gtin13('896000200010').',',          // 5 Augmentin strip, no trade price
+            self::gtin13('896000200010').',2,975',     // 6 a comma in the price: one column too many
+            self::gtin13('896000200010').',12.345',    // 7 not an amount in rupees
         ])."\n";
 
         // Only an owner or manager may activate.
@@ -138,7 +141,7 @@ class ProductActivationTest extends TestCase
         $this->assertSame(2, $result->activated);
         $rejected = $result->rejected;
         ksort($rejected);
-        $this->assertSame([4 => 'unknown_gtin', 5 => 'trade_price_required'], $rejected);
+        $this->assertSame([4 => 'unknown_gtin', 5 => 'trade_price_required', 6 => 'too_many_columns', 7 => 'trade_price_required'], $rejected);
 
         // Each line's GTIN names the pack the trade price is for (Q-113, Q-114).
         $this->assertSame(
@@ -150,6 +153,20 @@ class ProductActivationTest extends TestCase
             $this->activationRows($this->brufen['product_id']),
         );
         $this->assertSame(2, $this->fixture()->table('tenant_products')->count());
+    }
+
+    public function test_STK_7_activation_csv_in_paisa_is_refused(): void
+    {
+        // A file made before prices were in rupees (Q-264): read as rupees it would be 100 times too much.
+        $csv = "gtin,trade_price_paisa\n".self::gtin13('896000200100').",52000\n";
+        try {
+            $this->asUser($this->acme, $this->manager, fn (User $user) => app(ProductActivation::class)->activateCsv($csv, $user));
+            $this->fail('a file in paisa was read');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('gtin,trade_price_rs', $e->getMessage());
+            $this->assertStringContainsString('rupees', $e->getMessage());
+        }
+        $this->assertSame(0, $this->fixture()->table('tenant_products')->count());
     }
 
     public function test_STK_7_product_received_on_invoice_can_be_activated(): void

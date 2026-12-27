@@ -57,16 +57,17 @@ class ProductScreenTest extends TestCase
 
         // No trade price, or a pack of another product: refused, nothing activated (STK-7).
         $this->onPanel($this->acme, $this->manager, fn () => Livewire::test(ListProducts::class)
-            ->callTableAction('activate', $brufen['product_id'], data: ['pack_id' => $brufen['pack_id'], 'trade_price_paisa' => null])
-            ->assertHasTableActionErrors(['trade_price_paisa']));
+            ->callTableAction('activate', $brufen['product_id'], data: ['pack_id' => $brufen['pack_id'], 'trade_price' => null])
+            ->assertHasTableActionErrors(['trade_price']));
         $this->onPanel($this->acme, $this->manager, fn () => Livewire::test(ListProducts::class)
-            ->callTableAction('activate', $brufen['product_id'], data: ['pack_id' => $box, 'trade_price_paisa' => 7000]));
+            ->callTableAction('activate', $brufen['product_id'], data: ['pack_id' => $box, 'trade_price' => '70']));
         $this->assertSame(0, $this->fixture()->table('tenant_products')->count());
 
         // The box of 100 at Rs 520.00 (Q-114).
         $this->onPanel($this->acme, $this->manager, fn () => Livewire::test(ListProducts::class)
-            ->callTableAction('activate', $augmentin['product_id'], data: ['pack_id' => $box, 'trade_price_paisa' => 52000])
-            ->assertHasNoTableActionErrors());
+            ->callTableAction('activate', $augmentin['product_id'], data: ['pack_id' => $box, 'trade_price' => '520.00'])
+            ->assertHasNoTableActionErrors()
+            ->assertSee('active, trade price Rs 520.00 for 100 units'));
 
         $rows = $this->activationsOf($augmentin['product_id']);
         $this->assertCount(1, $rows);

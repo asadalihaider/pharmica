@@ -64,7 +64,7 @@ class StoreProductTest extends TestCase
             'pack_units' => 14,
             'pack_name' => 'Strip',
             'gtin' => $gtin,
-            'reference_mrp_paisa' => 45000,
+            'reference_mrp' => '450',
         ];
     }
 
@@ -124,9 +124,9 @@ class StoreProductTest extends TestCase
                     'pack_id' => $product->pack_id,
                     'billed_packs' => 3,
                     'bonus_packs' => 0,
-                    'rate_paisa' => 38000,
-                    'discount_paisa' => 0,
-                    'tax_paisa' => 0,
+                    'rate' => '380',
+                    'discount' => '0',
+                    'tax' => '0',
                     'quick_receive_line_id' => null,
                 ]],
             ])

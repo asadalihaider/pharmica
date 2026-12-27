@@ -4,6 +4,7 @@ namespace App\Modules\Customers;
 
 use App\Modules\Audit\Audit;
 use App\Modules\Customers\Exceptions\CustomerRefused;
+use App\Modules\Ledger\Rupees;
 use App\Modules\Tenancy\Exceptions\MissingTenantContext;
 use App\Modules\Tenancy\Models\User;
 use App\Modules\Tenancy\TenantTransaction;
@@ -120,9 +121,7 @@ final class CustomerAdmin
     /** "Rs 2,450.00", "-Rs 1,000.00": exact, from integer paisa. */
     public static function rupees(int $paisa): string
     {
-        $abs = abs($paisa);
-
-        return ($paisa < 0 ? '-' : '').'Rs '.number_format(intdiv($abs, 100)).'.'.str_pad((string) ($abs % 100), 2, '0', STR_PAD_LEFT);
+        return Rupees::show($paisa);
     }
 
     /** @throws AuthorizationException */

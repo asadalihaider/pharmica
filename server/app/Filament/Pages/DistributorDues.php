@@ -2,8 +2,8 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Forms\RupeesInput;
 use App\Filament\Pages\Concerns\ReportLayout;
-use App\Filament\Resources\SupplierInvoices\BatchFields;
 use App\Modules\Reports\Reports;
 use App\Modules\Stock\ReceivingAccess;
 use App\Modules\Stock\SupplierPayments;
@@ -58,7 +58,7 @@ class DistributorDues extends Page
                     Select::make('supplier_id')->label('Distributor')->required()->searchable()
                         ->options(fn () => array_column(app(Reports::class)->dues(user: $this->user()), 'supplier', 'supplier_id'))
                         ->default(fn () => $this->supplier === null ? null : (int) $this->supplier),
-                    TextInput::make('amount')->label('Amount (Rs)')->prefix('Rs')->required()->regex('/^\d{1,9}(\.\d{1,2})?$/'),
+                    RupeesInput::make('amount')->label('Amount (Rs)')->required(),
                     DatePicker::make('paid_on')->label('Paid on')->required()->native(false)->displayFormat('j M Y')->maxDate(self::today())->default(self::today()),
                     Select::make('method')->label('Paid by')->required()->options(array_combine(SupplierPayments::METHODS, array_map('ucfirst', SupplierPayments::METHODS))),
                     TextInput::make('reference')->label('Reference (cheque or transfer number)')->maxLength(100),
@@ -66,7 +66,7 @@ class DistributorDues extends Page
                 ->action(function (array $data, Action $action) {
                     try {
                         app(SupplierPayments::class)->record(
-                            (int) $data['supplier_id'], (int) BatchFields::paisa((string) $data['amount']), (string) $data['paid_on'],
+                            (int) $data['supplier_id'], RupeesInput::paisa($data['amount']), (string) $data['paid_on'],
                             (string) $data['method'], blank($data['reference'] ?? null) ? null : (string) $data['reference'], $this->user(),
                         );
                     } catch (InvalidArgumentException $e) {
