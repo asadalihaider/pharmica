@@ -13,12 +13,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{
-    list, record_own_bill, sale_line_json, tender_json, tenders_for, CompletedSale, CustomerInput,
-    Identity, Pos, SaleInput, SaleLineInput, Saved, MAX_MONEY, MAX_QUANTITY,
+    list, record_own_bill, request, request_approval_through, sale_line_json, tender_json,
+    tenders_for, CompletedSale, CustomerInput, Identity, Owned, Pos, SaleInput, SaleLineInput,
+    Saved, MAX_MONEY, MAX_QUANTITY,
 };
 use crate::clock;
 use crate::journal;
 use crate::printer::{self, ReceiptLine, RefundSlip};
+use crate::transport::HttpRequest;
 use crate::Error;
 use ed25519_dalek::SigningKey;
 
@@ -200,6 +202,21 @@ fn floor_share(units: i64, paid: i64, quantity: i64) -> i64 {
         return 0;
     }
     i64::try_from(i128::from(units) * i128::from(paid) / i128::from(quantity)).unwrap_or(0)
+}
+
+/// The approval in the server's answer to POST /approvals.
+pub(super) fn approval_id(status: u16, raw: &[u8]) -> Result<String, Error> {
+    if status != 201 {
+        Pos::ok_json(status, raw)?;
+        return Err(Error::Protocol(format!("approval answered {status}")));
+    }
+    let reply: Value = serde_json::from_slice(raw)?;
+    reply
+        .get("approval_id")
+        .and_then(Value::as_str)
+        .filter(|id| is_uuid(id))
+        .map(str::to_string)
+        .ok_or_else(|| Error::Protocol("approval_id missing".into()))
 }
 
 /// Refund tenders: the khata part as negative udhaar, then the cash part (Q-162).
@@ -740,6 +757,15 @@ impl Pos {
         approver_user_id: i64,
         pin: &str,
     ) -> Result<String, Error> {
+        request_approval_through(&mut Owned(self), action, approver_user_id, pin)
+    }
+
+    pub(super) fn approval_request(
+        &mut self,
+        action: &str,
+        approver_user_id: i64,
+        pin: &str,
+    ) -> Result<HttpRequest, Error> {
         if !APPROVAL_ACTIONS.contains(&action) {
             return Err(Error::Invalid(format!("no approval for {action}")));
         }
@@ -754,24 +780,13 @@ impl Pos {
             "pin": pin,
             "started_by_user_id": started_by,
         }))?;
-        let (status, raw) = self.call(
+        Ok(request(
             "POST",
             "/approvals",
             Vec::new(),
-            Some(identity.device_token.clone()),
+            Some(identity.device_token),
             Some(body),
-        )?;
-        if status != 201 {
-            Self::ok_json(status, &raw)?;
-            return Err(Error::Protocol(format!("approval answered {status}")));
-        }
-        let reply: Value = serde_json::from_slice(&raw)?;
-        reply
-            .get("approval_id")
-            .and_then(Value::as_str)
-            .filter(|id| is_uuid(id))
-            .map(str::to_string)
-            .ok_or_else(|| Error::Protocol("approval_id missing".into()))
+        ))
     }
 
     /// A cancellation or a void: every unit left goes back on the shelf, what is left of the bill

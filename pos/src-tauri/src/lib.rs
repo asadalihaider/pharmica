@@ -22,13 +22,13 @@ pub use journal::JournalStatus;
 pub use lease::Lease;
 pub use lock::Cashier;
 pub use pos::{
-    Bill, BillDetail, BillDetailLine, BillDiscount, BillEvent, CatalogPack, ClockCheck,
-    CompletedKhataPayment, CompletedPayout, CompletedRefund, CompletedSale, CustomerInput,
-    CustomerRow, CustomerSummary, ExchangeCredit, FoundBill, FoundBillLine, Identity,
-    KhataPaymentInput, LineBatch, NoBillReturnInput, PayoutInput, PickBatch, Pos, Prescriber,
-    PrescriptionInput, PromoCode, ProvisionalLineInput, RecalledNumber, ReturnInput,
-    ReturnLineInput, SaleInput, SaleLineInput, Shift, ShiftClosing, ShiftSummary, Substitute,
-    TenderInput, TenderTotal, TodaySales, SIGNING_KEY,
+    request_approval_shared, sync_shared, update_profile_shared, Bill, BillDetail, BillDetailLine,
+    BillDiscount, BillEvent, CatalogPack, ClockCheck, CompletedKhataPayment, CompletedPayout,
+    CompletedRefund, CompletedSale, CustomerInput, CustomerRow, CustomerSummary, ExchangeCredit,
+    FoundBill, FoundBillLine, Identity, KhataPaymentInput, LineBatch, NoBillReturnInput,
+    PayoutInput, PickBatch, Pos, Prescriber, PrescriptionInput, PromoCode, ProvisionalLineInput,
+    RecalledNumber, ReturnInput, ReturnLineInput, SaleInput, SaleLineInput, Shift, ShiftClosing,
+    ShiftSummary, Substitute, TenderInput, TenderTotal, TodaySales, SIGNING_KEY,
 };
 pub use volumes::{SystemVolumes, Volumes};
 
