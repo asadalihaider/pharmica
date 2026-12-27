@@ -37,6 +37,14 @@ final class ReceivingOptions
         return DB::table('products')->where('id', $productId)->where('is_suspense', false)->value('brand_name');
     }
 
+    /** What a count is typed in: single units, with the product's full pack once it is chosen. */
+    public function unitsHint(?int $productId): string
+    {
+        $pack = $productId === null ? 0 : (int) DB::table('packs')->where('product_id', $productId)->max('pack_units');
+
+        return $pack < 2 ? 'Single units, not packs.' : "Single units, not packs: a full pack is {$pack} units.";
+    }
+
     /** @return array<int, string> pack id => "N units" for the product */
     public function packs(?int $productId): array
     {

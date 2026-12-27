@@ -121,6 +121,17 @@ class CountScreensTest extends TestCase
         $this->assertMatchesRegularExpression('/\b2 uncounted products\b/i', $this->pageText($this->manager, '/admin/stock-counts/create'));
     }
 
+    public function test_STK_10_count_screens_ask_for_single_units(): void
+    {
+        foreach ([CreateStockCount::class, CreateOpeningStock::class] as $page) {
+            $this->onPanel($this->manager, fn () => Livewire::test($page)
+                ->assertDontSee('base units')
+                ->assertSee('Single units, not packs')
+                ->fillForm(['lines' => [['product_id' => $this->tablet['product_id'], 'counted_units' => 1]]])
+                ->assertSee('a full pack is 20 units'));
+        }
+    }
+
     public function test_STK_10_count_screen_posts_count(): void
     {
         // E15: counted, Q = 50, V = 20,000. Count: 53.
