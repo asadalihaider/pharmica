@@ -113,6 +113,8 @@ export const UR: Record<string, string> = {
   Customer: "گاہک",
   Discount: "رعایت",
   "Cash rounding": "نقد کی گولائی",
+  "Give back": "واپس دیں",
+  "The cash part is less than one rupee. Put the whole bill on the other payment.": "نقد حصہ ایک روپے سے کم ہے۔ پورا بل دوسری ادائیگی پر ڈالیں۔",
   "Paid by {method}": "ادائیگی بذریعہ {method}",
   "Reprint {number}": "{number} دوبارہ پرنٹ کریں",
   "Printed ✓": "پرنٹ ہو گیا ✓",

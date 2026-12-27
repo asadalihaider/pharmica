@@ -60,7 +60,13 @@ export type NoBillReturn = {
 };
 
 /** Items given back in an exchange, carried to the sale screen as a credit (RET-1). */
-export type ExchangeCredit = { receipt_number: string; lines: ReturnLine[]; credit_paisa: number };
+export type ExchangeCredit = {
+  receipt_number: string;
+  lines: ReturnLine[];
+  credit_paisa: number;
+  /** What of an amount paid back comes off the bill's khata before any cash (RET-1). */
+  khata_paisa?: number;
+};
 
 export type ReturnsApi = {
   findBill(receiptNumber: string): Promise<FoundBill | null>;
@@ -242,7 +248,8 @@ export function ReturnsScreen({
   const refundedBefore = lines.reduce((sum, l) => sum + refundedSoFar(l), 0n);
   const udhaarLeft = bill && bill.customer_id !== null ? BigInt(bill.udhaar_paisa) - refundedBefore : 0n;
   const khata = udhaarLeft > 0n ? (refund < udhaarLeft ? refund : udhaarLeft) : 0n;
-  const cash = refund - khata;
+  // Cash is paid back in whole rupees, rounded down as the shell does (ACC-4, Q-268).
+  const cash = refund - khata - ((refund - khata) % 100n);
   const items = chosen.reduce((sum, l) => sum + picked[l.line_id], 0);
   const returnLines: ReturnLine[] = chosen.map((l) => ({ original_line_id: l.line_id, quantity_base_units: picked[l.line_id] }));
 
@@ -483,11 +490,11 @@ export function ReturnsScreen({
             disabled={busy || chosen.length === 0}
             style={{ height: 50, border: 0, borderRadius: 14, background: chosen.length > 0 && !busy ? "#6D4AFF" : "#C2B6F5", color: "#FFFFFF", fontSize: 16, fontWeight: 600 }}
           >
-            {busy ? t("Saving…") : t("Refund {amount}", { amount: rupees(refund) })}
+            {busy ? t("Saving…") : t("Refund {amount}", { amount: rupees(khata + cash) })}
           </button>
           <button
             type="button"
-            onClick={() => bill && onExchange?.({ receipt_number: bill.receipt_number, lines: returnLines, credit_paisa: Number(refund) })}
+            onClick={() => bill && onExchange?.({ receipt_number: bill.receipt_number, lines: returnLines, credit_paisa: Number(refund), ...(udhaarLeft > 0n ? { khata_paisa: Number(udhaarLeft) } : {}) })}
             disabled={chosen.length === 0 || !onExchange}
             style={{ height: 44, border: "1px solid #E3E6EF", borderRadius: 12, background: "#FFFFFF", fontSize: 14, fontWeight: 500 }}
           >

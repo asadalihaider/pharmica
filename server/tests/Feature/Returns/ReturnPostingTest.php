@@ -531,6 +531,32 @@ class ReturnPostingTest extends TestCase
         $this->assertContains('DOUBLE_REFUND', $this->flagsOf($again['doc_id']));
     }
 
+    public function test_RET_3_ACC_4_void_and_cancel_give_back_a_rounded_bill_exactly(): void
+    {
+        $owner = $this->userWithPin($this->acme, 'owner@acme.example', '9999', 'owner');
+        $cashier = $this->userWithPin($this->acme, 'cashier@acme.example', '1111', 'cashier');
+        $lines = [$this->saleLine($this->product['product_id'], $this->product['pack_id'], 10, ['line_amount_paisa' => 1075])];
+        $rounded = ['tenders' => [['method' => 'cash', 'amount_paisa' => 1000]], 'cash_rounding_paisa' => -75, 'total_paisa' => 1000];
+        $back = [['method' => 'cash', 'amount_paisa' => -1000]];
+
+        $sale = $this->sale($this->w1, 1, $lines, body: $rounded);
+        $this->sendSale($this->w1, $sale)->assertOk();
+        $void = $this->reversalDoc($this->w1, 2, 'sale_void', $sale, $back, $this->approvalId($this->w1, 'void_bill', $owner, '9999', $cashier), ['cashier_user_id' => $cashier, 'cash_rounding_paisa' => 75]);
+        $this->sendSale($this->w1, $void)->assertOk();
+
+        $second = $this->sale($this->w1, 3, $lines, body: $rounded);
+        $cancel = $this->reversalDoc($this->w1, 4, 'sale_cancel', $second, $back, null, ['cash_rounding_paisa' => 75]);
+        $this->send($this->w1, [$this->item($this->w1, $second), $this->item($this->w1, $cancel)])->assertOk();
+
+        foreach ([[$sale, $void], [$second, $cancel]] as [$bill, $reversal]) {
+            $this->assertSame([], $this->flagsOf($reversal['doc_id']), 'the rounding explains the 75 paisa');
+            $this->assertSame('posted', $this->postingOf($reversal['doc_id'])->status);
+            $this->assertSame([-75], $this->factsOfDoc($bill['doc_id'], 'CASH_ROUNDING'));
+            $this->assertSame([75], $this->factsOfDoc($reversal['doc_id'], 'CASH_ROUNDING'), 'the rounding of the bill is undone');
+            $this->assertSame([['cash', -1000]], array_map(fn ($t) => [$t->method, (int) $t->amount_paisa], $this->tenderEntriesOf($reversal['doc_id'])));
+        }
+    }
+
     public function test_SYN_6_shift_close_v4_stored_with_refunds(): void
     {
         $body = [

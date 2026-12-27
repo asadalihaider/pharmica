@@ -117,6 +117,8 @@ export type SaleDraft = {
   tenders?: Tender[];
   customer?: CustomerRef;
   bill_discount?: BillDiscount;
+  /** What the cash part was rounded down by, 0 to -99 paisa; absent when nothing was (ACC-4, Q-268). */
+  cash_rounding_paisa?: number;
   /** The name printed on the bill, 1 to 80 characters (ACC-1, Q-128). */
   bill_name?: string;
   /** The promo code applied, as stored (PRM-2, Q-129). */
@@ -733,13 +735,21 @@ export function SaleScreen({
   const promoShown = promo === null ? 0n : promoPaisa(promo, subtotal - discountShown);
   // An exchange's credit comes off the bill; a negative total is paid back in cash (Q-162).
   const credit = exchange === null ? 0n : BigInt(exchange.credit_paisa);
-  const total = subtotal - discountShown - promoShown + itemsTotal - credit;
+  const exactTotal = subtotal - discountShown - promoShown + itemsTotal - credit;
 
   const splitTotal = splits.reduce((sum, s) => sum + BigInt(wholeNumber(s.amount) ?? 0) * 100n, 0n);
-  const firstAmount = total - splitTotal;
   // The cash part of the bill: what the first method takes if it is cash, plus every added
   // payment that is cash. Change is Received less that part only (ACC-4, Q-138).
   const cashSplits = splits.filter((s) => s.method === "cash").reduce((sum, s) => sum + BigInt(wholeNumber(s.amount) ?? 0) * 100n, 0n);
+  // The cash part rounds down to the whole rupee, card, wallet and khata stay exact (ACC-4,
+  // Q-268). Cash paid back in an exchange is what is left after the khata, as the shell splits it.
+  const exactFirst = exactTotal - splitTotal;
+  const exactCash = exactFirst < 0n || method === "cash" ? exactFirst + cashSplits : cashSplits;
+  const khataBack = BigInt(exchange?.khata_paisa ?? 0);
+  const cashBack = exactTotal < 0n && -exactTotal > khataBack ? -exactTotal - khataBack : 0n;
+  const rounding = exactTotal < 0n ? cashBack % 100n : exactCash > 0n ? exactCash % 100n : 0n;
+  const total = exactTotal < 0n ? exactTotal + rounding : exactTotal - rounding;
+  const firstAmount = total - splitTotal;
   const cashPart = (method === "cash" && firstAmount > 0n ? firstAmount : 0n) + cashSplits;
   // With split payments, Received is not used: the payments themselves are what the customer
   // handed over, and anything above the bill is change, given back out of the cash payment (Q-151).
@@ -1088,6 +1098,10 @@ export function SaleScreen({
       tenders.splice(0, tenders.length, ...tenders.filter((t) => t.method !== "cash"));
       tenders.unshift({ method: "cash", amount_paisa: cashTotal });
     }
+    // Under a rupee in cash cannot be taken beside another payment (Q-268).
+    if (exactTotal >= 0n && rounding > 0n && tenders.length > 0 && !tenders.some((t) => t.method === "cash")) {
+      return no(t("The cash part is less than one rupee. Put the whole bill on the other payment."));
+    }
     const methodsUsed = tenders.map((t) => t.method);
     if (new Set(methodsUsed).size !== methodsUsed.length) return no(t("Each payment method can be used only once on a bill. Remove the repeated payment."));
 
@@ -1118,6 +1132,8 @@ export function SaleScreen({
     }
     if (tenders.length > 0) draft.tenders = tenders;
     if (billDiscount) draft.bill_discount = billDiscount;
+    // The shell rounds what it pays back itself.
+    if (exactTotal >= 0n && rounding > 0n) draft.cash_rounding_paisa = -Number(rounding);
     if (cashierUserId !== undefined) draft.cashier_user_id = cashierUserId;
     if (customer !== null) {
       draft.customer = customer.customer;
@@ -1710,6 +1726,14 @@ export function SaleScreen({
               <span style={{ flex: "none", color: "#0E8A5F" }}>− {rupees(credit)}</span>
             </div>
           )}
+          {!empty && rounding > 0n && (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{t("Cash rounding")}</span>
+              <span style={{ color: "#0E8A5F" }} data-testid="cash-rounding" data-paisa={String(-rounding)}>
+                − {rupees(rounding)}
+              </span>
+            </div>
+          )}
           {/* Still to pay and Change always show (Q-154). */}
           <div style={{ display: "flex", justifyContent: "space-between" }}>
             <span>{t("Still to pay")}</span>
@@ -1787,9 +1811,9 @@ export function SaleScreen({
             disabled={saving || empty || leaseLapsed || storeUnpaid}
             style={{ width: "100%", height: 54, padding: "0 20px", display: "flex", alignItems: "center", justifyContent: "space-between", borderRadius: 14, border: 0, background: ready && !saving ? "#6D4AFF" : "#C2B6F5", color: "#FFFFFF", fontSize: 17, fontWeight: 600, boxShadow: ready && !saving ? "0 8px 18px rgba(109,74,255,.35)" : "none" }}
           >
-            <span>{saving ? t("Saving…") : t("Pay")}</span>
+            <span>{saving ? t("Saving…") : !empty && total < 0n ? t("Give back") : t("Pay")}</span>
             <span data-testid="sale-total" data-paisa={String(total)}>
-              {!empty ? rupees(total) : ""}
+              {!empty ? rupees(total < 0n ? -total : total) : ""}
             </span>
           </button>
         </div>

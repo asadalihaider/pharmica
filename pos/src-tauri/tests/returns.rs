@@ -205,15 +205,16 @@ fn test_RET_1_find_bill_from_store_bills_and_own_bills() {
 
 #[test]
 fn test_RET_1_return_refund_from_paid_amount_with_remainder_on_last_return() {
-    let mut rig = rig_with_store_bill(3, 100, 0);
+    let mut rig = rig_with_store_bill(3, 10_000, 0);
     go_offline(&mut rig);
 
     let first = rig
         .pos()
         .record_return(&returning(STORE_BILL, &[(LINE_A, 1)]))
         .expect("return one");
-    assert_eq!(first.refund_paisa, 33);
-    assert_eq!(first.cash_refund_paisa, 33);
+    // Rs 33.33 of the line, Rs 33 in cash: cash refunds round down (ACC-4, Q-268).
+    assert_eq!(first.refund_paisa, 3_300);
+    assert_eq!(first.cash_refund_paisa, 3_300);
     assert_eq!(first.khata_refund_paisa, 0);
     assert!(first.printed);
     assert_eq!(remaining(&mut rig, STORE_BILL, LINE_A), 2);
@@ -250,21 +251,23 @@ fn test_RET_1_return_refund_from_paid_amount_with_remainder_on_last_return() {
     assert_eq!(line["original_line_id"], json!(LINE_A));
     assert_eq!(line["product_id"], json!(PRODUCT_ID));
     assert_eq!(line["quantity_base_units"], json!(1));
-    assert_eq!(line["refund_paisa"], json!(33));
+    assert_eq!(line["refund_paisa"], json!(3_333));
     assert_eq!(line["line_id"].as_str().unwrap().as_bytes()[14], b'7');
     assert_eq!(
         body["tenders"],
-        json!([{ "method": "cash", "amount_paisa": -33 }])
+        json!([{ "method": "cash", "amount_paisa": -3_300 }])
     );
-    assert_eq!(body["cash_rounding_paisa"], json!(0));
-    assert_eq!(body["total_paisa"], json!(-33));
+    assert_eq!(body["cash_rounding_paisa"], json!(33));
+    assert_eq!(body["total_paisa"], json!(-3_300));
 
     // The rest of the line: what was paid less what the first return took.
     let last = rig
         .pos()
         .record_return(&returning(STORE_BILL, &[(LINE_A, 2)]))
         .expect("return the rest");
-    assert_eq!(last.refund_paisa, 67);
+    let line = &held_document(rig.pos(), &last.doc_id)["body"]["returned_lines"][0];
+    assert_eq!(line["refund_paisa"], json!(6_667));
+    assert_eq!(last.refund_paisa, 6_600);
     assert_eq!(remaining(&mut rig, STORE_BILL, LINE_A), 0);
 
     // Returned units go to quarantine: saleable stock does not change.
@@ -1126,4 +1129,96 @@ fn test_CAT_3_synced_item_not_in_the_catalog_refunded_by_a_void_but_never_return
         .void_sale(CASHIER_USER_ID, STORE_BILL, "left", APPROVAL_ID)
         .expect("void");
     assert_eq!(done.refund_paisa, 6_000, "the whole bill is paid back");
+}
+
+/// Sells `units` of a medicine at Rs 5.90 a unit, paid in cash rounded down (ACC-4, Q-268).
+fn rounded_cash_sale(rig: &mut Rig, units: i64) -> pharmica_pos::CompletedSale {
+    rig.server
+        .with(|s| s.changes["packs"][0]["reference_mrp_paisa"] = json!(5_900));
+    rig.pos().sync().unwrap();
+    rig.pos()
+        .complete_sale(&SaleInput {
+            cash_rounding_paisa: -(units * 590 % 100),
+            ..Rig::sale_of(units)
+        })
+        .expect("a rounded cash bill")
+}
+
+#[test]
+fn test_ACC_4_cancel_and_void_give_back_exactly_what_was_paid() {
+    let mut rig = Rig::at_t0();
+    // Rs 17.70, paid as Rs 17.
+    let sale = rounded_cash_sale(&mut rig, 3);
+    assert_eq!(sale.total_paisa, 1_700);
+    let done = rig
+        .pos()
+        .cancel_sale(CASHIER_USER_ID, &sale.receipt_number, "wrong pack")
+        .unwrap();
+    assert_eq!(done.cash_refund_paisa, 1_700);
+    let body = held_document(rig.pos(), &done.doc_id)["body"].clone();
+    assert_eq!(body["cash_rounding_paisa"], json!(70));
+    assert_eq!(body["total_paisa"], json!(-1_700));
+    assert_eq!(
+        body["tenders"],
+        json!([{ "method": "cash", "amount_paisa": -1_700 }])
+    );
+
+    // The same once it synced, and after a return of one of the units (Rs 5.90, Rs 5 paid back):
+    // the other two are worth Rs 11.80, Rs 11 in cash, so no more than was paid comes back.
+    let sale = rounded_cash_sale(&mut rig, 3);
+    rig.pos().sync().unwrap();
+    let bill = rig.pos().find_bill(&sale.receipt_number).unwrap().unwrap();
+    assert_eq!(bill.total_paisa, 1_700);
+    let back = rig
+        .pos()
+        .record_return(&returning(
+            &sale.receipt_number,
+            &[(&bill.lines[0].line_id, 1)],
+        ))
+        .unwrap();
+    assert_eq!(back.cash_refund_paisa, 500);
+    let done = rig
+        .pos()
+        .void_sale(
+            CASHIER_USER_ID,
+            &sale.receipt_number,
+            "customer left",
+            APPROVAL_ID,
+        )
+        .unwrap();
+    assert_eq!(done.cash_refund_paisa, 1_100);
+    let body = held_document(rig.pos(), &done.doc_id)["body"].clone();
+    assert_eq!(body["cash_rounding_paisa"], json!(80));
+    assert_eq!(body["total_paisa"], json!(-1_100));
+}
+
+#[test]
+fn test_ACC_4_exchange_rounds_cash_down_both_ways() {
+    let exchange = |units: i64, rounding: i64| SaleInput {
+        cash_rounding_paisa: rounding,
+        exchange: Some(ExchangeCredit {
+            receipt_number: STORE_BILL.to_string(),
+            lines: vec![ReturnLineInput {
+                original_line_id: LINE_A.to_string(),
+                quantity_base_units: 2,
+            }],
+        }),
+        ..Rig::sale_of(units)
+    };
+
+    // Rs 1.75 back, Rs 5 new: Rs 3.25 to pay, Rs 3 in cash.
+    let mut rig = rig_with_store_bill(2, 175, 0);
+    let done = rig.pos().complete_sale(&exchange(5, -25)).unwrap();
+    assert_eq!(done.total_paisa, 300);
+
+    // Rs 3.75 back, Rs 1 new: Rs 2.75 to pay back, Rs 2 in cash, rounded by the counter itself.
+    let mut rig = rig_with_store_bill(2, 375, 0);
+    let done = rig.pos().complete_sale(&exchange(1, 0)).unwrap();
+    assert_eq!(done.total_paisa, -200);
+    let body = held_document(rig.pos(), &done.doc_id)["body"].clone();
+    assert_eq!(body["cash_rounding_paisa"], json!(75));
+    assert_eq!(
+        body["tenders"],
+        json!([{ "method": "cash", "amount_paisa": -200 }])
+    );
 }

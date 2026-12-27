@@ -1415,7 +1415,8 @@ impl Pos {
         if line_count == 0 || line_count > 500 {
             return Err(Error::Invalid("a sale has 1 to 500 lines".into()));
         }
-        if sale.cash_rounding_paisa.abs() > MAX_MONEY {
+        // Cash is rounded down to the whole rupee, so a bill never goes above its MRP (ACC-4, Q-268).
+        if !(-99..=0).contains(&sale.cash_rounding_paisa) {
             return Err(Error::Invalid("cash rounding out of range".into()));
         }
         if sale.exchange.is_some() {
@@ -1451,6 +1452,7 @@ impl Pos {
             .ok_or_else(|| Error::Invalid("bill total out of range".into()))?;
 
         let tenders = tenders_for(&sale.tenders, total_paisa)?;
+        check_rounding(sale.cash_rounding_paisa, &tenders)?;
         let sale_customer = sale.customer.as_ref().map(|c| self.linked(c)).transpose()?;
         let customer = sale_customer.as_ref().map(customer_json).transpose()?;
         let udhaar: i64 = tenders
@@ -1601,6 +1603,7 @@ impl Pos {
                 })
                 .collect(),
             discount_paisa: discount,
+            rounding_paisa: sale.cash_rounding_paisa,
             total_paisa,
             bill_name,
             promo_code: promo.map(|code| code.code),
@@ -1977,6 +1980,7 @@ impl Pos {
                 .to_string(),
             lines,
             discount_paisa,
+            rounding_paisa: int(body, "cash_rounding_paisa")?,
             total_paisa: int(body, "total_paisa")?,
             bill_name: body
                 .get("bill_name")
@@ -4398,6 +4402,14 @@ fn expected_cash(
         .and_then(|e| e.checked_sub(refund_total_paisa))
         .filter(|e| e.abs() <= MAX_MONEY)
         .ok_or_else(|| Error::Invalid("expected cash out of range".into()))
+}
+
+/// Only a bill with a cash payment is rounded (ACC-4, Q-268). A cash bill under a rupee has none.
+fn check_rounding(rounding: i64, tenders: &[TenderInput]) -> Result<(), Error> {
+    if rounding != 0 && !tenders.is_empty() && tenders.iter().all(|t| t.method != "cash") {
+        return Err(Error::Invalid("only a cash payment is rounded".into()));
+    }
+    Ok(())
 }
 
 /// The sale's tenders: as entered, or the whole total in cash (none for a zero total) when none

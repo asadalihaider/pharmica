@@ -57,8 +57,18 @@
         "$ref": "#/$defs/tender"
       }
     },
+    "cash_rounding_paisa": {
+      "description": "The bill's cash rounding taken back, so that exactly what was paid is refunded (Q-268). 0 when absent.",
+      "x-rule": [
+        "ACC-4",
+        "RET-3"
+      ],
+      "type": "integer",
+      "minimum": -100,
+      "maximum": 100
+    },
     "total_paisa": {
-      "description": "Minus the total refunded; the tenders add up to it.",
+      "description": "Minus the lines refunded, plus cash_rounding_paisa; the tenders add up to it.",
       "x-rule": [
         "ACC-4",
         "RET-3"

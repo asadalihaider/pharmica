@@ -262,6 +262,7 @@ describe("SaleScreen", () => {
     await addProduct(/brufen/i);
     typeQuantity(/brufen/i, "2");
 
+    chooseMethod(/^card$/i); // exact: only a cash payment rounds (Q-268)
     expect(lineAmount(/panadol/i)).toBe("1250");
     expect(lineAmount(/brufen/i)).toBe("1998");
     expect(total()).toBe("3248");
@@ -294,6 +295,7 @@ describe("SaleScreen", () => {
 
     // 3 strips of 10 at Rs 10.06 = 3018 paisa; 11 strips = 11066 paisa.
     await addProduct(/augmentin/i);
+    chooseMethod(/^card$/i); // exact: only a cash payment rounds (Q-268)
     typeQuantity(/augmentin/i, "3");
     expect(lineAmount(/augmentin/i)).toBe("3018");
     expect(total()).toBe("3018");
@@ -494,6 +496,7 @@ describe("SaleScreen (slice 9)", () => {
 
     await addProduct(/panadol/i);
     await addProduct(/brufen/i);
+    chooseMethod(/^card$/i); // exact: only a cash payment rounds (Q-268)
     expect(lineAmount(/panadol/i)).toBe("1000");
     expect(lineAmount(/brufen/i)).toBe("999");
     expect(total()).toBe("1999");
@@ -941,6 +944,7 @@ describe("SaleScreen (Q-143)", () => {
     expect(screen.queryByText(/imran ali/i)).toBeNull();
 
     await addProduct(/brufen/i);
+    chooseMethod(/^card$/i); // exact: only a cash payment rounds (Q-268)
     expect(total()).toBe("999");
     await payByCard("CARD-10");
     expect(api.completeSale).toHaveBeenCalledTimes(2);

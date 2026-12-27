@@ -219,6 +219,12 @@ pub(super) fn approval_id(status: u16, raw: &[u8]) -> Result<String, Error> {
         .ok_or_else(|| Error::Protocol("approval_id missing".into()))
 }
 
+/// Cash paid back is rounded down to the whole rupee (ACC-4, Q-268): (cash, rounding).
+fn round_down(cash: i64) -> (i64, i64) {
+    let rounding = cash.max(0) % 100;
+    (cash - rounding, rounding)
+}
+
 /// Refund tenders: the khata part as negative udhaar, then the cash part (Q-162).
 fn refund_tenders(khata: i64, cash: i64) -> Vec<Value> {
     let mut tenders = Vec::new();
@@ -399,6 +405,7 @@ impl Pos {
         let taken = self.take_lines(&bill, &input.lines)?;
         let refund: i64 = taken.iter().map(|(_, _, r)| r).sum();
         let (khata, cash) = bill.split(refund);
+        let (cash, rounding) = round_down(cash);
         let offline = self.check_offline_cap(cash)?;
 
         let mut body = json!({
@@ -407,8 +414,8 @@ impl Pos {
             "original": bill.original_json(),
             "returned_lines": self.returned_lines_json(&bill, &taken),
             "tenders": refund_tenders(khata, cash),
-            "cash_rounding_paisa": 0,
-            "total_paisa": -refund,
+            "cash_rounding_paisa": rounding,
+            "total_paisa": rounding - refund,
         });
         if khata > 0 {
             body["customer"] = json!({ "kind": "existing", "customer_id": bill.customer_id });
@@ -475,7 +482,8 @@ impl Pos {
             .try_fold(0i64, |sum, l| sum.checked_add(l.amount_paisa))
             .filter(|r| *r <= MAX_MONEY)
             .ok_or_else(|| Error::Invalid("refund out of range".into()))?;
-        let offline = self.check_offline_cap(refund)?;
+        let (cash, rounding) = round_down(refund);
+        let offline = self.check_offline_cap(cash)?;
 
         let returned: Vec<Value> = lines
             .iter()
@@ -494,9 +502,9 @@ impl Pos {
             "reason": reason,
             "approval_id": input.approval_id,
             "returned_lines": returned,
-            "tenders": refund_tenders(0, refund),
-            "cash_rounding_paisa": 0,
-            "total_paisa": -refund,
+            "tenders": refund_tenders(0, cash),
+            "cash_rounding_paisa": rounding,
+            "total_paisa": rounding - refund,
         });
         if let Some(note) = &note {
             body["reason_note"] = json!(note);
@@ -508,7 +516,7 @@ impl Pos {
             ("return", 1),
             true,
             |_, _| Ok(body),
-            |tx, _, shift| count_refund(tx, &shift.shift_id, Counter::Return, (0, refund), offline),
+            |tx, _, shift| count_refund(tx, &shift.shift_id, Counter::Return, (0, cash), offline),
         )?;
         let slip_lines = lines
             .iter()
@@ -524,7 +532,7 @@ impl Pos {
             input.cashier_user_id,
             ("RETURN", None),
             (slip_lines, Vec::new(), 0),
-            (0, refund),
+            (0, cash),
         )
     }
 
@@ -555,9 +563,6 @@ impl Pos {
                 "an exchange has no promo code or name on the bill".into(),
             ));
         }
-        if sale.cash_rounding_paisa.abs() > 10_000 {
-            return Err(Error::Invalid("cash rounding out of range".into()));
-        }
         let (lines, _, _) = self.priced_bill(sale)?;
         let bill = self.open_bill(&credit.receipt_number)?;
         let taken = self.take_lines(&bill, &credit.lines)?;
@@ -575,8 +580,10 @@ impl Pos {
             .ok_or_else(|| Error::Invalid("exchange total out of range".into()))?;
 
         // Collected (positive tenders) or paid back (khata first, then cash).
-        let (tenders, collected, (khata, cash), customer) = if total >= 0 {
+        // What is paid back is rounded here, since only the counter knows its cash part (Q-268).
+        let (tenders, collected, (khata, cash), customer, rounding) = if total >= 0 {
             let tenders = tenders_for(&sale.tenders, total)?;
+            super::check_rounding(sale.cash_rounding_paisa, &tenders)?;
             let udhaar: i64 = tenders
                 .iter()
                 .filter(|t| t.method == "udhaar")
@@ -597,22 +604,25 @@ impl Pos {
                 self.check_credit(identity, customer_id, udhaar)?;
             }
             let json: Vec<Value> = tenders.iter().map(tender_json).collect();
-            (json, tenders, (0, 0), customer)
+            (json, tenders, (0, 0), customer, sale.cash_rounding_paisa)
         } else {
             if !sale.tenders.is_empty() {
                 return Err(Error::Invalid(
                     "the difference is paid back, not collected".into(),
                 ));
             }
-            let (khata, cash) = bill.split(-total);
+            let (khata, cash) = bill.split(refund - new_total);
+            let (cash, rounding) = round_down(cash);
             let customer = if khata > 0 { bill.customer_id } else { None };
             (
                 refund_tenders(khata, cash),
                 Vec::new(),
                 (khata, cash),
                 customer,
+                rounding,
             )
         };
+        let total = new_total - refund + rounding;
         let offline = self.check_offline_cap(cash)?;
         let udhaar_collected: i64 = collected
             .iter()
@@ -628,7 +638,7 @@ impl Pos {
             "returned_lines": self.returned_lines_json(&bill, &taken),
             "new_lines": new_lines,
             "tenders": tenders,
-            "cash_rounding_paisa": sale.cash_rounding_paisa,
+            "cash_rounding_paisa": rounding,
             "total_paisa": total,
         });
         if let Some(customer_id) = customer {
@@ -810,6 +820,15 @@ impl Pos {
             .map(|l| (l.paid - l.refunded).max(0))
             .sum();
         let (khata, cash) = bill.split(refund);
+        // A bill with nothing returned gives back exactly what was paid, its own rounding taken
+        // off; after a return the cash left is rounded down like any refund (ACC-4, Q-268).
+        let paid: i64 = bill.lines.iter().map(|l| l.paid).sum();
+        let rounding = if bill.lines.iter().any(|l| l.returned > 0) {
+            round_down(cash).1
+        } else {
+            (paid - bill.total_paisa).clamp(0, cash.min(100))
+        };
+        let cash = cash - rounding;
         let offline = self.db.meta("online")?.as_deref() != Some("1");
 
         let mut body = json!({
@@ -817,8 +836,11 @@ impl Pos {
             "original": bill.original_json(),
             "reason": reason,
             "tenders": refund_tenders(khata, cash),
-            "total_paisa": -refund,
+            "total_paisa": rounding - refund,
         });
+        if rounding != 0 {
+            body["cash_rounding_paisa"] = json!(rounding);
+        }
         if let Some(approval_id) = approval_id {
             body["approval_id"] = json!(approval_id);
         }

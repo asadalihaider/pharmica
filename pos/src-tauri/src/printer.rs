@@ -26,6 +26,8 @@ pub struct Receipt {
     pub lines: Vec<ReceiptLine>,
     /// The whole bill discount (PRM-2, Q-127), the promo included; printed only when there is one.
     pub discount_paisa: i64,
+    /// Cash rounding (ACC-4, Q-268), 0 or less; printed only when there is any.
+    pub rounding_paisa: i64,
     pub total_paisa: i64,
     /// The name printed on this bill (ACC-1, Q-128), when the sale carries one.
     pub bill_name: Option<String>,
@@ -77,6 +79,9 @@ pub fn escpos(receipt: &Receipt, kick_drawer: bool) -> Vec<u8> {
     }
     if let Some(code) = &receipt.promo_code {
         out.extend_from_slice(format!("PROMO {}\n", ascii(code)).as_bytes());
+    }
+    if receipt.rounding_paisa != 0 {
+        out.extend_from_slice(format!("ROUNDING  {}\n", rupees(receipt.rounding_paisa)).as_bytes());
     }
     out.extend_from_slice(format!("TOTAL  {}\n\n\n", rupees(receipt.total_paisa)).as_bytes());
     if kick_drawer {
