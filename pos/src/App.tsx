@@ -673,7 +673,7 @@ export function App() {
     );
 
   const syncPopover = syncOpen && (
-    <div style={{ position: "absolute", top: "calc(100% + 8px)", right: 0, zIndex: 30, width: 340, background: "#FFFFFF", borderRadius: 16, padding: 12, display: "flex", flexDirection: "column", gap: 10, boxShadow: "0 16px 40px rgba(30,34,53,.18)", border: "1px solid #ECEEF4" }}>
+    <div style={{ position: "absolute", top: "calc(100% + 8px)", right: 0, zIndex: 30, width: 340, whiteSpace: "normal", background: "#FFFFFF", borderRadius: 16, padding: 12, display: "flex", flexDirection: "column", gap: 10, boxShadow: "0 16px 40px rgba(30,34,53,.18)", border: "1px solid #ECEEF4" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12, padding: 12, borderRadius: 12, background: waiting ? "#FFF6EA" : "#ECF9F2" }}>
         <span style={{ width: 40, height: 40, flex: "none", borderRadius: 10, background: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center" }}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={waiting ? "#B4580C" : "#0E8A5F"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -718,7 +718,7 @@ export function App() {
   );
 
   const accountButton = (
-    <div ref={accountAnchor} style={{ position: "relative", ...(view === "sale" ? {} : { paddingLeft: 16, borderLeft: "1px solid #ECEEF4" }) }}>
+    <div ref={accountAnchor} style={{ position: "relative", flex: "none", ...(view === "sale" ? {} : { paddingLeft: 16, borderLeft: "1px solid #ECEEF4" }) }}>
       <button
         type="button"
         aria-label={t("Your account")}
@@ -732,7 +732,7 @@ export function App() {
       >
         <Avatar initials={myInitials} photo={user?.photo} />
         <span style={{ display: "flex", flexDirection: "column", textAlign: "start" }}>
-          <span style={{ fontSize: 14, fontWeight: 500, whiteSpace: "nowrap" }}>{user?.name ?? ""}</span>
+          <span title={user?.name} style={{ maxWidth: 150, fontSize: 14, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{user?.name ?? ""}</span>
           <span style={{ fontSize: 12, color: "#6B7187" }}>{roleLabel}</span>
         </span>
       </button>
@@ -849,7 +849,7 @@ export function App() {
           </nav>
         )}
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-          <header style={{ height: view === "sale" ? 64 : 68, flex: "none", display: "flex", alignItems: "center", gap: view === "shift" ? 18 : 14, padding: view === "sale" ? "0 20px" : "0 24px", background: "#FFFFFF", borderBottom: "1px solid #ECEEF4" }}>
+          <header style={{ height: view === "sale" ? 64 : 68, flex: "none", display: "flex", alignItems: "center", gap: view === "shift" ? 18 : view === "sale" ? 10 : 14, padding: view === "sale" ? "0 20px" : "0 24px", background: "#FFFFFF", borderBottom: "1px solid #ECEEF4" }}>
             <button
               type="button"
               aria-label={t("Show or hide the menu")}
@@ -868,16 +868,17 @@ export function App() {
                   <span style={{ width: 6, height: 6, borderRadius: "50%", background: shift ? "#10B981" : "#A3A8BA" }} />
                   {shift ? t("SHIFT OPEN") : t("NO SHIFT OPEN")}
                 </span>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, height: 44, padding: "0 14px 0 6px", borderRadius: 12, background: "#F1EDFF", flex: "none" }}>
-                  <span style={{ width: 32, height: 32, borderRadius: 9, background: "#6D4AFF", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, height: 44, padding: "0 14px 0 6px", borderRadius: 12, background: "#F1EDFF", minWidth: 0 }}>
+                  <span style={{ width: 32, height: 32, flex: "none", borderRadius: 9, background: "#6D4AFF", display: "flex", alignItems: "center", justifyContent: "center" }}>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M3 21V9l9-6 9 6v12" />
                       <path d="M9 21v-7h6v7" />
                     </svg>
                   </span>
-                  <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.2 }}>
+                  <span style={{ minWidth: 0, display: "flex", flexDirection: "column", lineHeight: 1.2 }}>
                     <span style={{ fontSize: 10, fontWeight: 500, letterSpacing: ".6px", color: "#6D4AFF" }}>{t("BRANCH")}</span>
-                    <span style={{ fontSize: 14, fontWeight: 500, whiteSpace: "nowrap" }}>
+                    {/* A long store name shortens, so the bar fits 1280 px with the user's name on it. */}
+                    <span dir="auto" title={shellStatus?.store_name ?? undefined} style={{ fontSize: 14, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {shellStatus?.store_name ? shellStatus.store_name : t("Branch {code}", { code: identity.branch_code })} · {counter}
                     </span>
                   </span>
@@ -891,12 +892,12 @@ export function App() {
               </div>
             )}
             <div style={{ flex: 1 }} />
-            <div ref={syncAnchor} style={{ position: "relative" }}>
+            <div ref={syncAnchor} style={{ position: "relative", flex: "none", whiteSpace: "nowrap" }}>
               {syncChip}
               {syncPopover}
             </div>
             {view === "sale" && (
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <div style={{ flex: "none", display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
                 <div ref={addCustomerSlot} style={{ display: "contents" }} />
                 <button type="button" onClick={() => setTodayOpen(true)} aria-label={t("Today's sales")} title={t("Today's sales")} style={iconButton}>
                   <Svg size={19} width={1.9}>

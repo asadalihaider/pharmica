@@ -1336,7 +1336,7 @@ export function SaleScreen({
       </span>
       <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.2 }}>
         <span style={{ fontSize: 10, fontWeight: 500, letterSpacing: ".6px", color: customer ? "#6D4AFF" : "#0E8A5F" }}>{customerTag}</span>
-        <span style={{ fontSize: 14, fontWeight: 500 }}>{customerShown}</span>
+        <span title={customerShown} style={{ maxWidth: 140, fontSize: 14, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{customerShown}</span>
       </span>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
         <path d="M6 9l6 6 6-6" />
