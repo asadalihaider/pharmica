@@ -23,6 +23,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 use Tests\Support\AuditFixtures;
 use Tests\Support\CostingFixtures;
 use Tests\Support\DeviceFixtures;
@@ -224,6 +225,22 @@ class SupportAccessTest extends TestCase
         $this->assertStringContainsString('read-only', Filament::getPanel('admin')->getErrorNotifications()[423]['title']);
 
         $this->assertSame(0, (int) $this->fixture()->selectOne('select count(*) as n from promo_codes')->n);
+    }
+
+    /** The same over HTTP, as the browser sends it: the page gets the status its message is for. */
+    public function test_PRM_4_read_only_save_on_a_screen_answers_423(): void
+    {
+        $grantId = $this->grantSupport($this->acme, $this->owner, allowChanges: false);
+        $html = (string) $this->staffGet($grantId, '/admin/suppliers/create')->assertOk()->getContent();
+        preg_match_all('/wire:snapshot="([^"]+)"/', $html, $found);
+        $snapshot = collect($found[1])->map(fn (string $s) => html_entity_decode($s))->first(fn (string $s) => str_contains($s, 'create-supplier') || str_contains($s, 'CreateSupplier'));
+
+        $answer = $this->withHeaders(['X-Livewire' => '1'])->postJson($this->tenantUrl('acme', Livewire::getUpdateUri()), [
+            'components' => [['snapshot' => $snapshot, 'updates' => ['data.name' => 'Premier Agency'], 'calls' => [['path' => '', 'method' => 'create', 'params' => []]]]],
+        ]);
+
+        $answer->assertStatus(423);
+        $this->assertSame(0, (int) $this->fixture()->selectOne("select count(*) as n from suppliers where name = 'Premier Agency'")->n);
     }
 
     public function test_PRM_4_allow_changes_grant_permits_changes(): void
