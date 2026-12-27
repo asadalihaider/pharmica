@@ -290,6 +290,38 @@ In the back office (menu group **Setup**):
 5. As the owner, on **Setup > Permissions**, give cashiers **Recalls**. The cashier's dashboard now
    shows recalled batches and nothing else. Take it back afterwards.
 
+### Trying the fixes after product testing (branch `mac-test-fixes`, Q-261 to Q-270)
+
+Before you start: run the migration (`000044`), restart the queue worker (`php artisan queue:restart`,
+section 7), and build or restart the POS (section 11), because its shell changed too. With
+`MAIL_MAILER=log` an emailed link is at the end of `storage/logs/laravel.log`.
+
+Back office:
+
+1. The user menu has **Change password**. Setup → Users: the owner sets a user's password and name;
+   under 8 characters is refused. Sign out, choose **Forgot password?** and open the link from the log.
+2. Sign in to the store as Netrex staff under a support grant: it asks for the authenticator code. With
+   "allow changes" off, save a new supplier: it says your access is read-only.
+3. New purchase invoice: amounts are in rupees, commas and paisa accepted; a rate above the MRP is
+   pointed out. The price CSV is in rupees too (first line `gtin,trade_price_rs`).
+4. Stock: search and pages. Products and Users: the buttons come first in the row. Stock counts: single
+   units, with the size of a full pack once a product is chosen.
+5. Promo codes: a cap above Rs 100,000 is refused. A customer's `+92 300 …` is saved as `0300…`.
+6. Netrex panel: a store address like `-ab-` is refused; setting a paid-through date shows at once.
+
+Counter:
+
+1. Sell with no shift open: the bill saves and a message says a shift opened with a float of Rs 0.
+2. A cash bill with paisa rounds down to the whole rupee; a card bill does not. The receipt agrees.
+3. Type `10.5` as cash received: refused. Sell more than is left: it names the medicine and what is left.
+4. Discount above your limit: the message says the most you can give.
+5. Returns: the bill's time is right; type the quantity or use "+ Pack". A return without a bill shows
+   the refund before the approval. An exchange for something cheaper says "Give back".
+6. Bills: a voided bill is marked, with no Void button. Shift: a pay-out above the cash in the drawer asks first.
+7. Stop the API address from answering (for example turn Wi-Fi off mid-sync): the counter keeps working.
+8. Make the window 1280 x 800: about 6 medicines of the bill show, the promo code is behind a link, and
+   your name fits in the top bar. Then switch to Urdu and look through the screens.
+
 ## 10a. The Netrex panel (slice 23)
 
 For Netrex staff only, at `http://netrex.pharmica.test`. Herd serves it as it does the stores'
