@@ -23,6 +23,7 @@ import { parseGs1 } from "./gs1";
 import { ERROR_TOAST_MS, useFieldFault } from "./fieldError";
 import { localYmd } from "./format";
 import { type Translate, useT } from "./i18n";
+import { typedNumber, wholeNumber } from "./numbers";
 import { DispenserDialog, isComplete, NO_PRESCRIPTION, type Prescriber, type Prescription, PrescriptionDialog, type PrescriptionNeeds, TypedBatch } from "./prescription";
 import { type Substitute, SubstitutesDialog } from "./substitutes";
 import type { ExchangeCredit } from "./ReturnsScreen";
@@ -365,13 +366,6 @@ function groupProducts(packs: CatalogPack[]): Product[] {
   }));
 }
 
-function wholeNumber(text: string, max = 9_999_999_999): number | null {
-  const t = text.trim();
-  if (!/^[0-9]{1,12}$/.test(t)) return null;
-  const n = Number(t);
-  return n <= max ? n : null;
-}
-
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -602,6 +596,7 @@ export function SaleScreen({
   // amount-<split id>, reference-<split id>, checked or prescription.
   const fields = useFieldFault<string>();
   const searchRef = useRef<HTMLInputElement>(null);
+  const focusAfterSaving = useRef<Element | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -1070,6 +1065,7 @@ export function SaleScreen({
         tenders.push({ method: method === "card" ? "card" : wallet, amount_paisa, reference: ref });
       }
     }
+    if (takesCash && received.trim() !== "" && wholeNumber(received) === null) return no(t("Enter the cash received in whole rupees."), "received");
     if (receivedPaisa !== null && receivedPaisa < cashPart) return no(t("The cash received is less than the cash due."), "received");
     for (const [i, s] of splits.entries()) {
       const rupeesTyped = wholeNumber(s.amount);
@@ -1150,6 +1146,7 @@ export function SaleScreen({
       return;
     }
     if (stockOverrideApprovalId !== undefined) draft.stock_override_approval_id = stockOverrideApprovalId;
+    focusAfterSaving.current = document.activeElement;
     setSaving(true);
     try {
       const done = await api.completeSale(draft);
@@ -1201,9 +1198,20 @@ export function SaleScreen({
     }
   }
 
+  // The screen takes no focus while it saves; afterwards the next scan goes where it would have.
+  useEffect(() => {
+    if (saving) return;
+    const target = focusAfterSaving.current;
+    focusAfterSaving.current = null;
+    if (target instanceof HTMLElement && target.isConnected && target !== document.body) target.focus();
+  }, [saving]);
+
   // F2 search, F4 customer, F12 pay (Main.dc.html shortcut chips; Q-143).
-  const keys = useRef({ complete, openPicker: () => setPickerOpen(true) });
-  keys.current = { complete, openPicker: () => setPickerOpen(true) };
+  const openPicker = () => {
+    if (!saving) setPickerOpen(true);
+  };
+  const keys = useRef({ complete, openPicker });
+  keys.current = { complete, openPicker };
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
@@ -1251,7 +1259,7 @@ export function SaleScreen({
   const customerChip = (
     <button
       type="button"
-      onClick={() => setPickerOpen(true)}
+      onClick={openPicker}
       style={{ display: "flex", alignItems: "center", gap: 10, height: 44, padding: "0 14px 0 6px", border: 0, borderRadius: 12, background: customer ? "#F1EDFF" : "#E6F8F0", textAlign: "start", flex: "none" }}
     >
       <span style={{ width: 32, height: 32, borderRadius: "50%", background: customer ? "#6D4AFF" : "#10B981", color: "#FFFFFF", fontSize: 13, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -1270,7 +1278,7 @@ export function SaleScreen({
   const addCustomerButton = (
     <button
       type="button"
-      onClick={() => setPickerOpen(true)}
+      onClick={openPicker}
       aria-label={t("Add customer")}
       title={t("Add customer")}
       style={{ height: 40, minWidth: 40, padding: "0 9px", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, border: "1px solid #ECEEF4", borderRadius: 11, background: "#FFFFFF", color: "#4A5068", fontSize: 13, fontWeight: 500 }}
@@ -1289,7 +1297,8 @@ export function SaleScreen({
   };
 
   return (
-    <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
+    // The bill cannot change while it saves: what is on the screen is what is saved (SYN-2).
+    <div inert={saving} style={{ flex: 1, minHeight: 0, display: "flex" }}>
       <section style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 14, padding: "16px 18px" }}>
         {slots === undefined && (
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
@@ -1445,10 +1454,11 @@ export function SaleScreen({
                         </button>
                         <input
                           aria-label={t("Quantity")}
+                          aria-invalid={base === null ? true : undefined}
                           inputMode="numeric"
                           value={line.quantity}
-                          onChange={(e) => updateLine(line, { quantity: e.target.value.replace(/\D/g, "") })}
-                          style={{ width: 34, height: 24, border: 0, padding: 0, textAlign: "center", fontSize: 14, fontWeight: 600, color: "#1E2235", background: "transparent" }}
+                          onChange={(e) => updateLine(line, { quantity: typedNumber(e.target.value) })}
+                          style={{ width: 34, height: 24, border: 0, padding: 0, textAlign: "center", fontSize: 14, fontWeight: 600, color: base === null ? "#D6334F" : "#1E2235", background: base === null ? "#FFF0F3" : "transparent", borderRadius: 6 }}
                         />
                         <button type="button" aria-label={t("One more")} onClick={() => step(line, 1)} style={{ width: 24, height: 24, border: 0, borderRadius: 6, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14 }}>
                           +
@@ -1525,7 +1535,7 @@ export function SaleScreen({
                   disabled={hasSplits}
                   value={hasSplits ? "0" : received}
                   onChange={(e) => {
-                    setReceived(e.target.value.replace(/\D/g, ""));
+                    setReceived(typedNumber(e.target.value));
                     edited("received");
                   }} style={{ ...boxInput, textAlign: "right", paddingRight: 6, color: hasSplits ? "#A3A8BA" : undefined, cursor: hasSplits ? "not-allowed" : undefined }} />
               </div>
@@ -1557,7 +1567,7 @@ export function SaleScreen({
                 placeholder="0"
                 value={discount}
                 onChange={(e) => {
-                  setDiscount(e.target.value.replace(/\D/g, ""));
+                  setDiscount(typedNumber(e.target.value));
                   edited("discount");
                 }} style={{ ...boxInput, textAlign: "right" }} />
               <div style={{ display: "flex", background: "#F1F2F7", borderRadius: 7, padding: 2 }}>
@@ -1618,7 +1628,7 @@ export function SaleScreen({
                     inputMode="numeric"
                     value={s.amount}
                     onChange={(e) => {
-                      updateSplit(s.id, { amount: e.target.value.replace(/\D/g, "") });
+                      updateSplit(s.id, { amount: typedNumber(e.target.value) });
                       edited(`amount-${s.id}`);
                     }} style={{ ...boxInput, textAlign: "right" }} />
                   <button
@@ -1874,7 +1884,7 @@ export function SaleScreen({
               </label>
               <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, color: "#6B7187" }}>
                 {t("Quantity")}
-                <input inputMode="numeric" value={newItem.quantity} onChange={(e) => setNewItem({ ...newItem, quantity: e.target.value.replace(/\D/g, ""), error: null })} style={{ ...box, color: "#1E2235", fontSize: 14 }} />
+                <input inputMode="numeric" value={newItem.quantity} onChange={(e) => setNewItem({ ...newItem, quantity: typedNumber(e.target.value), error: null })} style={{ ...box, color: "#1E2235", fontSize: 14 }} />
               </label>
             </div>
             {newItem.error !== null && (

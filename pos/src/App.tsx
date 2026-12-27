@@ -24,6 +24,7 @@ import { type CustomerRow, type CustomersApi, CustomersScreen, type KhataPayment
 import { backdropClose, useEscape, usePopoverDismiss } from "./dismiss";
 import { ROLE_LABELS, clockLabel, dateLabel, initialsOf, instantDateLabel, localYmd, shortRupees } from "./format";
 import { type Language, LanguageContext, translate } from "./i18n";
+import { typedNumber } from "./numbers";
 import { type CashierItem, type LockApi, LockScreen, displayName } from "./LockScreen";
 import { photoSrc } from "./photo";
 import { ProfileDialog } from "./ProfileDialog";
@@ -1075,7 +1076,7 @@ export function App() {
                       inputMode="numeric"
                       disabled={!mayChangeSettings}
                       value={medicinesDraft}
-                      onChange={(e) => setMedicinesDraft(e.target.value.replace(/\D/g, ""))}
+                      onChange={(e) => setMedicinesDraft(typedNumber(e.target.value))}
                       style={{ width: 72, height: 40, boxSizing: "border-box", border: "1px solid #E3E6EF", borderRadius: 10, padding: "0 10px", fontSize: 15, background: "#FFFFFF", textAlign: "end" }}
                     />
                   </div>

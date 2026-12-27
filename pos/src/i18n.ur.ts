@@ -166,6 +166,7 @@ export const UR: Record<string, string> = {
   "The customer was not created: {error}": "گاہک نہیں بنا: {error}",
   "The name on the bill can be at most {n} characters.": "بل پر نام زیادہ سے زیادہ {n} حروف کا ہو سکتا ہے۔",
   "Enter a whole quantity of 1 or more for every medicine.": "ہر دوا کی مقدار 1 یا اس سے زیادہ پورا عدد درج کریں۔",
+  "Enter the cash received in whole rupees.": "وصول شدہ نقد پورے روپوں میں درج کریں۔",
   "Enter the discount as a whole number.": "رعایت پورے عدد میں درج کریں۔",
   "A discount above 100% is not possible.": "100% سے زیادہ رعایت ممکن نہیں۔",
   "The discount is above the store's limit of {n}%. A manager must approve more.": "رعایت دکان کی حد {n}% سے زیادہ ہے۔ اس سے زیادہ کے لیے مینیجر کی منظوری چاہیے۔",

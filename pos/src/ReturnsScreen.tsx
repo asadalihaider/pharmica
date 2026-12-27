@@ -12,6 +12,7 @@ import { ApprovalDialog, type ApprovalAction, type ApprovalUser } from "./Approv
 import type { Bill } from "./BillsScreen";
 import { dateLabel, shortNumber, timeLabel } from "./format";
 import { useT } from "./i18n";
+import { typedNumber, wholeNumber } from "./numbers";
 import { type CatalogPack, rupees } from "./SaleScreen";
 
 export type FoundBillLine = {
@@ -287,19 +288,21 @@ export function ReturnsScreen({
   function askNoBillApproval() {
     setError(null);
     setToast(null);
-    const qty = Number(units);
+    const qty = wholeNumber(units, 1_000_000);
     if (packId === "") return setError(t("Pick the medicine that came back."));
-    if (!Number.isInteger(qty) || qty < 1) return setError(t("Enter how many units came back, a whole number."));
+    if (qty === null || qty < 1) return setError(t("Enter how many units came back, a whole number."));
     if (reason === "") return setError(t("Pick why the medicine came back."));
     setApproving(true);
   }
 
   async function returnWithoutBill(approvalId: string) {
     setApproving(false);
+    const qty = wholeNumber(units, 1_000_000);
+    if (qty === null) return;
     setBusy(true);
     try {
       const refundNoBill: NoBillReturn = {
-        lines: [{ pack_id: Number(packId), quantity_base_units: Number(units) }],
+        lines: [{ pack_id: Number(packId), quantity_base_units: qty }],
         reason,
         approval_id: approvalId,
       };
@@ -518,7 +521,7 @@ export function ReturnsScreen({
               <label htmlFor="nobill-units" style={{ fontSize: 13, fontWeight: 500, color: "#4A5068", marginBottom: -6 }}>
                 {t("Units")}
               </label>
-              <input id="nobill-units" inputMode="numeric" value={units} onChange={(e) => setUnits(e.target.value.replace(/\D/g, ""))} style={field} />
+              <input id="nobill-units" inputMode="numeric" value={units} onChange={(e) => setUnits(typedNumber(e.target.value))} style={field} />
               <label htmlFor="nobill-reason" style={{ fontSize: 13, fontWeight: 500, color: "#4A5068", marginBottom: -6 }}>
                 {t("Reason")}
               </label>

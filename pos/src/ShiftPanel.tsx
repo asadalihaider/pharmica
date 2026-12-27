@@ -17,6 +17,7 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { ERROR_TOAST_MS, useFieldFault } from "./fieldError";
 import { timeLabel } from "./format";
 import { useT } from "./i18n";
+import { typedNumber, wholeNumber } from "./numbers";
 import { rupees } from "./SaleScreen";
 import type { TodaySales } from "./TodaySalesModal";
 
@@ -91,10 +92,8 @@ const PAYOUT_REASONS = [
 
 /** Whole rupees typed by the cashier, as paisa (rupees x 100), or null (Q-145). */
 function rupeesTyped(text: string, allowZero: boolean): number | null {
-  const t = text.trim().replace(/,/g, "");
-  if (!/^(0|[1-9][0-9]{0,10})$/.test(t)) return null;
-  const n = Number(t);
-  return n === 0 && !allowZero ? null : n * 100;
+  const n = wholeNumber(text);
+  return n === null || (n === 0 && !allowZero) ? null : n * 100;
 }
 
 /** How long the "Shift closed" toast stays. */
@@ -345,7 +344,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
                   inputMode="numeric"
                   value={counted}
                   onChange={(e) => {
-                    setCounted(e.target.value.replace(/\D/g, ""));
+                    setCounted(typedNumber(e.target.value));
                     edited("counted");
                   }} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
               </div>
@@ -447,7 +446,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
                   placeholder="0"
                   value={float}
                   onChange={(e) => {
-                    setFloat(e.target.value.replace(/\D/g, ""));
+                    setFloat(typedNumber(e.target.value));
                     edited("float");
                   }} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
               </div>
@@ -501,7 +500,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
             inputMode="numeric"
             value={payoutAmount}
             onChange={(e) => {
-              setPayoutAmount(e.target.value.replace(/\D/g, ""));
+              setPayoutAmount(typedNumber(e.target.value));
               edited("payout");
             }} style={{ width: "100%", minWidth: 0, border: 0, background: "transparent", fontSize: 20, fontWeight: 600 }} />
         </div>

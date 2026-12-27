@@ -8,6 +8,7 @@ import { type CSSProperties, useCallback, useEffect, useState } from "react";
 import { dayMonthLabel, groupedRupees, initialsOf } from "./format";
 import { ERROR_TOAST_MS, useFieldFault } from "./fieldError";
 import { useT } from "./i18n";
+import { typedNumber, wholeNumber } from "./numbers";
 import { phoneLabel } from "./SaleScreen";
 
 export type CustomerRow = {
@@ -202,7 +203,7 @@ export function CustomersScreen({
     if (customer === null || customer.customer_id === null || saving) return;
     setReceived(null);
     setError(null);
-    const rupeesTyped = amount === "" ? 0 : Number(amount);
+    const rupeesTyped = wholeNumber(amount) ?? 0;
     if (!Number.isSafeInteger(rupeesTyped) || rupeesTyped < 1 || rupeesTyped > MAX_RUPEES) {
       fields.refuse("amount", t("Enter the payment in whole rupees."));
       return;
@@ -383,7 +384,7 @@ export function CustomersScreen({
                     inputMode="numeric"
                     value={amount}
                     onChange={(e) => {
-                      setAmount(e.target.value.replace(/\D/g, ""));
+                      setAmount(typedNumber(e.target.value));
                       setReceived(null);
                       setError(null);
                       fields.clear("amount");
