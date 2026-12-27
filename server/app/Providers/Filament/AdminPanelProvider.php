@@ -4,7 +4,10 @@ namespace App\Providers\Filament;
 
 use App\Filament\BillingNotice;
 use App\Filament\LeaseNotice;
+use App\Filament\Pages\Auth\ChangePassword;
+use App\Filament\Pages\Auth\ForgotPassword;
 use App\Filament\Pages\Auth\Login;
+use App\Filament\Pages\Auth\NewPassword;
 use App\Filament\Pages\BatchSearch;
 use App\Filament\Pages\DailyReport;
 use App\Filament\Pages\DistributorDues;
@@ -38,6 +41,7 @@ use App\Filament\Resources\Users\UserResource;
 use App\Http\Controllers\PrescriptionPhotoController;
 use App\Http\Controllers\RegisterPrintController;
 use App\Http\Middleware\TenantWebContext;
+use Filament\Actions\Action;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -63,6 +67,11 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
             ->login(Login::class)
+            ->passwordReset(ForgotPassword::class, NewPassword::class) // an owner locked out (Q-262)
+            ->userMenuItems([
+                Action::make('changePassword')->label('Change password')->icon('heroicon-o-key')
+                    ->url(fn () => ChangePassword::getUrl())->visible(fn () => ChangePassword::canAccess()),
+            ])
             ->colors([
                 'primary' => Color::Amber,
             ])
@@ -84,6 +93,7 @@ class AdminPanelProvider extends PanelProvider
                 ExportData::class, // owner only, paid or unpaid (PRM-6, Q-220)
                 PermissionsPage::class, // owner only (Q-186)
                 SupportAccessPage::class, // owner only (Q-187)
+                ChangePassword::class, // every store user, from the user menu (Q-262)
             ])
             // Receiving, opening stock and counts, owner and manager only (STK-6, STK-7, STK-10, Q-093).
             ->resources([

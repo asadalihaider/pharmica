@@ -2,6 +2,7 @@
 
 namespace App\Modules\Tenancy;
 
+use App\Modules\Users\StorePasswords;
 use DateTimeImmutable;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
@@ -37,7 +38,7 @@ final class StoreProvisioning
      * named `$name`, or its slug without one, Q-146), one legal entity, one branch with the code
      * and the first owner user, and returns the tenant ID.
      *
-     * @throws InvalidArgumentException a bad or taken slug, an empty branch code, a bad email, an empty password or an empty name; nothing is written
+     * @throws InvalidArgumentException a bad or taken slug, an empty branch code, a bad email, a password under 8 characters or an empty name; nothing is written
      */
     public function createTenant(string $slug, string $branchCode, string $ownerEmail, string $password, ?string $name = null): int
     {
@@ -53,8 +54,8 @@ final class StoreProvisioning
         if (filter_var($ownerEmail, FILTER_VALIDATE_EMAIL) === false) {
             throw new InvalidArgumentException('The owner email is not a valid email address.');
         }
-        if ($password === '') {
-            throw new InvalidArgumentException('The owner password must not be empty.');
+        if (! StorePasswords::longEnough($password)) {
+            throw new InvalidArgumentException('The owner password must be at least '.StorePasswords::MIN_LENGTH.' characters.');
         }
         $name = StoreName::checked($name ?? $slug);
 

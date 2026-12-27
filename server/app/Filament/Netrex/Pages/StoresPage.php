@@ -2,6 +2,7 @@
 
 namespace App\Filament\Netrex\Pages;
 
+use App\Filament\Forms\PasswordInput;
 use App\Filament\Netrex\Pages\Concerns\CallsDesk;
 use App\Modules\Support\Models\Staff;
 use App\Modules\Support\NetrexDesk;
@@ -110,7 +111,7 @@ class StoresPage extends Page implements HasTable
                         ->helperText('Small letters, digits and hyphens. It cannot be changed later.'),
                     TextInput::make('branch_code')->label('Branch code')->default('B1')->required()->maxLength(10)->helperText('Printed on receipts.'),
                     TextInput::make('owner_email')->label("Owner's email")->email()->required(),
-                    TextInput::make('password')->label("Owner's password")->password()->revealable()->required()->minLength(8),
+                    PasswordInput::make('password', "Owner's password"),
                 ])
                 ->action(fn (array $data) => $this->desk(
                     fn (NetrexDesk $desk, Staff $by) => $desk->createStore($by, $data['slug'], $data['branch_code'], $data['owner_email'], $data['password'], $data['name']),
