@@ -8,6 +8,7 @@ use App\Filament\Resources\PromoCodes\Pages\EditPromoCode;
 use App\Filament\Resources\PromoCodes\Pages\ListPromoCodes;
 use App\Modules\Promotions\Exceptions\PromoCodeRefused;
 use App\Modules\Promotions\Models\PromoCode;
+use App\Modules\Promotions\PromoCodes;
 use App\Modules\Tenancy\Models\User;
 use App\Modules\Users\Permissions;
 use Filament\Actions\EditAction;
@@ -67,6 +68,7 @@ class PromoCodeResource extends Resource
                 ->required()
                 ->integer()
                 ->minValue(1)
+                ->maxValue(PromoCodes::MAX_CAP_RUPEES)
                 ->prefix('Rs'),
             DatePicker::make('valid_from')->label('Valid from')->required()->native()->format('Y-m-d'),
             DatePicker::make('valid_to')->label('Valid to')->required()->native()->format('Y-m-d')->afterOrEqual('valid_from'),

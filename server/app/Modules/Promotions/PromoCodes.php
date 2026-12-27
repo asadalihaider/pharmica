@@ -24,6 +24,9 @@ use Illuminate\Support\Facades\DB;
  */
 final class PromoCodes
 {
+    /** The most a cap can be: far above any real bill, so more is a slip of the keyboard. */
+    public const MAX_CAP_RUPEES = 100_000;
+
     public const CODE_PATTERN = '/\A[A-Z0-9]{1,20}\z/';
 
     public function __construct(private readonly TenantTransaction $transaction) {}
@@ -111,6 +114,9 @@ final class PromoCodes
         }
         if ($capPaisa < 1) {
             throw new PromoCodeRefused('cap_paisa', 'The cap must be above Rs 0.');
+        }
+        if ($capPaisa > self::MAX_CAP_RUPEES * 100) {
+            throw new PromoCodeRefused('cap_paisa', 'The cap can be at most Rs 100,000.');
         }
         foreach (['valid_from' => $validFrom, 'valid_to' => $validTo] as $field => $date) {
             if (preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $date) !== 1 || ! checkdate((int) substr($date, 5, 2), (int) substr($date, 8, 2), (int) substr($date, 0, 4))) {
