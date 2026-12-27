@@ -18,6 +18,7 @@
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ApprovalDialog, type ApprovalAction, type ApprovalUser } from "./ApprovalDialog";
+import { message, plainError } from "./errors";
 import { backdropClose, useEscape } from "./dismiss";
 import { parseGs1 } from "./gs1";
 import { ERROR_TOAST_MS, useFieldFault } from "./fieldError";
@@ -135,7 +136,12 @@ export type SaleDraft = {
   dispensed_by_user_id?: number;
 };
 
-export type Completed = { receipt_number: string; printed: boolean };
+export type Completed = {
+  receipt_number: string;
+  printed: boolean;
+  /** No shift was open, so the sale opened one with a float of 0 (SYN-6, Q-064). */
+  shift_opened?: boolean;
+};
 
 /** Why the bill cannot be paid yet, and the field it is about (LOC-2). */
 type Refusal = { refused: string; field?: string };
@@ -169,6 +175,13 @@ const NAME_SEARCH_LETTERS = 2;
 const NEW_CUSTOMER_DIGITS = 10;
 /** A new customer's phone is a Pakistani mobile number: 11 digits starting 03 (Q-152). */
 export const MOBILE_PHONE = /^03\d{9}$/;
+/** The digits of a phone number; +92, 0092 or 92 before a mobile number is its 0 (Q-269). */
+export function phoneDigits(text: string): string {
+  const digits = text.replace(/\D/g, "");
+  if (/^\s*\+92|^\s*0092/.test(text)) return digits.replace(/^(00)?92(?=3|$)/, "0");
+  return digits.length >= NEW_CUSTOMER_DIGITS ? digits.replace(/^92(?=3)/, "0") : digits;
+}
+
 /** The longest name on a bill (sale.schema.json bill_name). */
 const MAX_BILL_NAME = 80;
 
@@ -328,7 +341,7 @@ function sameBatch(a?: LineBatch, b?: LineBatch): boolean {
 /** A pack of more than one unit: "Strip of 10", or "Pack of 10" when it has no name (CAT-1, Q-147). */
 function namedPack(p: CatalogPack, t: Translate): string {
   const name = p.pack_name?.trim();
-  return name ? t("{pack} of {n}", { pack: name, n: p.pack_units }) : t("Pack of {n}", { n: p.pack_units });
+  return name ? t("{pack} of {n}", { pack: t(name), n: p.pack_units }) : t("Pack of {n}", { n: p.pack_units });
 }
 
 /** The design's pack label on a card: "Each" for a single unit, else the named pack size. */
@@ -342,7 +355,8 @@ function packLabel(p: CatalogPack, t: Translate): string {
  */
 function unitLabel(u: Unit, form: string | null, t: Translate): string {
   if (u.loose || u.pack.pack_units === 1) return t(unitWord(form));
-  return u.pack.pack_name?.trim() || t("Pack of {n}", { n: u.pack.pack_units });
+  const name = u.pack.pack_name?.trim();
+  return name ? t(name) : t("Pack of {n}", { n: u.pack.pack_units });
 }
 
 /** The units a product is sold in: the single unit first (loose when no pack is one), then its packs. */
@@ -368,15 +382,24 @@ function groupProducts(packs: CatalogPack[]): Product[] {
   }));
 }
 
-function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
 type Split = { id: number; method: SplitMethod; amount: string; reference: string };
 
 /** A message at the top of the bill panel (Q-143): a saved bill hides by itself, errors stay.
  * `override`: the bill went beyond counted stock and a manager may let it through (STK-5). */
 type Toast = { kind: "ok" | "warn" | "error"; text: string; override?: boolean };
+
+/** Below this window height the bill panel is tight (Q-270). */
+const SHORT_WINDOW_PX = 900;
+
+function useShortWindow(): boolean {
+  const [short, setShort] = useState(() => window.innerHeight < SHORT_WINDOW_PX);
+  useEffect(() => {
+    const measure = () => setShort(window.innerHeight < SHORT_WINDOW_PX);
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+  return short;
+}
 
 /** How long a "bill saved" toast stays. */
 const TOAST_MS = 4_000;
@@ -593,6 +616,10 @@ export function SaleScreen({
   const [promoCodes, setPromoCodes] = useState<PromoCode[]>([]);
   const [promoInput, setPromoInput] = useState("");
   const [promo, setPromo] = useState<PromoCode | null>(null);
+  // On a short window the promo code hides behind a link, for more room for the medicines (Q-270).
+  const tight = useShortWindow();
+  const [promoOpen, setPromoOpen] = useState(false);
+  const promoHidden = tight && !promoOpen && promo === null;
   const [pickerError, setPickerError] = useState<string | null>(null);
   // The field a refusal is about (LOC-2): discount, reference, received, promo, newName,
   // amount-<split id>, reference-<split id>, checked or prescription.
@@ -605,7 +632,7 @@ export function SaleScreen({
     api
       .catalog()
       .then((list) => live && setPacks(list))
-      .catch((e: unknown) => live && setToast({ kind: "error", text: message(e) }));
+      .catch((e: unknown) => live && setToast({ kind: "error", text: plainError(e, t) }));
     return () => {
       live = false;
     };
@@ -640,12 +667,12 @@ export function SaleScreen({
 
   // Search as the cashier types (Q-150): with digits it is a phone search from 4 digits, else a
   // name search from 2 letters; nothing is searched below that.
-  const queryText = customerQuery.trim();
-  const queryDigits = queryText.replace(/\D/g, "");
+  const queryDigits = phoneDigits(customerQuery);
+  const queryText = queryDigits === customerQuery.replace(/\D/g, "") ? customerQuery.trim() : queryDigits;
   const phoneSearch = queryDigits !== "";
   const searchable = phoneSearch ? queryDigits.length >= PHONE_SEARCH_DIGITS : queryText.length >= NAME_SEARCH_LETTERS;
   useEffect(() => {
-    const text = customerQuery.trim();
+    const text = queryText;
     if (!searchable || !api.searchCustomers) {
       setCustomerResults([]);
       setSearchedFor("");
@@ -659,7 +686,7 @@ export function SaleScreen({
           setCustomerResults(found);
           setSearchedFor(text);
         },
-        (e: unknown) => live && setPickerError(message(e)),
+        (e: unknown) => live && setPickerError(plainError(e, t)),
       );
     }, SEARCH_DEBOUNCE_MS);
     return () => {
@@ -763,13 +790,9 @@ export function SaleScreen({
   function resetBill() {
     setLines([]);
     setItems([]);
-    setMethod("cash");
-    setWallet("jazzcash");
-    setReference("");
-    setReceived("");
+    clearPayment();
     setDiscount("");
     setDiscountInPercent(false);
-    setSplits([]);
     setCustomer(null);
     setBillName(null);
     clearPromo();
@@ -785,6 +808,7 @@ export function SaleScreen({
 
   function clearPromo() {
     setPromoInput("");
+    setPromoOpen(false);
     setPromo(null);
     fields.clear("promo");
   }
@@ -803,16 +827,25 @@ export function SaleScreen({
     }
   }
 
-  /** The design's Clear: the lines and the discount go; the customer and payment stay. */
+  /** Clear: the bill and its payment start afresh; only the customer stays. */
   function clearBill() {
     setLines([]);
     setItems([]);
     setDiscount("");
     clearPromo();
-    setSplits([]);
-    setReceived("");
+    clearPayment();
     clearCapture();
     if (toast?.kind === "error") setToast(null);
+  }
+
+  /** Back to cash, with no reference, split payment or marked field. */
+  function clearPayment() {
+    setMethod("cash");
+    setWallet("jazzcash");
+    setReference("");
+    setReceived("");
+    setSplits([]);
+    fields.clear();
   }
 
   /** A product whose shell asks for its batch opens the pick first (SAF-1, Q-190). */
@@ -989,7 +1022,7 @@ export function SaleScreen({
       try {
         chooseCustomer(await api.createCustomer(newName.trim(), queryDigits));
       } catch (e) {
-        setPickerError(t("The customer was not created: {error}", { error: message(e) }));
+        setPickerError(t("The customer was not created: {error}", { error: plainError(e, t) }));
       }
       return;
     }
@@ -1053,7 +1086,7 @@ export function SaleScreen({
       if (discountInPercent && typedDiscount > 100) return no(t("A discount above 100% is not possible."), "discount");
       // discount x 100 > subtotal x limit (PRM-2): refused on the counter, as the shell does.
       if (discountPaisa > subtotal || discountPaisa * 100n > subtotal * BigInt(maxDiscountPercent)) {
-        return no(t("The discount is above the store's limit of {n}%. A manager must approve more.", { n: maxDiscountPercent }), "discount");
+        return no(t("Above the store's limit of {n}%. Use a promo code, or ask the owner to change the limit.", { n: maxDiscountPercent }), "discount");
       }
       billDiscount = discountInPercent
         ? { kind: "percent", percent: typedDiscount }
@@ -1151,6 +1184,16 @@ export function SaleScreen({
     return draft;
   }
 
+  /** The medicines of the shell's "not_enough_stock: 11 (4 left)", as "Panadol 500mg (4 left)". */
+  function namesLeft(refusal: string): string {
+    return [...refusal.matchAll(/(\d+)(?: \((-?\d+) left\))?/g)]
+      .map(([, id, left]) => {
+        const name = products.find((p) => p.id === Number(id))?.name ?? "";
+        return left === undefined ? name : t("{name} ({n} left)", { name, n: Math.max(Number(left), 0) });
+      })
+      .join(", ");
+  }
+
   async function complete(stockOverrideApprovalId?: string) {
     if (empty || saving || leaseLapsed || storeUnpaid) return;
     setToast(null);
@@ -1169,20 +1212,30 @@ export function SaleScreen({
       // Straight to a new bill (Q-143); the receipt number shows in the toast.
       resetBill();
       if (exchange !== null) onClearExchange?.();
+      const saved = done.printed ? t("Bill {number} saved", { number: done.receipt_number }) : t("Bill {number} saved. The receipt did not print.", { number: done.receipt_number });
       setToast(
-        done.printed
-          ? { kind: "ok", text: t("Bill {number} saved", { number: done.receipt_number }) }
-          : { kind: "warn", text: t("Bill {number} saved. The receipt did not print.", { number: done.receipt_number }) },
+        done.shift_opened
+          ? { kind: "warn", text: `${saved}${done.printed ? ". " : " "}${t("No shift was open, so a shift opened with a float of Rs 0.")}` }
+          : { kind: done.printed ? "ok" : "warn", text: saved },
       );
       onSaved?.(done);
     } catch (e) {
       // Online, beyond counted stock with sell-through off: the bill is kept (STK-5, Q-194).
       if (message(e).includes("not_enough_stock")) {
+        const names = namesLeft(message(e));
         setToast({
           kind: "error",
-          text: canOverride ? t("Not enough stock for this bill. A manager can let it through.") : t("Not enough stock for this bill."),
+          text: canOverride ? t("Not enough stock: {names}. A manager can let it through.", { names }) : t("Not enough stock: {names}.", { names }),
           override: canOverride,
         });
+      } else if (customer !== null && /beyond the credit limit/.test(message(e)) && customer.limit_paisa > 0) {
+        setToast({
+          kind: "error",
+          text: t("{name} has only {amount} of udhaar left. Take the rest another way, or ask the owner to raise the limit.", { name: customer.name, amount: rupees(exact(Math.max(customer.credit_remaining_paisa, 0))) }),
+        });
+      } else if (customer !== null && /credit limit/.test(message(e))) {
+        // Udhaar needs a customer the server knows, with a limit set there (ACC-1, Q-269).
+        setToast({ kind: "error", text: t("{name} cannot take udhaar yet. It needs a first bill paid another way, then a limit set by the owner.", { name: customer.name }) });
       } else if (message(e).includes("recalled_batch")) {
         // Recalled since it was added to the bill: never sold (SAF-1, RX-5).
         setToast({ kind: "error", text: t("A batch on this bill is recalled. Remove it and set the pack aside.") });
@@ -1207,7 +1260,7 @@ export function SaleScreen({
       } else if (message(e).includes("batch_required")) {
         setToast({ kind: "error", text: t("Choose the batch for every medicine the counter asks about.") });
       } else {
-        setToast({ kind: "error", text: t("The bill was not saved: {error}", { error: message(e) }) });
+        setToast({ kind: "error", text: t("The bill was not saved: {error}", { error: plainError(e, t) }) });
       }
     } finally {
       setSaving(false);
@@ -1416,7 +1469,7 @@ export function SaleScreen({
             )}
           </div>
         )}
-        <div style={{ display: "flex", alignItems: "baseline", gap: 8, padding: "18px 18px 10px" }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8, padding: tight ? "10px 18px 4px" : "18px 18px 10px" }}>
           <span style={{ fontSize: 16, fontWeight: 600 }}>{t("Current bill")}</span>
           <span style={{ fontSize: 13, color: "#8A90A6" }}>{lineCount === 1 ? t("1 item") : t("{n} items", { n: lineCount })}</span>
           <div style={{ flex: 1 }} />
@@ -1435,7 +1488,7 @@ export function SaleScreen({
                 : t("{amount} each", { amount: rupees(exact(unit.loose ? Math.floor(unit.pack.pack_price_paisa / unit.pack.pack_units) : unit.pack.pack_price_paisa)) });
             return (
               <div key={`${product.id}:${JSON.stringify(line.batch ?? null)}:${line.substitution?.confirmation ?? ""}`} role="group" aria-label={product.name} style={{ borderBottom: "1px solid #F0F1F6" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, padding: tight ? "6px 0" : "10px 0" }}>
                   <span style={{ width: 22, height: 22, flex: "none", alignSelf: "flex-start", marginTop: 1, color: form.fg, display: "flex", alignItems: "center", justifyContent: "center" }}>
                     <FormIcon form={form} size={18} />
                   </span>
@@ -1516,7 +1569,7 @@ export function SaleScreen({
           )}
         </div>
 
-        <div style={{ padding: "12px 18px", borderTop: "1px solid #ECEEF4", display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ padding: tight ? "8px 18px" : "12px 18px", borderTop: "1px solid #ECEEF4", display: "flex", flexDirection: "column", gap: tight ? 6 : 8 }}>
           <div role="group" aria-label={t("Payment method")} style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 2, padding: 3, borderRadius: 12, background: "#F1F2F7" }}>
             {METHODS.map((m) => {
               const disabled = firstMethodTaken(m.value);
@@ -1599,6 +1652,7 @@ export function SaleScreen({
           {fields.message("received")}
           {fields.message("reference")}
           {fields.message("discount")}
+          {!promoHidden && (
           <div style={{ ...box, borderColor: promo !== null ? "#9FE0C4" : "#E3E6EF" }}>
             <input
               {...fields.marks("promo")}
@@ -1619,6 +1673,7 @@ export function SaleScreen({
               {t("Apply")}
             </button>
           </div>
+          )}
           {fields.message("promo")}
           {splits.map((s, i) => (
             <div key={s.id} role="group" aria-label={t("Payment {n}", { n: i + 2 })} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -1680,21 +1735,25 @@ export function SaleScreen({
               {fields.message(`reference-${s.id}`)}
             </div>
           ))}
-          <button
-            type="button"
-            onClick={addSplit}
-            disabled={freeMethods.length === 0}
-            style={{ alignSelf: "flex-start", border: 0, background: "transparent", padding: 0, fontSize: 13, fontWeight: 500, color: freeMethods.length === 0 ? "#A3A8BA" : "#6D4AFF" }}
-          >
-            {t("Split payment")}
-          </button>
+          <div style={{ display: "flex", gap: 18 }}>
+            <button type="button" onClick={addSplit} disabled={freeMethods.length === 0} style={{ border: 0, background: "transparent", padding: 0, fontSize: 13, fontWeight: 500, color: freeMethods.length === 0 ? "#A3A8BA" : "#6D4AFF" }}>
+              {t("Split payment")}
+            </button>
+            {promoHidden && (
+              <button type="button" onClick={() => setPromoOpen(true)} style={{ border: 0, background: "transparent", padding: 0, fontSize: 13, fontWeight: 500, color: "#6D4AFF" }}>
+                {t("Promo code")}
+              </button>
+            )}
+          </div>
           {blocked && <span style={{ fontSize: 12, color: "#9A4A0A" }}>{t("Pick a customer at the top to put this bill on their khata.")}</span>}
         </div>
 
-        <div style={{ margin: "0 18px", padding: "10px 14px", borderRadius: 12, background: "#F8F8FC", display: "flex", flexDirection: "column", gap: 5, fontSize: 13, color: "#6B7187" }}>
+        <div style={{ margin: "0 18px", padding: tight ? "6px 14px" : "10px 14px", borderRadius: 12, background: "#F8F8FC", display: "flex", flexDirection: "column", gap: tight ? 2 : 5, fontSize: 13, color: "#6B7187" }}>
           <div style={{ display: "flex", justifyContent: "space-between" }}>
             <span>{t("Subtotal")}</span>
-            <span style={{ color: "#1E2235" }}>{rupees(subtotal)}</span>
+            <span style={{ color: "#1E2235" }} data-testid="subtotal" data-paisa={String(subtotal + itemsTotal)}>
+              {rupees(subtotal + itemsTotal)}
+            </span>
           </div>
           {discountShown > 0n && (
             <div style={{ display: "flex", justifyContent: "space-between" }}>
@@ -1804,12 +1863,12 @@ export function SaleScreen({
             {fields.message("checked")}
           </div>
         )}
-        <div style={{ padding: "12px 18px 16px" }}>
+        <div style={{ padding: tight ? "8px 18px 10px" : "12px 18px 16px" }}>
           <button
             type="button"
             onClick={() => void complete()}
             disabled={saving || empty || leaseLapsed || storeUnpaid}
-            style={{ width: "100%", height: 54, padding: "0 20px", display: "flex", alignItems: "center", justifyContent: "space-between", borderRadius: 14, border: 0, background: ready && !saving ? "#6D4AFF" : "#C2B6F5", color: "#FFFFFF", fontSize: 17, fontWeight: 600, boxShadow: ready && !saving ? "0 8px 18px rgba(109,74,255,.35)" : "none" }}
+            style={{ width: "100%", height: tight ? 46 : 54, padding: "0 20px", display: "flex", alignItems: "center", justifyContent: "space-between", borderRadius: 14, border: 0, background: ready && !saving ? "#6D4AFF" : "#C2B6F5", color: "#FFFFFF", fontSize: 17, fontWeight: 600, boxShadow: ready && !saving ? "0 8px 18px rgba(109,74,255,.35)" : "none" }}
           >
             <span>{saving ? t("Saving…") : !empty && total < 0n ? t("Give back") : t("Pay")}</span>
             <span data-testid="sale-total" data-paisa={String(total)}>

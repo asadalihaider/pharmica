@@ -88,6 +88,8 @@ fn test_SYN_6_document_without_open_shift_opens_one_with_zero_float() {
     assert_eq!(rig.pos().current_shift().unwrap(), None);
 
     let sale = rig.sell(3);
+    assert!(sale.shift_opened, "the cashier is told a shift opened");
+    assert!(!rig.sell(1).shift_opened, "only the sale that opened it");
 
     let shift = rig
         .pos()
@@ -110,9 +112,9 @@ fn test_SYN_6_document_without_open_shift_opens_one_with_zero_float() {
     assert_eq!(done.shift_id, opened.shift_id);
 
     // The closing starts from that float of 0.
-    let closing = rig.pos().close_shift(CASHIER_USER_ID, 300).expect("close");
+    let closing = rig.pos().close_shift(CASHIER_USER_ID, 400).expect("close");
     assert_eq!(closing.opening_float_paisa, 0);
-    assert_eq!(closing.expected_cash_paisa, 300);
+    assert_eq!(closing.expected_cash_paisa, 400);
 }
 
 #[test]

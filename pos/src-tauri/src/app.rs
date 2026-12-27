@@ -133,6 +133,7 @@ fn cashier(id: Option<i64>, pos: &mut Pos) -> Result<i64, crate::Error> {
 struct Completed {
     receipt_number: String,
     printed: bool,
+    shift_opened: bool,
 }
 
 /// What the status banners show (SYN-2, SYN-4).
@@ -220,6 +221,7 @@ async fn complete_sale(
         Ok(Completed {
             receipt_number: done.receipt_number,
             printed: done.printed,
+            shift_opened: done.shift_opened,
         })
     })
     .await

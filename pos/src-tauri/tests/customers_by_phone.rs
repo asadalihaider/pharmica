@@ -81,6 +81,27 @@ fn cash_sale(quantity: i64, customer: Option<CustomerInput>) -> SaleInput {
     )
 }
 
+/// +92, 0092 and 92 before a mobile number are its 0 (Q-269): one person, one account.
+#[test]
+fn test_ACC_1_a_number_with_92_is_the_same_mobile_number() {
+    let mut rig = offline_rig_with(synced_customers());
+    for (phone, stored) in [
+        ("+92 333 999 8881", "03339998881"),
+        ("00923339998882", "03339998882"),
+        ("923339998883", "03339998883"),
+        ("0333 9998884", "0333 9998884"),
+    ] {
+        let made = rig.pos().create_customer("Hina", phone).unwrap();
+        assert_eq!(made.phone.as_deref(), Some(stored), "{phone}");
+        assert_eq!(
+            only(search(&mut rig, phone), phone).customer,
+            made.customer,
+            "found again as typed"
+        );
+    }
+    only(search(&mut rig, "03339998881"), "found by the 03 number");
+}
+
 #[test]
 fn test_ACC_1_local_customer_linked_by_phone_from_credit_limits() {
     let mut rig = offline_rig_with(synced_customers());

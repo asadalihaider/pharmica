@@ -74,9 +74,10 @@ pub enum Error {
         device_time: String,
     },
     /// Online, with the store's sell-through off and no manager override, the sale would take
-    /// these counted products' saleable stock below zero (STK-5, Q-194). Nothing is saved.
+    /// these counted products' saleable stock below zero (STK-5, Q-194): each with what is left.
+    /// Nothing is saved.
     NotEnoughStock {
-        product_ids: Vec<i64>,
+        products: Vec<(i64, i64)>,
     },
     /// These products have a batch expired or within the store's margin: the line needs a scan,
     /// a pick or "not in this list" (SAF-1, Q-190). Nothing is saved.
@@ -143,8 +144,12 @@ impl fmt::Display for Error {
                 f,
                 "the PC clock looks wrong ({device_time}): confirm today's date to open the shift"
             ),
-            Error::NotEnoughStock { product_ids } => {
-                write!(f, "not_enough_stock: {}", ids(product_ids))
+            Error::NotEnoughStock { products } => {
+                let named: Vec<String> = products
+                    .iter()
+                    .map(|(id, left)| format!("{id} ({left} left)"))
+                    .collect();
+                write!(f, "not_enough_stock: {}", named.join(", "))
             }
             Error::BatchRequired { product_ids } => {
                 write!(f, "batch_required: {}", ids(product_ids))

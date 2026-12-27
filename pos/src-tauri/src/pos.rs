@@ -364,9 +364,19 @@ fn promo_paisa(code: &PromoCode, after_discount: i64) -> i64 {
         .min(code.cap_paisa.max(0))
 }
 
-/// The digits of a phone number, everything else dropped (Q-128, Q-150).
+/// The digits of a phone number, everything else dropped (Q-128, Q-150); +92, 0092 or 92 before
+/// a mobile number is its 0 (Q-269).
 fn phone_digits(phone: &str) -> String {
-    phone.chars().filter(char::is_ascii_digit).collect()
+    let digits: String = phone.chars().filter(char::is_ascii_digit).collect();
+    let abroad = phone.trim_start().starts_with("+92") || digits.starts_with("0092");
+    let local = digits
+        .strip_prefix("0092")
+        .or_else(|| digits.strip_prefix("92"))
+        .filter(|rest| rest.starts_with('3') && (abroad || rest.len() == 10));
+    match local {
+        Some(rest) => format!("0{rest}"),
+        None => digits,
+    }
 }
 
 /// A bill discount as the cashier types it: paisa, or a whole percent of the subtotal (Q-127).
@@ -526,6 +536,8 @@ pub struct CompletedSale {
     pub device_sequence: i64,
     pub total_paisa: i64,
     pub printed: bool,
+    /// No shift was open, so the sale opened one with a float of 0 (SYN-6, Q-064).
+    pub shift_opened: bool,
 }
 
 /// A sale this counter holds, for the bills list (SYN-5, Q-126): `synced` once the server's inbox
@@ -1482,7 +1494,11 @@ impl Pos {
         if !beyond.is_empty() && override_id.is_none() && self.refuses_beyond_stock()? {
             let mut product_ids: Vec<i64> = beyond.iter().map(|&i| lines[i].product_id).collect();
             product_ids.dedup();
-            return Err(Error::NotEnoughStock { product_ids });
+            let products = product_ids
+                .into_iter()
+                .map(|id| Ok((id, self.stock(id)?)))
+                .collect::<Result<_, Error>>()?;
+            return Err(Error::NotEnoughStock { products });
         }
         // Since schema version 2 a line beyond stock names the override approval (Q-198).
         let body_lines: Vec<Value> = lines
@@ -1617,6 +1633,7 @@ impl Pos {
             device_sequence: saved.device_sequence,
             total_paisa,
             printed,
+            shift_opened: saved.shift_opened,
         })
     }
 
@@ -2656,7 +2673,14 @@ impl Pos {
     /// server ID (SYN-1, ACC-1, Q-008, Q-075). Never calls the transport.
     pub fn create_customer(&mut self, name: &str, phone: &str) -> Result<CustomerSummary, Error> {
         let name = name.trim();
-        let phone = phone.trim();
+        // A number typed with +92 is kept as 03..., so one person has one account (Q-269).
+        let as_dialled = phone_digits(phone);
+        let typed: String = phone.chars().filter(char::is_ascii_digit).collect();
+        let phone = if as_dialled == typed {
+            phone.trim()
+        } else {
+            &as_dialled
+        };
         if name.is_empty() || phone.is_empty() {
             return Err(Error::Invalid(
                 "a new customer needs a name and a phone".into(),
@@ -2817,7 +2841,9 @@ impl Pos {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
 
-        let shift = match open_shift_in(&tx)? {
+        let open = open_shift_in(&tx)?;
+        let shift_opened = open.is_none();
+        let shift = match open {
             Some(shift) => shift,
             // Selling never waits for a clock confirmation (SYN-8).
             None if open_if_none => new_shift_in(&tx, 0, now, self.utc_offset_minutes, None)?,
@@ -2877,6 +2903,7 @@ impl Pos {
             device_sequence: sequence,
             occurred_at,
             shift,
+            shift_opened,
             bytes,
             signature,
         })
@@ -4183,6 +4210,7 @@ struct Saved {
     device_sequence: i64,
     occurred_at: String,
     shift: ShiftRow,
+    shift_opened: bool,
     bytes: Vec<u8>,
     signature: Vec<u8>,
 }

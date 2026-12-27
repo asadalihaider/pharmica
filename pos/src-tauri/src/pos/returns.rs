@@ -681,11 +681,12 @@ impl Pos {
         )?;
         self.lock.set_dispenser(None);
         self.confirmed_substitutes.clear();
-        let (doc_id, receipt_number, install_epoch, device_sequence) = (
+        let (doc_id, receipt_number, install_epoch, device_sequence, shift_opened) = (
             saved.doc_id.clone(),
             saved.receipt_number.clone(),
             saved.install_epoch,
             saved.device_sequence,
+            saved.shift_opened,
         );
         let returned = Self::slip_lines(&bill, &taken);
         let given = lines
@@ -711,6 +712,7 @@ impl Pos {
             device_sequence,
             total_paisa: total,
             printed: done.printed,
+            shift_opened,
         })
     }
 
