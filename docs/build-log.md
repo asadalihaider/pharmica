@@ -2567,4 +2567,4 @@ Built 2026-12-28. Server Feature suite 718 tests (one more added after that run 
 - A customer already saved as `92300…` keeps that number until someone saves the customer again.
 - The price CSV has a new header; an old file is refused.
 
-Owner's dev test: pending. Steps: runbook-mac-herd section 10, "Trying the fixes after product testing".
+Owner's dev test: passed 2026-12-28. Steps: runbook-mac-herd section 10, "Trying the fixes after product testing".
