@@ -16,10 +16,10 @@ use InvalidArgumentException;
  * product's saleable movements so far (as CostLedger::lock). It saves only when the state changed
  * (as CostLedger::save).
  *
- * The trade price an uncounted product falls back to is not kept as it was, and it only reaches
- * the cost row through a first count of a product with no row yet. Such a count takes its value
- * as CountPoster set it: its OPENING_BALANCE fact plus the value recorded before it (receipt costs
- * less COGS facts).
+ * The trade price an uncounted product falls back to only reaches the cost row through a first
+ * count of a product with no row yet. Such a count takes its value as CountPoster set it, its
+ * OPENING_BALANCE fact plus the value recorded before it (receipt costs less COGS facts), and the
+ * rate kept on its line; a line from before rates were kept takes today's trade price (Q-265).
  */
 final class StockValueReplay
 {
@@ -175,7 +175,7 @@ final class StockValueReplay
     }
 
     /**
-     * @param  array{counted: int, first: bool}  $line
+     * @param  array{counted: int, first: bool, rate: ?array{int, int}}  $line
      * @param  bool  $noRow  the product has no cost row yet, so the count used the trade price of its day
      * @param  int  $value  that count's value: its OPENING_BALANCE plus the value recorded before it
      */
@@ -185,6 +185,7 @@ final class StockValueReplay
             $state->counted = true;
             $state->quantity = $line['counted'];
             $state->value = $value;
+            [$state->rateAmount, $state->rateUnits] = $line['rate'] ?? [null, null];
             $state->changed = true;
         } elseif ($line['first']) {
             $this->costs->firstCount($state, $line['counted'], 0);
@@ -242,12 +243,16 @@ final class StockValueReplay
         }
 
         foreach ($db->select(
-            'select c.document_id, d.doc_type, l.product_id, l.counted_units, l.first_count
+            'select c.document_id, d.doc_type, l.product_id, l.counted_units, l.first_count,
+                    coalesce(l.rate_amount_paisa, t.trade_price_paisa) as rate_amount,
+                    case when l.rate_amount_paisa is null then t.trade_price_units else l.rate_units end as rate_units
              from stock_counts c join stock_count_lines l on l.tenant_id = c.tenant_id and l.stock_count_id = c.id
+             left join tenant_products t on t.tenant_id = l.tenant_id and t.branch_id = l.branch_id and t.product_id = l.product_id
              join documents d on d.tenant_id = c.tenant_id and d.id = c.document_id
              where c.tenant_id = ? and c.branch_id = ?', $b) as $l) {
             $documents[(int) $l->product_id][(int) $l->document_id] = $l->doc_type;
-            $in['count'][(int) $l->product_id][(int) $l->document_id] = ['counted' => (int) $l->counted_units, 'first' => (bool) $l->first_count];
+            $in['count'][(int) $l->product_id][(int) $l->document_id] = ['counted' => (int) $l->counted_units, 'first' => (bool) $l->first_count,
+                'rate' => $l->rate_amount === null ? null : [(int) $l->rate_amount, (int) $l->rate_units]];
         }
 
         foreach ($db->select('select sale_document_id, line_id, amount_paisa from stock_count_adjustments where tenant_id = ? and branch_id = ?', $b) as $a) {

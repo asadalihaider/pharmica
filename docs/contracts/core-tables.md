@@ -668,7 +668,7 @@ Primary key `(tenant_id, id)`; unique `(tenant_id, document_id)`.
 | `ledger_units` | bigint | no | STK-10 (saleable quantity when posted) |
 | `first_count` | boolean | no | STK-7 (true: the product was uncounted and this count set its opening stock) |
 | `rate_amount_paisa` | bigint | yes | STK-7, ACC-2 (Q-265; the rate a first count valued its units at, for `rate_units` base units; null for a later count) |
-| `rate_units` | integer, `CHECK (> 0)` | yes | STK-7, ACC-2 (Q-265; set whenever `rate_amount_paisa` is) |
+| `rate_units` | bigint, `CHECK (> 0)` | yes | STK-7, ACC-2 (Q-265; set whenever `rate_amount_paisa` is) |
 
 Primary key `(tenant_id, stock_count_id, product_id)`.
 
