@@ -101,6 +101,8 @@ class OperatorCommandsTest extends TestCase
             'too long' => str_repeat('a', 31),
             'empty' => '',
             'non-ascii' => 'ačme',
+            'starts with a hyphen' => '-acme',
+            'ends with a hyphen' => 'acme-', // not a host name, so no certificate for it
         ];
         foreach ($bad as $why => $slug) {
             [$exit] = $this->createTenantCommand($slug, 'B1', "owner+{$why}@other.example");

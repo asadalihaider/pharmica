@@ -9,6 +9,7 @@ use Closure;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Support\Exceptions\Halt;
+use Filament\Tables\Contracts\HasTable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
 use InvalidArgumentException;
@@ -50,6 +51,10 @@ trait CallsDesk
         }
 
         if ($done !== null) {
+            // The table read its rows before the change: read them again, so the list shows it.
+            if ($this instanceof HasTable) {
+                $this->flushCachedTableRecords();
+            }
             Notification::make()->success()->title($done)->send();
         }
 

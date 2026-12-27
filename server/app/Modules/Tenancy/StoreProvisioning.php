@@ -24,7 +24,8 @@ final class StoreProvisioning
 {
     public const CONNECTION = 'pgsql_owner';
 
-    private const SLUG = '/\A[a-z0-9-]{3,30}\z/';
+    /** A host name's label (it is the store's address): no hyphen at either end. */
+    private const SLUG = '/\A(?!-)[a-z0-9-]{3,30}(?<!-)\z/';
 
     public function __construct(private readonly DatabaseManager $db) {}
 
@@ -43,10 +44,10 @@ final class StoreProvisioning
     public function createTenant(string $slug, string $branchCode, string $ownerEmail, string $password, ?string $name = null): int
     {
         if (! self::validSlug($slug)) {
-            throw new InvalidArgumentException('The slug must be 3 to 30 characters: lower-case letters, digits and hyphens.');
+            throw new InvalidArgumentException('The address must be 3 to 30 small letters, digits and hyphens, and cannot start or end with a hyphen.');
         }
         if ($slug === TenantHosts::NETREX) {
-            throw new InvalidArgumentException("The slug '{$slug}' is reserved for Netrex.");
+            throw new InvalidArgumentException("The address '{$slug}' is reserved for Netrex.");
         }
         if (trim($branchCode) === '' || $branchCode !== trim($branchCode)) {
             throw new InvalidArgumentException('The branch code must not be empty or have surrounding spaces.');
@@ -66,7 +67,7 @@ final class StoreProvisioning
         } catch (UniqueConstraintViolationException $e) {
             // Another tenants:create took the slug between the check and the insert.
             if (str_contains($e->getMessage(), 'tenants_slug_unique')) {
-                throw new InvalidArgumentException("The slug '{$slug}' is already taken.");
+                throw new InvalidArgumentException("The address '{$slug}' is already taken.");
             }
 
             throw $e;
@@ -78,7 +79,7 @@ final class StoreProvisioning
         return $db->transaction(function () use ($db, $slug, $name, $branchCode, $ownerEmail, $password): int {
             // The owner reads every tenant row through the slug_lookup policy.
             if ($db->selectOne('select 1 from tenants where slug = ?', [$slug]) !== null) {
-                throw new InvalidArgumentException("The slug '{$slug}' is already taken.");
+                throw new InvalidArgumentException("The address '{$slug}' is already taken.");
             }
 
             $tenantId = (int) $db->selectOne("select nextval(pg_get_serial_sequence('tenants', 'id')) as id")->id;
@@ -117,7 +118,7 @@ final class StoreProvisioning
         $db->transaction(function () use ($db, $slug, $date): void {
             $tenant = $db->selectOne('select id from tenants where slug = ?', [$slug]);
             if ($tenant === null) {
-                throw new InvalidArgumentException("No store with the slug '{$slug}'.");
+                throw new InvalidArgumentException("No store has the address '{$slug}'.");
             }
 
             $this->setTenant($db, (int) $tenant->id);

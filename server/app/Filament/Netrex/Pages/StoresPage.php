@@ -68,7 +68,7 @@ class StoresPage extends Page implements HasTable
                 TextColumn::make('activity_summary')->label('Activity summary')->formatStateUsing(fn (string $state) => self::SUMMARIES[$state]),
                 TextColumn::make('support_until')->label('Support access')
                     ->formatStateUsing(fn (string $state, array $record) => 'Until '.self::time($state).($record['support_changes'] ? ' (changes allowed)' : ' (read-only)'))
-                    ->placeholder('Closed'),
+                    ->placeholder('Closed')->wrap(),
             ])
             ->recordActions([ActionGroup::make([
                 Action::make('openStore')->label('Open back office')
@@ -106,9 +106,9 @@ class StoresPage extends Page implements HasTable
                 ->modalDescription('Creates the store with its first branch and owner. The owner signs in at the address below with this email and password.')
                 ->schema([
                     TextInput::make('name')->label('Store name')->required()->maxLength(100),
-                    TextInput::make('slug')->label('Address')->required()->minLength(3)->maxLength(30)->regex('/\A[a-z0-9-]+\z/')
+                    TextInput::make('slug')->label('Address')->required()->minLength(3)->maxLength(30)->regex('/\A(?!-)[a-z0-9-]+(?<!-)\z/')
                         ->suffix('.'.config('tenancy.product_domain'))
-                        ->helperText('Small letters, digits and hyphens. It cannot be changed later.'),
+                        ->helperText('Small letters, digits and hyphens, not starting or ending with a hyphen. It cannot be changed later.'),
                     TextInput::make('branch_code')->label('Branch code')->default('B1')->required()->maxLength(10)->helperText('Printed on receipts.'),
                     TextInput::make('owner_email')->label("Owner's email")->email()->required(),
                     PasswordInput::make('password', "Owner's password"),
