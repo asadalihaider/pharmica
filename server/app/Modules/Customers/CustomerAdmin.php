@@ -32,12 +32,15 @@ final class CustomerAdmin
         return app(RolePermissions::class)->allows($user, Permissions::CUSTOMERS);
     }
 
-    /** A phone as stored: its digits only, null when it has none (Q-128). */
+    /**
+     * A phone as stored: its digits only, null when it has none (Q-128); +92, 0092 or 92 before a
+     * mobile number is its 0 (Q-269), as at the counter.
+     */
     public static function digits(string $typed): ?string
     {
         $digits = preg_replace('/[^0-9]/', '', $typed);
 
-        return $digits === '' ? null : $digits;
+        return $digits === '' ? null : preg_replace('/\A(?:00)?92(?=3[0-9]{9}\z)/', '0', $digits);
     }
 
     /**

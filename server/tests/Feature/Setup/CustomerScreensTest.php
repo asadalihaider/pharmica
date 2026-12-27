@@ -206,6 +206,12 @@ class CustomerScreensTest extends TestCase
         $row = $this->customerRow($imran);
         $this->assertSame(['Imran Ali Khan', '03001234567', 1_250_000], [$row->name, $row->phone, (int) $row->credit_limit_paisa]);
 
+        // +92, 0092 or 92 before a mobile number is its 0 (Q-269); any other number stays as typed.
+        foreach (['+92 300 7654321' => '03007654321', '00923007654322' => '03007654322', '923007654323' => '03007654323', '042 35761234' => '04235761234'] as $typed => $kept) {
+            $this->editOnScreen($this->owner, $imran, ['name' => 'Imran Ali Khan', 'phone' => (string) $typed, 'credit_limit_rupees' => 12_500])->assertHasNoFormErrors();
+            $this->assertSame($kept, $this->customerRow($imran)->phone);
+        }
+
         // A phone may be cleared.
         $this->editOnScreen($this->owner, $imran, ['name' => 'Imran Ali Khan', 'phone' => '', 'credit_limit_rupees' => 12_500])->assertHasNoFormErrors();
         $this->assertNull($this->customerRow($imran)->phone);
