@@ -6,6 +6,8 @@ import type { ApprovalUser } from "./ApprovalDialog";
 import { backdropClose, useEscape } from "./dismiss";
 import { useFieldFault } from "./fieldError";
 import { type Translate, useT } from "./i18n";
+import { plainError } from "./errors";
+import { displayName } from "./LockScreen";
 
 /** The shell's PrescriptionInput; a field the bill does not need stays empty. */
 export type Prescription = {
@@ -197,7 +199,7 @@ export function pinRefusal(e: unknown, t: Translate): string {
   if (text.includes("too many wrong PINs")) return t("Too many tries. Wait a few minutes, then try again.");
   if (text.includes("wrong cashier or PIN")) return t("Wrong PIN. Check it and try again.");
   if (text.includes("locked")) return t("The counter is locked. Unlock it and try again.");
-  return text;
+  return plainError(e, t);
 }
 
 /** Another user enters their own PIN to be named as the one who dispensed (PRM-3, Q-238); works offline. */
@@ -266,7 +268,7 @@ export function DispenserDialog({
           <select value={userId ?? ""} onChange={(e) => setUserId(Number(e.target.value))} style={input}>
             {users.map((u) => (
               <option key={u.user_id} value={u.user_id}>
-                {u.name}
+                {displayName(u.name)}
               </option>
             ))}
           </select>

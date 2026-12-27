@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { ApprovalUser } from "./ApprovalDialog";
 import { backdropClose, useEscape } from "./dismiss";
 import { useT } from "./i18n";
+import { displayName } from "./LockScreen";
 import { card, input, labelled, overlay, pinRefusal, primary, quiet } from "./prescription";
 
 /** Another brand of the same medicine, as the shell lists it; `stock` null when it is not counted. */
@@ -106,6 +107,7 @@ export function SubstitutesDialog({
               <span style={{ fontSize: 13, color: s.stock !== null && s.stock > 0 ? "#0E8A5F" : "#8A90A6" }}>{stockText(s)}</span>
             </button>
           ))}
+          {found === null && error === null && <span role="status" style={{ fontSize: 13, color: "#6B7187" }}>{t("Looking for other brands…")}</span>}
           {found?.length === 0 && <span style={{ fontSize: 13, color: "#6B7187" }}>{t("No other brand of this medicine.")}</span>}
         </div>
         {chosen !== null && qps.length === 0 && (
@@ -125,7 +127,7 @@ export function SubstitutesDialog({
                     <select value={userId ?? ""} onChange={(e) => setUserId(Number(e.target.value))} style={input}>
                       {qps.map((u) => (
                         <option key={u.user_id} value={u.user_id}>
-                          {u.name}
+                          {displayName(u.name)}
                         </option>
                       ))}
                     </select>

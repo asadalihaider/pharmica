@@ -93,7 +93,7 @@ export function DateRangePicker({
             <button
               key={date}
               type="button"
-              aria-label={dateLabel(date)}
+              aria-label={dateLabel(date, t)}
               disabled={disabled}
               onClick={() => pick(date)}
               onMouseEnter={() => setHover(date)}

@@ -21,6 +21,7 @@ import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, us
 import type { ApprovalAction, ApprovalUser } from "./ApprovalDialog";
 import { type Bill, type BillDetail, type BillsApi, BillsScreen, type Reversal } from "./BillsScreen";
 import { type CustomerRow, type CustomersApi, CustomersScreen, type KhataPaymentDone, type KhataPaymentDraft } from "./CustomersScreen";
+import { message, plainError } from "./errors";
 import { backdropClose, useEscape, usePopoverDismiss } from "./dismiss";
 import { ROLE_LABELS, clockLabel, dateLabel, initialsOf, instantDateLabel, localYmd, shortRupees } from "./format";
 import { type Language, LanguageContext, translate } from "./i18n";
@@ -256,14 +257,11 @@ function typingIn(target: EventTarget | null): boolean {
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
-function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
 export function App() {
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [code, setCode] = useState("");
   const [regStatus, setRegStatus] = useState<string | null>(null);
+  const [registering, setRegistering] = useState(false);
   const [shellStatus, setShellStatus] = useState<ShellStatus | null>(null);
   // The shell opens locked (Q-085).
   const [locked, setLocked] = useState(true);
@@ -326,7 +324,7 @@ export function App() {
   const addCustomerSlot = useCallback((el: HTMLDivElement | null) => setSlots((s) => (s.addCustomer === el ? s : { ...s, addCustomer: el })), []);
 
   useEffect(() => {
-    invoke<Identity | null>("identity").then(setIdentity, (e) => setRegStatus(String(e)));
+    invoke<Identity | null>("identity").then(setIdentity, (e) => setRegStatus(message(e)));
     // The counter's language survives a restart: the shell keeps it (LOC-1).
     invoke<string | null>("language").then(
       (l) => setLanguage(l === "ur" ? "ur" : "en"),
@@ -497,7 +495,7 @@ export function App() {
       await invoke("set_journal_folder", { folder: picked });
       setSettingsNote(t("Journal folder set."));
     } catch (e) {
-      setSettingsNote(t("Journal folder not set: {error}", { error: message(e) }));
+      setSettingsNote(t("Journal folder not set: {error}", { error: plainError(e, t) }));
     }
     refreshStatus();
   }
@@ -514,7 +512,7 @@ export function App() {
       setMedicinesOnScreen(count);
       closeSettings();
     } catch (e) {
-      setSettingsNote(t("Not saved: {error}", { error: message(e) }));
+      setSettingsNote(t("Not saved: {error}", { error: plainError(e, t) }));
     }
   }
 
@@ -552,11 +550,16 @@ export function App() {
   }, [refreshCounter, runSync]);
 
   async function register() {
+    if (registering) return;
+    setRegistering(true);
+    setRegStatus(null);
     try {
       setIdentity(await invoke<Identity>("register", { code: code.trim() }));
       await runSync();
     } catch (e) {
-      setRegStatus(String(e));
+      setRegStatus(message(e));
+    } finally {
+      setRegistering(false);
     }
   }
 
@@ -569,10 +572,10 @@ export function App() {
             {t("Enrolment code")}
             <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} />
           </label>
-          <button type="button" className="primary" onClick={register}>
-            {t("Register this counter")}
+          <button type="button" className="primary" onClick={register} disabled={registering}>
+            {registering ? t("Registering…") : t("Register this counter")}
           </button>
-          {regStatus && <p role="status">{regStatus}</p>}
+          {regStatus && <p role="alert">{plainError(regStatus, t)}</p>}
         </main>
       </LanguageContext.Provider>
     );
@@ -588,7 +591,7 @@ export function App() {
   const licenceText = shellStatus?.lease_lapsed
     ? t("Lapsed: sync to sell")
     : shellStatus?.lease_expires_at
-      ? t("Valid to {date}", { date: instantDateLabel(shellStatus.lease_expires_at) })
+      ? t("Valid to {date}", { date: instantDateLabel(shellStatus.lease_expires_at, t) })
       : t("Valid");
   const lastSyncToday = lastSync !== null && new Date(lastSync).toDateString() === new Date().toDateString();
   const myInitials = user ? initialsOf(user.name) : "";
@@ -689,7 +692,7 @@ export function App() {
         </div>
         <div style={{ padding: "10px 12px", border: "1px solid #ECEEF4", borderRadius: 12, display: "flex", flexDirection: "column" }}>
           <span style={{ fontSize: 20, fontWeight: 600 }}>{lastSync ? clockLabel(lastSync) : "—"}</span>
-          <span style={{ fontSize: 12, color: "#8A90A6" }}>{lastSync ? (lastSyncToday ? t("Last sync today") : t("Last sync {date}", { date: instantDateLabel(lastSync) })) : t("Not synced yet")}</span>
+          <span style={{ fontSize: 12, color: "#8A90A6" }}>{lastSync ? (lastSyncToday ? t("Last sync today") : t("Last sync {date}", { date: instantDateLabel(lastSync, t) })) : t("Not synced yet")}</span>
         </div>
       </div>
       <div style={{ display: "flex", flexDirection: "column", fontSize: 13 }}>
@@ -706,7 +709,7 @@ export function App() {
           <span style={{ color: shellStatus?.lease_lapsed ? "#D6334F" : undefined }}>{licenceText}</span>
         </div>
       </div>
-      {syncError !== null && <span style={{ fontSize: 12, color: "#D6334F" }}>{t("Last try did not sync: {error}", { error: syncError })}</span>}
+      {syncError !== null && <span style={{ fontSize: 12, color: "#D6334F" }}>{t("Last try did not sync: {error}", { error: plainError(syncError, t) })}</span>}
       <button type="button" onClick={() => void runSync()} style={{ height: 44, border: 0, borderRadius: 12, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}>
         {t("Sync now")}
       </button>
@@ -784,7 +787,7 @@ export function App() {
         ? t("Khata balances and payments")
         : view === "returns"
           ? t("Return items against a bill")
-        : `${t("Counter {code}", { code: counter })} · ${t("business date {date}", { date: dateLabel(businessDate) })}`;
+        : `${t("Counter {code}", { code: counter })} · ${t("business date {date}", { date: dateLabel(businessDate, t) })}`;
 
   const lockFooter = `${lastSync ? t("Synced {time}", { time: clockLabel(lastSync) }) : t("Not synced yet")} · ${shellStatus?.lease_lapsed ? t("licence lapsed") : t("licence valid")}`;
 

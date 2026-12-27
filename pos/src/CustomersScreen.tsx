@@ -5,6 +5,7 @@
 // more than the balance shown, a card or transfer with its reference. Saved by the shell as a
 // signed khata_payment document, with a printed receipt; the list is read again after it.
 import { type CSSProperties, useCallback, useEffect, useState } from "react";
+import { plainError } from "./errors";
 import { dayMonthLabel, groupedRupees, initialsOf } from "./format";
 import { ERROR_TOAST_MS, useFieldFault } from "./fieldError";
 import { useT } from "./i18n";
@@ -123,10 +124,6 @@ function keyOf(c: CustomerRow): string {
   return c.customer_id !== null ? `c${c.customer_id}` : `u${c.client_uuid ?? c.name}`;
 }
 
-function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
 export function CustomersScreen({
   api,
   onSeeBills,
@@ -156,7 +153,7 @@ export function CustomersScreen({
     () =>
       api.customers().then(
         (list) => setRows(list),
-        (e: unknown) => setError(message(e)),
+        (e: unknown) => setError(plainError(e, t)),
       ),
     [api],
   );
@@ -240,7 +237,7 @@ export function CustomersScreen({
       );
       await load();
     } catch (e) {
-      setError(t("The payment was not saved: {error}", { error: message(e) }));
+      setError(t("The payment was not saved: {error}", { error: plainError(e, t) }));
     } finally {
       setSaving(false);
     }
@@ -322,7 +319,7 @@ export function CustomersScreen({
                 <span style={{ color: "#6B7187" }}>{c.phone ? phoneLabel(c.phone) : "—"}</span>
                 <span style={{ textAlign: "end", fontWeight: 600, color: nearLimit(c) ? "#D6334F" : "#1E2235" }}>{groupedRupees(c.balance_paisa)}</span>
                 <span style={{ textAlign: "end", color: "#6B7187" }}>{c.limit_paisa > 0 ? groupedRupees(c.limit_paisa) : t("No udhaar")}</span>
-                <span style={{ color: "#6B7187" }}>{c.last_bill ? dayMonthLabel(c.last_bill) : "—"}</span>
+                <span style={{ color: "#6B7187" }}>{c.last_bill ? dayMonthLabel(c.last_bill, t) : "—"}</span>
               </button>
             ))}
             {rows !== null && shown.length === 0 && (
