@@ -40,6 +40,8 @@ use App\Modules\Users\Console\SetCashierPin;
 use App\Modules\Users\RolePermissions;
 use Filament\Forms\Components\Field;
 use Filament\Notifications\Notification;
+use Filament\Tables\Enums\RecordActionsPosition;
+use Filament\Tables\Table;
 use Illuminate\Auth\Events\Authenticated;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
@@ -86,6 +88,9 @@ class AppServiceProvider extends ServiceProvider
 
             return is_string($label) && preg_match('/\A\p{Lu}{2}|\A\p{Lu}[^\p{L}]/u', $label) === 1 ? $label : null;
         }));
+
+        // A row's buttons come before its columns, so a narrow window never hides them.
+        Table::configureUsing(fn (Table $table) => $table->recordActionsPosition(RecordActionsPosition::BeforeColumns));
 
         // A back-office document refused because the store is unpaid is shown, not an error page (PRM-6, Q-219).
         Livewire::listen('exception', function ($component, \Throwable $e, callable $stopPropagation): void {

@@ -4,6 +4,7 @@ namespace App\Modules\Stock;
 
 use App\Modules\Tenancy\Models\User;
 use Illuminate\Database\DatabaseManager;
+use Illuminate\Pagination\LengthAwarePaginator;
 
 /**
  * The web Stock screen's figures (STK-2, STK-4, SAF-2; Q-173 to Q-176), for an owner or manager
@@ -27,6 +28,29 @@ final class StockOverview
     /** @return list<object> */
     public function rows(User $by): array
     {
+        return $this->build($by, '', null, 0);
+    }
+
+    /** One page of rows(), of the medicines whose name contains the search, by name. */
+    public function page(User $by, string $search, int $page, int $perPage): LengthAwarePaginator
+    {
+        $branchId = $this->access->authorize($by, 'see stock')->branch_id;
+        $total = $this->db->connection()->selectOne(
+            'select count(*) as n from tenant_products t join products p on p.id = t.product_id where t.branch_id = ? and p.brand_name ilike ?',
+            [$branchId, self::contains($search)],
+        )->n;
+
+        return new LengthAwarePaginator($this->build($by, $search, $perPage, ($page - 1) * $perPage), (int) $total, $perPage, $page);
+    }
+
+    private static function contains(string $search): string
+    {
+        return '%'.addcslashes(trim($search), '%_\\').'%';
+    }
+
+    /** @return list<object> */
+    private function build(User $by, string $search, ?int $limit, int $offset): array
+    {
         $branchId = $this->access->authorize($by, 'see stock')->branch_id;
         $db = $this->db->connection();
 
@@ -40,13 +64,14 @@ final class StockOverview
              join products p on p.id = t.product_id
              left join product_costs c on c.tenant_id = t.tenant_id and c.branch_id = t.branch_id and c.product_id = t.product_id
              left join stock_balances s on s.tenant_id = t.tenant_id and s.branch_id = t.branch_id and s.product_id = t.product_id
-             where t.branch_id = ?
+             where t.branch_id = ? and p.brand_name ilike ?
              group by t.product_id, p.brand_name, c.counted
-             order by p.brand_name, t.product_id",
-            [$branchId],
+             order by p.brand_name, t.product_id
+             limit ? offset ?",
+            [$branchId, self::contains($search), $limit, $offset],
         );
 
-        $estimate = $this->shelf->forProducts($branchId);
+        $estimate = $this->shelf->forProducts($branchId, $limit === null ? null : array_map(fn (object $r) => (int) $r->product_id, $rows));
         $live = [];
         foreach ($estimate as $productId => $e) {
             foreach ($e['batches'] as $batchId => $gone) {
