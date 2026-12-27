@@ -56,8 +56,8 @@ class StockCountResource extends Resource
     {
         return $table
             ->columns([
-                TextColumn::make('counted_at')->dateTime()->sortable(),
-                TextColumn::make('started_at')->dateTime(),
+                TextColumn::make('counted_at')->dateTime('Y-m-d H:i', 'Asia/Karachi')->sortable(),
+                TextColumn::make('started_at')->dateTime('Y-m-d H:i', 'Asia/Karachi'),
             ])
             ->defaultSort('id', 'desc');
     }

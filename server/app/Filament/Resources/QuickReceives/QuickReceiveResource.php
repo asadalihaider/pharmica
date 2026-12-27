@@ -65,9 +65,9 @@ class QuickReceiveResource extends Resource
     {
         return $table
             ->columns([
-                TextColumn::make('received_at')->dateTime()->sortable(),
+                TextColumn::make('received_at')->dateTime('Y-m-d H:i', 'Asia/Karachi')->sortable(),
                 TextColumn::make('supplier.name')->label('Supplier'),
-                TextColumn::make('unmatched_flagged_at')->label('Flagged unmatched')->dateTime(),
+                TextColumn::make('unmatched_flagged_at')->label('Flagged unmatched')->dateTime('Y-m-d H:i', 'Asia/Karachi'),
             ])
             ->defaultSort('id', 'desc');
     }
