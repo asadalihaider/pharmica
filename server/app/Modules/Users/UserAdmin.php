@@ -42,9 +42,9 @@ final class UserAdmin
      * @return int the new users.id
      *
      * @throws AuthorizationException not the owner
-     * @throws UserRefused bad_role, email_taken
+     * @throws UserRefused bad_role, email_taken, short_password, bad_name
      */
-    public function create(string $email, string $role, string $password, User $by): int
+    public function create(string $email, string $role, string $password, User $by, ?string $name = null): int
     {
         $this->authorizeOwner($by, 'user.create', 'create users');
 
@@ -54,12 +54,16 @@ final class UserAdmin
         if (DB::selectOne('select 1 from users where email = ?', [$email]) !== null) {
             throw new UserRefused('email_taken');
         }
+        if (! StorePasswords::longEnough($password)) {
+            throw new UserRefused('short_password');
+        }
+        $name = self::checkedName($name);
 
         try {
             // A savepoint, so a concurrent create of the same email leaves the request's transaction usable.
             $id = DB::transaction(fn (): int => (int) DB::selectOne(
-                'insert into users (tenant_id, legal_entity_id, branch_id, email, password_hash, role) values (?, ?, ?, ?, ?, ?) returning id',
-                [(int) $by->tenant_id, (int) $by->legal_entity_id, (int) $by->branch_id, $email, Hash::make($password), $role],
+                'insert into users (tenant_id, legal_entity_id, branch_id, email, password_hash, role, name) values (?, ?, ?, ?, ?, ?, ?) returning id',
+                [(int) $by->tenant_id, (int) $by->legal_entity_id, (int) $by->branch_id, $email, Hash::make($password), $role, $name],
             )->id);
         } catch (UniqueConstraintViolationException) {
             throw new UserRefused('email_taken');
@@ -68,6 +72,27 @@ final class UserAdmin
         $this->audit->record('user.create', 'user', $id, after: ['role' => $role, 'email' => $email]);
 
         return $id;
+    }
+
+    /**
+     * The name the counters show; the user can change it there too (PRM-1, Q-131, Q-262).
+     *
+     * @throws AuthorizationException not the owner
+     * @throws UserRefused unknown_user, bad_name
+     */
+    public function rename(int $userId, ?string $name, User $by): void
+    {
+        $this->authorizeOwner($by, 'user.name', 'name users');
+        $this->find($userId);
+        $name = self::checkedName($name);
+        $was = DB::selectOne('select name from users where id = ?', [$userId])->name;
+
+        if ($name === null || $name === $was) {
+            return; // a name set earlier is changed, never removed
+        }
+
+        DB::update('update users set name = ? where id = ?', [$name, $userId]);
+        $this->audit->record('user.name', 'user', $userId, ['name' => $was], ['name' => $name]);
     }
 
     /**
@@ -150,6 +175,17 @@ final class UserAdmin
     public static function maySetPin(User $by, string $role): bool
     {
         return app(RolePermissions::class)->allows($by, Permissions::SET_PINS) && in_array($role, self::PIN_ROLES, true);
+    }
+
+    /** @throws UserRefused bad_name */
+    private static function checkedName(?string $name): ?string
+    {
+        $name = trim((string) $name);
+        if (mb_strlen($name) > OwnProfile::MAX_NAME_CHARACTERS) {
+            throw new UserRefused('bad_name');
+        }
+
+        return $name === '' ? null : $name;
     }
 
     private function authorizePin(int $userId, User $by): object

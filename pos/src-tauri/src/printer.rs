@@ -26,6 +26,8 @@ pub struct Receipt {
     pub lines: Vec<ReceiptLine>,
     /// The whole bill discount (PRM-2, Q-127), the promo included; printed only when there is one.
     pub discount_paisa: i64,
+    /// Cash rounding (ACC-4, Q-268), 0 or less; printed only when there is any.
+    pub rounding_paisa: i64,
     pub total_paisa: i64,
     /// The name printed on this bill (ACC-1, Q-128), when the sale carries one.
     pub bill_name: Option<String>,
@@ -77,6 +79,9 @@ pub fn escpos(receipt: &Receipt, kick_drawer: bool) -> Vec<u8> {
     }
     if let Some(code) = &receipt.promo_code {
         out.extend_from_slice(format!("PROMO {}\n", ascii(code)).as_bytes());
+    }
+    if receipt.rounding_paisa != 0 {
+        out.extend_from_slice(format!("ROUNDING  {}\n", rupees(receipt.rounding_paisa)).as_bytes());
     }
     out.extend_from_slice(format!("TOTAL  {}\n\n\n", rupees(receipt.total_paisa)).as_bytes());
     if kick_drawer {
@@ -214,7 +219,7 @@ pub fn khata_payment_escpos(receipt: &KhataPaymentReceipt, kick_drawer: bool) ->
         rupees(receipt.balance_after_paisa)
     ));
     if let Some(cashier) = &receipt.cashier_name {
-        lines.push(format!("Cashier: {}", ascii(cashier)));
+        lines.push(format!("Cashier: {}", ascii(&person(cashier))));
     }
     for line in lines {
         out.extend_from_slice(line.as_bytes());
@@ -226,6 +231,24 @@ pub fn khata_payment_escpos(receipt: &KhataPaymentReceipt, kick_drawer: bool) ->
     }
     out.extend_from_slice(b"\x1dV\x42\x00"); // feed and cut
     out
+}
+
+/// The name on a slip (PRM-1): a user with no display name comes as their email, shown as the
+/// part before "@", tidied up like the counter's screens.
+fn person(name: &str) -> String {
+    let Some((local, _)) = name.split_once('@') else {
+        return name.trim().to_string();
+    };
+    local
+        .split(['.', '_', '-'])
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut letters = word.chars();
+            let first = letters.next().map(|c| c.to_uppercase().to_string());
+            first.unwrap_or_default() + letters.as_str()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// What a refund slip shows (RET-1, RET-3; Q-162): a return, an exchange, a void or a
@@ -296,7 +319,7 @@ pub fn refund_escpos(slip: &RefundSlip, kick_drawer: bool) -> Vec<u8> {
         lines.push(format!("Paid  {}", rupees(slip.collected_paisa)));
     }
     if let Some(cashier) = &slip.cashier_name {
-        lines.push(format!("Cashier: {}", ascii(cashier)));
+        lines.push(format!("Cashier: {}", ascii(&person(cashier))));
     }
     for line in lines {
         out.extend_from_slice(line.as_bytes());
@@ -378,5 +401,17 @@ impl Printer for WindowsPrinter {
             let _ = ClosePrinter(handle);
             result
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod tests {
+    use super::person;
+
+    #[test]
+    fn test_PRM_1_a_slip_names_people_not_emails() {
+        assert_eq!(person("sana.malik@acme.example"), "Sana Malik");
+        assert_eq!(person(" Sana Malik "), "Sana Malik");
     }
 }

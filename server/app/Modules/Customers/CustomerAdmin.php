@@ -4,6 +4,7 @@ namespace App\Modules\Customers;
 
 use App\Modules\Audit\Audit;
 use App\Modules\Customers\Exceptions\CustomerRefused;
+use App\Modules\Ledger\Rupees;
 use App\Modules\Tenancy\Exceptions\MissingTenantContext;
 use App\Modules\Tenancy\Models\User;
 use App\Modules\Tenancy\TenantTransaction;
@@ -31,12 +32,15 @@ final class CustomerAdmin
         return app(RolePermissions::class)->allows($user, Permissions::CUSTOMERS);
     }
 
-    /** A phone as stored: its digits only, null when it has none (Q-128). */
+    /**
+     * A phone as stored: its digits only, null when it has none (Q-128); +92, 0092 or 92 before a
+     * mobile number is its 0 (Q-269), as at the counter.
+     */
     public static function digits(string $typed): ?string
     {
         $digits = preg_replace('/[^0-9]/', '', $typed);
 
-        return $digits === '' ? null : $digits;
+        return $digits === '' ? null : preg_replace('/\A(?:00)?92(?=3[0-9]{9}\z)/', '0', $digits);
     }
 
     /**
@@ -120,9 +124,7 @@ final class CustomerAdmin
     /** "Rs 2,450.00", "-Rs 1,000.00": exact, from integer paisa. */
     public static function rupees(int $paisa): string
     {
-        $abs = abs($paisa);
-
-        return ($paisa < 0 ? '-' : '').'Rs '.number_format(intdiv($abs, 100)).'.'.str_pad((string) ($abs % 100), 2, '0', STR_PAD_LEFT);
+        return Rupees::show($paisa);
     }
 
     /** @throws AuthorizationException */

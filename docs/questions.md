@@ -1748,3 +1748,92 @@ Options (Claude). Recommended first.
 (b) The short note for both, unless their role is given a permission.
 Answer (owner, 2026-12-23): (a).
 Status: answered 2026-12-23 by the owner.
+
+## Q-261 TEN-4: the shortest store password
+Question (Claude, 2026-12-28, after testing the whole product): the back office accepts a one-character password for a new user, and it will be on the internet.
+Options (Claude). Recommended first.
+(a) At least 8 characters, as the Netrex "New store" form already asks.
+(b) At least 12, as for Netrex staff.
+Answer (owner, 2026-12-28): (a).
+Details (Claude): `users` passwords have at least 8 characters wherever one is set: creating a user, creating a store (panel and `tenants:create`), and every change.
+Status: answered 2026-12-28 by the owner.
+
+## Q-262 PRM-1, TEN-4: changing and resetting a password
+Question (Claude, 2026-12-28, after testing the whole product): nothing changes a store user's password after it is set; a forgotten or leaked one means a new account.
+Options (Claude). Recommended first.
+(a) Everyone changes their own (with the current one); the owner resets anyone else's in the store; an owner who forgets theirs gets a link by email. Needs working email on the live server.
+(b) The same, but Netrex sets a temporary password for a locked-out owner, who could then be signed in as without support access.
+Answer (owner, 2026-12-28): (a).
+Details (Claude): The link goes only to an enabled owner of the store whose address was opened, and the page never says whether the email exists. The link's token is kept in the cache, so no table is added; it works once and for 60 minutes. A changed password ends the user's other sessions. Each change is an audit event (`user.password`) without the password.
+Status: answered 2026-12-28 by the owner.
+
+## Q-263 PRM-4: Netrex staff signing in to a store
+Question (Claude, 2026-12-28, after testing the whole product): a staff member with the owner's grant signs in on the store's page with a password alone, while the Netrex panel also asks for the authenticator code (Q-254).
+Options (Claude). Recommended first.
+(a) Ask for the code there too. Staff with no code set one up on the Netrex panel first.
+(b) Password only.
+Answer (owner, 2026-12-28): (a).
+Details (Claude): A wrong code, there or on the panel, is logged like a wrong password.
+Status: answered 2026-12-28 by the owner.
+
+## Q-264 STK-3, STK-7: amounts typed in paisa in the back office
+Question (Claude, 2026-12-28, after testing the whole product): invoice rates, discounts and taxes, trade prices and a new product's MRP are typed in paisa, so Rs 129 is easily saved as Rs 1.29, and a posted invoice cannot be edited.
+Options (Claude). Recommended first.
+(a) Rupees on every store screen and in the store's price CSV, whose header becomes `gtin,trade_price_rs`; a file with the old header is refused with a clear message. A rate above the pack's MRP shows a warning.
+(b) The screens only; the CSV stays in paisa.
+Answer (owner, 2026-12-28): (a).
+Details (Claude): Amounts are still stored as integer paisa; services still take paisa, except the CSV. The Netrex catalog file stays in paisa.
+Status: answered 2026-12-28 by the owner.
+
+## Q-265 ACC-2, STK-7: a first count of 0 shows as a reconciliation difference
+Question (Claude, 2026-12-28, after testing the whole product): a first count takes its cost from the trade price of that day, which is not kept. For a count of 0 the nightly replay cannot work the rate out, and reports a difference that is not one.
+Options (Claude). Recommended first.
+(a) Keep the rate each first count used on its line: two nullable columns, `stock_count_lines.rate_amount_paisa` and `rate_units`.
+(b) Leave these products out of the stock value check, which could hide a real difference.
+Answer (owner, 2026-12-28): (a).
+Details (Claude): A line from before the change has no rate; the replay then uses the product's trade price today.
+Status: answered 2026-12-28 by the owner.
+
+## Q-266 PRM-2, Q-127, Q-157: the message for a discount above the limit
+Question (Claude, 2026-12-28, after testing the whole product): the counter says "A manager must approve more", but nobody can (Q-157 point 3).
+Options (Claude). Recommended first.
+(a) Say what can be done: use a promo code, or ask the owner to change the limit. Approval at the counter still waits for a pilot to ask.
+(b) Build approval with a PIN.
+Answer (owner, 2026-12-28): (a).
+Status: answered 2026-12-28 by the owner.
+
+## Q-267 ACC-4, SYN-6: a pay-out larger than the cash in the drawer
+Question (Claude, 2026-12-28, after testing the whole product): the counter saves a pay-out of more cash than the shift can hold.
+Options (Claude). Recommended first.
+(a) Warn with the expected cash, and let the cashier confirm.
+(b) Refuse it.
+Answer (owner, 2026-12-28): (a).
+Details (Claude): The counter only warns; nothing is added to the document or the server.
+Status: answered 2026-12-28 by the owner.
+
+## Q-268 ACC-4, SAF-2, RET-1, RET-3: cash bills with paisa
+Question (Claude, 2026-12-28, after testing the whole product): a cash bill of Rs 17.70 asks for Rs 17.70, and paisa coins are not used. The contract already has `cash_rounding_paisa`; the counter always sends 0.
+Options (Claude). Recommended first.
+(a) The cash part rounds down to the whole rupee, so a bill never goes above its MRP total. Cash refunds round down too. A void or cancellation gives back exactly what was paid.
+(b) Round to the nearest rupee; bills rounded up go above MRP and are flagged (SAF-2).
+(c) Leave it.
+Answer (owner, 2026-12-28): (a).
+Details (Claude): Only a bill with a cash payment is rounded, and only by its cash part's paisa; card, wallet and udhaar amounts are exact. An exchange rounds what it collects down, and what it pays back down. **Contract amendment**: `sale_void` and `sale_cancel` gain an optional `cash_rounding_paisa` (0 when absent), so `total_paisa` is minus the lines refunded plus the rounding; schema_version stays 1, since no store is live. `/sync/state` is unchanged: a bill's rounding is its `total_paisa` less its lines' `paid_paisa`.
+Status: answered 2026-12-28 by the owner.
+
+## Q-269 ACC-1, Q-128, Q-150: phone numbers typed with +92
+Question (Claude, 2026-12-28, after testing the whole product): the counter refuses +923001234567. Q-150 kept phones as their digits, with no +92 rewriting.
+Options (Claude). Recommended first.
+(a) Accept +92, 0092 and 92 before a mobile number and keep it as 03..., so one person cannot get two accounts. Replaces that part of Q-150.
+(b) Keep refusing it, with a clearer message.
+Answer (owner, 2026-12-28): (a).
+Details (Claude): The counter rewrites it before searching or saving; the back office's customer form does the same. The server still stores what a document carries.
+Status: answered 2026-12-28 by the owner.
+
+## Q-270 PRM-1: the bill panel on small screens
+Question (Claude, 2026-12-28, after testing the whole product): at 1280 x 800 only about 2 medicines of the current bill show, because the payment part takes the space.
+Options (Claude). Recommended first.
+(a) On a short window the promo code hides behind a small link beside "Split payment", and the spacing is tighter. A small change to the approved design.
+(b) Leave it until it is seen on the Windows PC.
+Answer (owner, 2026-12-28): (a).
+Status: answered 2026-12-28 by the owner.

@@ -3,7 +3,9 @@
 namespace App\Filament\Resources\Products;
 
 use App\Filament\Concerns\OwnerOrManagerOnly;
+use App\Filament\Forms\RupeesInput;
 use App\Filament\Resources\Products\Pages\ListProducts;
+use App\Modules\Ledger\Rupees;
 use App\Modules\Stock\CounterProducts;
 use App\Modules\Stock\Exceptions\ActivationRefused;
 use App\Modules\Stock\Models\Product;
@@ -13,9 +15,9 @@ use App\Modules\Tenancy\Models\User;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
-use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -82,15 +84,15 @@ class ProductResource extends Resource
                         Select::make('pack_id')->label('Pack the trade price is for')
                             ->options(fn (Product $record) => app(ReceivingOptions::class)->packs((int) $record->getKey()))
                             ->required(),
-                        TextInput::make('trade_price_paisa')->label('Trade price for that pack (paisa)')
-                            ->required()->integer()->minValue(0),
+                        RupeesInput::make('trade_price')->label('Trade price for that pack')->required()->live(onBlur: true)
+                            ->helperText(fn (Get $get, Product $record) => app(ReceivingOptions::class)->aboveMrp((int) $record->getKey(), (int) $get('pack_id'), $get('trade_price'), self::actor())),
                     ])
                     ->action(function (Product $record, array $data): void {
                         try {
-                            app(ProductActivation::class)->activate((int) $record->getKey(), (int) $data['pack_id'], (int) $data['trade_price_paisa'], self::actor());
+                            app(ProductActivation::class)->activate((int) $record->getKey(), (int) $data['pack_id'], RupeesInput::paisa($data['trade_price']), self::actor());
                         } catch (ActivationRefused $e) {
                             throw ValidationException::withMessages([
-                                $e->reason === 'pack_not_of_product' ? 'mountedActions.0.data.pack_id' : 'mountedActions.0.data.trade_price_paisa' => self::refusal($e->reason),
+                                $e->reason === 'pack_not_of_product' ? 'mountedActions.0.data.pack_id' : 'mountedActions.0.data.trade_price' => self::refusal($e->reason),
                             ]);
                         }
 
@@ -117,8 +119,9 @@ class ProductResource extends Resource
         return match ($reason) {
             'unknown_product' => 'This product is not in the catalog.',
             'pack_not_of_product' => 'Choose one of this product\'s packs.',
-            'trade_price_required' => 'A trade price of 0 or more is required.',
+            'trade_price_required' => 'A trade price in rupees is required, for example 529.50.',
             'unknown_gtin' => 'No pack in the catalog has this GTIN.',
+            'too_many_columns' => 'This line has too many columns. Type prices without commas.',
             default => $reason,
         };
     }
@@ -150,6 +153,6 @@ class ProductResource extends Resource
             return 'not active';
         }
 
-        return sprintf('active, TP %d paisa per %d units', $row->trade_price_paisa, $row->trade_price_units);
+        return sprintf('active, trade price %s for %d units', Rupees::show((int) $row->trade_price_paisa), $row->trade_price_units);
     }
 }

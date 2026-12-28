@@ -4,6 +4,7 @@ namespace App\Filament\Resources\SupplierInvoices\Pages;
 
 use App\Filament\Concerns\AddsNewProduct;
 use App\Filament\Concerns\SaysBusy;
+use App\Filament\Forms\RupeesInput;
 use App\Filament\Resources\SupplierInvoices\BatchFields;
 use App\Filament\Resources\SupplierInvoices\SupplierInvoiceResource;
 use App\Modules\Stock\Data\PurchaseInvoiceData;
@@ -40,9 +41,9 @@ class CreateSupplierInvoice extends CreateRecord
                 packId: (int) $line['pack_id'],
                 billedPacks: (int) $line['billed_packs'],
                 bonusPacks: (int) $line['bonus_packs'],
-                ratePaisa: (int) $line['rate_paisa'],
-                discountPaisa: (int) $line['discount_paisa'],
-                taxPaisa: (int) $line['tax_paisa'],
+                ratePaisa: RupeesInput::paisa($line['rate']),
+                discountPaisa: RupeesInput::paisa($line['discount']),
+                taxPaisa: RupeesInput::paisa($line['tax']),
                 quickReceiveLineId: SupplierInvoiceResource::id($line['quick_receive_line_id'] ?? null),
                 batches: BatchFields::toData($line['batches'] ?? []),
             ), $data['lines'])),

@@ -21,9 +21,11 @@ import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, us
 import type { ApprovalAction, ApprovalUser } from "./ApprovalDialog";
 import { type Bill, type BillDetail, type BillsApi, BillsScreen, type Reversal } from "./BillsScreen";
 import { type CustomerRow, type CustomersApi, CustomersScreen, type KhataPaymentDone, type KhataPaymentDraft } from "./CustomersScreen";
+import { message, plainError } from "./errors";
 import { backdropClose, useEscape, usePopoverDismiss } from "./dismiss";
 import { ROLE_LABELS, clockLabel, dateLabel, initialsOf, instantDateLabel, localYmd, shortRupees } from "./format";
 import { type Language, LanguageContext, translate } from "./i18n";
+import { typedNumber } from "./numbers";
 import { type CashierItem, type LockApi, LockScreen, displayName } from "./LockScreen";
 import { photoSrc } from "./photo";
 import { ProfileDialog } from "./ProfileDialog";
@@ -255,14 +257,11 @@ function typingIn(target: EventTarget | null): boolean {
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
-function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
 export function App() {
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [code, setCode] = useState("");
   const [regStatus, setRegStatus] = useState<string | null>(null);
+  const [registering, setRegistering] = useState(false);
   const [shellStatus, setShellStatus] = useState<ShellStatus | null>(null);
   // The shell opens locked (Q-085).
   const [locked, setLocked] = useState(true);
@@ -325,7 +324,7 @@ export function App() {
   const addCustomerSlot = useCallback((el: HTMLDivElement | null) => setSlots((s) => (s.addCustomer === el ? s : { ...s, addCustomer: el })), []);
 
   useEffect(() => {
-    invoke<Identity | null>("identity").then(setIdentity, (e) => setRegStatus(String(e)));
+    invoke<Identity | null>("identity").then(setIdentity, (e) => setRegStatus(message(e)));
     // The counter's language survives a restart: the shell keeps it (LOC-1).
     invoke<string | null>("language").then(
       (l) => setLanguage(l === "ur" ? "ur" : "en"),
@@ -496,7 +495,7 @@ export function App() {
       await invoke("set_journal_folder", { folder: picked });
       setSettingsNote(t("Journal folder set."));
     } catch (e) {
-      setSettingsNote(t("Journal folder not set: {error}", { error: message(e) }));
+      setSettingsNote(t("Journal folder not set: {error}", { error: plainError(e, t) }));
     }
     refreshStatus();
   }
@@ -513,7 +512,7 @@ export function App() {
       setMedicinesOnScreen(count);
       closeSettings();
     } catch (e) {
-      setSettingsNote(t("Not saved: {error}", { error: message(e) }));
+      setSettingsNote(t("Not saved: {error}", { error: plainError(e, t) }));
     }
   }
 
@@ -551,11 +550,16 @@ export function App() {
   }, [refreshCounter, runSync]);
 
   async function register() {
+    if (registering) return;
+    setRegistering(true);
+    setRegStatus(null);
     try {
       setIdentity(await invoke<Identity>("register", { code: code.trim() }));
       await runSync();
     } catch (e) {
-      setRegStatus(String(e));
+      setRegStatus(message(e));
+    } finally {
+      setRegistering(false);
     }
   }
 
@@ -568,10 +572,10 @@ export function App() {
             {t("Enrolment code")}
             <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} />
           </label>
-          <button type="button" className="primary" onClick={register}>
-            {t("Register this counter")}
+          <button type="button" className="primary" onClick={register} disabled={registering}>
+            {registering ? t("Registering…") : t("Register this counter")}
           </button>
-          {regStatus && <p role="status">{regStatus}</p>}
+          {regStatus && <p role="alert">{plainError(regStatus, t)}</p>}
         </main>
       </LanguageContext.Provider>
     );
@@ -587,7 +591,7 @@ export function App() {
   const licenceText = shellStatus?.lease_lapsed
     ? t("Lapsed: sync to sell")
     : shellStatus?.lease_expires_at
-      ? t("Valid to {date}", { date: instantDateLabel(shellStatus.lease_expires_at) })
+      ? t("Valid to {date}", { date: instantDateLabel(shellStatus.lease_expires_at, t) })
       : t("Valid");
   const lastSyncToday = lastSync !== null && new Date(lastSync).toDateString() === new Date().toDateString();
   const myInitials = user ? initialsOf(user.name) : "";
@@ -669,7 +673,7 @@ export function App() {
     );
 
   const syncPopover = syncOpen && (
-    <div style={{ position: "absolute", top: "calc(100% + 8px)", right: 0, zIndex: 30, width: 340, background: "#FFFFFF", borderRadius: 16, padding: 12, display: "flex", flexDirection: "column", gap: 10, boxShadow: "0 16px 40px rgba(30,34,53,.18)", border: "1px solid #ECEEF4" }}>
+    <div style={{ position: "absolute", top: "calc(100% + 8px)", right: 0, zIndex: 30, width: 340, whiteSpace: "normal", background: "#FFFFFF", borderRadius: 16, padding: 12, display: "flex", flexDirection: "column", gap: 10, boxShadow: "0 16px 40px rgba(30,34,53,.18)", border: "1px solid #ECEEF4" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12, padding: 12, borderRadius: 12, background: waiting ? "#FFF6EA" : "#ECF9F2" }}>
         <span style={{ width: 40, height: 40, flex: "none", borderRadius: 10, background: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center" }}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={waiting ? "#B4580C" : "#0E8A5F"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -688,7 +692,7 @@ export function App() {
         </div>
         <div style={{ padding: "10px 12px", border: "1px solid #ECEEF4", borderRadius: 12, display: "flex", flexDirection: "column" }}>
           <span style={{ fontSize: 20, fontWeight: 600 }}>{lastSync ? clockLabel(lastSync) : "—"}</span>
-          <span style={{ fontSize: 12, color: "#8A90A6" }}>{lastSync ? (lastSyncToday ? t("Last sync today") : t("Last sync {date}", { date: instantDateLabel(lastSync) })) : t("Not synced yet")}</span>
+          <span style={{ fontSize: 12, color: "#8A90A6" }}>{lastSync ? (lastSyncToday ? t("Last sync today") : t("Last sync {date}", { date: instantDateLabel(lastSync, t) })) : t("Not synced yet")}</span>
         </div>
       </div>
       <div style={{ display: "flex", flexDirection: "column", fontSize: 13 }}>
@@ -705,7 +709,7 @@ export function App() {
           <span style={{ color: shellStatus?.lease_lapsed ? "#D6334F" : undefined }}>{licenceText}</span>
         </div>
       </div>
-      {syncError !== null && <span style={{ fontSize: 12, color: "#D6334F" }}>{t("Last try did not sync: {error}", { error: syncError })}</span>}
+      {syncError !== null && <span style={{ fontSize: 12, color: "#D6334F" }}>{t("Last try did not sync: {error}", { error: plainError(syncError, t) })}</span>}
       <button type="button" onClick={() => void runSync()} style={{ height: 44, border: 0, borderRadius: 12, background: "#6D4AFF", color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}>
         {t("Sync now")}
       </button>
@@ -714,7 +718,7 @@ export function App() {
   );
 
   const accountButton = (
-    <div ref={accountAnchor} style={{ position: "relative", ...(view === "sale" ? {} : { paddingLeft: 16, borderLeft: "1px solid #ECEEF4" }) }}>
+    <div ref={accountAnchor} style={{ position: "relative", flex: "none", ...(view === "sale" ? {} : { paddingLeft: 16, borderLeft: "1px solid #ECEEF4" }) }}>
       <button
         type="button"
         aria-label={t("Your account")}
@@ -728,7 +732,7 @@ export function App() {
       >
         <Avatar initials={myInitials} photo={user?.photo} />
         <span style={{ display: "flex", flexDirection: "column", textAlign: "start" }}>
-          <span style={{ fontSize: 14, fontWeight: 500, whiteSpace: "nowrap" }}>{user?.name ?? ""}</span>
+          <span title={user?.name} style={{ maxWidth: 150, fontSize: 14, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{user?.name ?? ""}</span>
           <span style={{ fontSize: 12, color: "#6B7187" }}>{roleLabel}</span>
         </span>
       </button>
@@ -783,7 +787,7 @@ export function App() {
         ? t("Khata balances and payments")
         : view === "returns"
           ? t("Return items against a bill")
-        : `${t("Counter {code}", { code: counter })} · ${t("business date {date}", { date: dateLabel(businessDate) })}`;
+        : `${t("Counter {code}", { code: counter })} · ${t("business date {date}", { date: dateLabel(businessDate, t) })}`;
 
   const lockFooter = `${lastSync ? t("Synced {time}", { time: clockLabel(lastSync) }) : t("Not synced yet")} · ${shellStatus?.lease_lapsed ? t("licence lapsed") : t("licence valid")}`;
 
@@ -845,7 +849,7 @@ export function App() {
           </nav>
         )}
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-          <header style={{ height: view === "sale" ? 64 : 68, flex: "none", display: "flex", alignItems: "center", gap: view === "shift" ? 18 : 14, padding: view === "sale" ? "0 20px" : "0 24px", background: "#FFFFFF", borderBottom: "1px solid #ECEEF4" }}>
+          <header style={{ height: view === "sale" ? 64 : 68, flex: "none", display: "flex", alignItems: "center", gap: view === "shift" ? 18 : view === "sale" ? 10 : 14, padding: view === "sale" ? "0 20px" : "0 24px", background: "#FFFFFF", borderBottom: "1px solid #ECEEF4" }}>
             <button
               type="button"
               aria-label={t("Show or hide the menu")}
@@ -864,16 +868,17 @@ export function App() {
                   <span style={{ width: 6, height: 6, borderRadius: "50%", background: shift ? "#10B981" : "#A3A8BA" }} />
                   {shift ? t("SHIFT OPEN") : t("NO SHIFT OPEN")}
                 </span>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, height: 44, padding: "0 14px 0 6px", borderRadius: 12, background: "#F1EDFF", flex: "none" }}>
-                  <span style={{ width: 32, height: 32, borderRadius: 9, background: "#6D4AFF", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, height: 44, padding: "0 14px 0 6px", borderRadius: 12, background: "#F1EDFF", minWidth: 0 }}>
+                  <span style={{ width: 32, height: 32, flex: "none", borderRadius: 9, background: "#6D4AFF", display: "flex", alignItems: "center", justifyContent: "center" }}>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M3 21V9l9-6 9 6v12" />
                       <path d="M9 21v-7h6v7" />
                     </svg>
                   </span>
-                  <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.2 }}>
+                  <span style={{ minWidth: 0, display: "flex", flexDirection: "column", lineHeight: 1.2 }}>
                     <span style={{ fontSize: 10, fontWeight: 500, letterSpacing: ".6px", color: "#6D4AFF" }}>{t("BRANCH")}</span>
-                    <span style={{ fontSize: 14, fontWeight: 500, whiteSpace: "nowrap" }}>
+                    {/* A long store name shortens, so the bar fits 1280 px with the user's name on it. */}
+                    <span dir="auto" title={shellStatus?.store_name ?? undefined} style={{ fontSize: 14, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {shellStatus?.store_name ? shellStatus.store_name : t("Branch {code}", { code: identity.branch_code })} · {counter}
                     </span>
                   </span>
@@ -887,12 +892,12 @@ export function App() {
               </div>
             )}
             <div style={{ flex: 1 }} />
-            <div ref={syncAnchor} style={{ position: "relative" }}>
+            <div ref={syncAnchor} style={{ position: "relative", flex: "none", whiteSpace: "nowrap" }}>
               {syncChip}
               {syncPopover}
             </div>
             {view === "sale" && (
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <div style={{ flex: "none", display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
                 <div ref={addCustomerSlot} style={{ display: "contents" }} />
                 <button type="button" onClick={() => setTodayOpen(true)} aria-label={t("Today's sales")} title={t("Today's sales")} style={iconButton}>
                   <Svg size={19} width={1.9}>
@@ -1075,7 +1080,7 @@ export function App() {
                       inputMode="numeric"
                       disabled={!mayChangeSettings}
                       value={medicinesDraft}
-                      onChange={(e) => setMedicinesDraft(e.target.value.replace(/\D/g, ""))}
+                      onChange={(e) => setMedicinesDraft(typedNumber(e.target.value))}
                       style={{ width: 72, height: 40, boxSizing: "border-box", border: "1px solid #E3E6EF", borderRadius: 10, padding: "0 10px", fontSize: 15, background: "#FFFFFF", textAlign: "end" }}
                     />
                   </div>

@@ -11,6 +11,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -44,10 +45,11 @@ class StockCountResource extends Resource
 
         return $schema->components([
             Repeater::make('lines')->required()->minItems(1)->columns(2)->columnSpanFull()->schema([
-                Select::make('product_id')->label('Product')->required()->searchable()->distinct()
+                Select::make('product_id')->label('Product')->required()->searchable()->distinct()->live()
                     ->getSearchResultsUsing(fn (string $search) => $options->searchProducts($search))
                     ->getOptionLabelUsing(fn ($value) => $options->productName((int) $value)),
-                TextInput::make('counted_units')->label('Counted (base units)')->required()->integer()->minValue(0),
+                TextInput::make('counted_units')->label('Units counted')->required()->integer()->minValue(0)
+                    ->helperText(fn (Get $get) => $options->unitsHint(((int) $get('product_id')) ?: null)),
             ]),
         ]);
     }
@@ -56,8 +58,8 @@ class StockCountResource extends Resource
     {
         return $table
             ->columns([
-                TextColumn::make('counted_at')->dateTime()->sortable(),
-                TextColumn::make('started_at')->dateTime(),
+                TextColumn::make('counted_at')->dateTime('Y-m-d H:i', 'Asia/Karachi')->sortable(),
+                TextColumn::make('started_at')->dateTime('Y-m-d H:i', 'Asia/Karachi'),
             ])
             ->defaultSort('id', 'desc');
     }

@@ -26,6 +26,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -64,8 +65,13 @@ class Stock extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
-            ->records(fn () => collect(app(StockOverview::class)->rows($this->user()))->mapWithKeys(fn (object $r) => [$r->product_id => (array) $r])->all())
-            ->paginated(false)
+            ->records(function (?string $search, int $page, int|string $recordsPerPage): LengthAwarePaginator {
+                $rows = app(StockOverview::class)->page($this->user(), (string) $search, $page, (int) $recordsPerPage);
+
+                return $rows->setCollection($rows->getCollection()->mapWithKeys(fn (object $r) => [$r->product_id => (array) $r]));
+            })
+            ->searchable()
+            ->paginated([25, 50, 100])
             ->columns([
                 TextColumn::make('name')->label('Medicine'),
                 TextColumn::make('on_hand')->label('On hand'),
@@ -91,7 +97,7 @@ class Stock extends Page implements HasTable
                     ->modalHeading(fn (array $record) => $record['name'])
                     ->schema(fn (array $record) => [Html::make(self::movementsHtml(app(StockOverview::class)->movements((int) $record['product_id'], $this->user())))]),
             ])
-            ->emptyStateHeading('No products activated yet');
+            ->emptyStateHeading(fn () => filled($this->getTableSearch()) ? 'No medicine with this name' : 'No products activated yet');
     }
 
     public function content(Schema $schema): Schema

@@ -5,6 +5,7 @@
 // wrong PINs. The PIN shows as six round dots drawn over one real PIN field, so typing, paste
 // and the number pad share one value.
 import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { plainError } from "./errors";
 import { ERROR_TOAST_MS } from "./fieldError";
 import { ROLE_LABELS } from "./format";
 import { useT } from "./i18n";
@@ -37,10 +38,6 @@ export function lockInitials(name: string): string {
 
 /** The longest PIN (4 to 6 digits, Q-079). */
 const MAX_PIN = 6;
-
-function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
 
 // Labels and aria names are English keys of the i18n table (digits stay as they are).
 const KEYS: { label: string; aria: string; size: number; value: string }[] = [
@@ -121,7 +118,7 @@ export function LockScreen({
         setCashiers(list);
         if (list.length > 0) setUserId((current) => current || String(list[0].user_id));
       },
-      (e: unknown) => live && setError(message(e)),
+      (e: unknown) => live && setError(plainError(e, t)),
     );
     return () => {
       live = false;
@@ -154,7 +151,7 @@ export function LockScreen({
       onUnlocked();
     } catch (e) {
       setPin("");
-      setError(t("Not unlocked: {error}", { error: message(e) }));
+      setError(t("Not unlocked: {error}", { error: plainError(e, t) }));
       setPinRefused(true);
       pinRef.current?.focus();
     } finally {

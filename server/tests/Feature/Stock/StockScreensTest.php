@@ -3,8 +3,11 @@
 namespace Tests\Feature\Stock;
 
 use App\Filament\Pages\Stock;
+use App\Filament\Resources\Products\Pages\ListProducts;
 use App\Filament\Resources\SupplierReturns\Pages\CreateSupplierReturn;
 use App\Filament\Resources\SupplierReturns\Pages\ListSupplierReturns;
+use App\Filament\Resources\Users\Pages\ListUsers;
+use Filament\Tables\Enums\RecordActionsPosition;
 use Illuminate\Support\Carbon;
 use Livewire\Livewire;
 use Tests\Support\CostingFixtures;
@@ -92,6 +95,36 @@ class StockScreensTest extends TestCase
         $this->assertStringContainsString($known, $text, 'the date expiry is known from');
         $this->assertStringContainsString('Priced below newest batch', $text);
         $this->assertStringContainsString('Old stock', $text, 'the old stock keeps the reference Rs 10.00 below K9 at Rs 12.00');
+    }
+
+    public function test_STK_2_stock_page_searches_and_pages(): void
+    {
+        foreach (range(1, 30) as $n) {
+            $this->activate($this->acme, $this->makeProduct(sprintf('Zinc %02d', $n), 10, 1000)['product_id'], 800, 10);
+        }
+
+        $this->onPanel($this->acme, $this->manager, fn () => Livewire::test(Stock::class)
+            ->assertSee('Brufen 400mg')->assertSee('Zinc 24')->assertDontSee('Zinc 25')
+            ->call('gotoPage', 2)
+            ->assertSee('Zinc 25')->assertSee('Zinc 30')->assertDontSee('Zinc 24')
+            ->searchTable('bruf')
+            ->assertCountTableRecords(1)
+            ->searchTable('1%')
+            ->assertCountTableRecords(0));
+    }
+
+    /** The buttons come before the columns, so a narrow window never hides them. */
+    public function test_STK_6_row_buttons_come_first(): void
+    {
+        $this->onPanel($this->acme, $this->manager, function () {
+            foreach ([ListSupplierReturns::class, ListProducts::class, ListUsers::class, Stock::class] as $page) {
+                $this->assertSame(
+                    RecordActionsPosition::BeforeColumns,
+                    Livewire::test($page)->instance()->getTable()->getRecordActionsPosition(),
+                    $page,
+                );
+            }
+        });
     }
 
     public function test_STK_2_shelf_check_actions_record_marks(): void

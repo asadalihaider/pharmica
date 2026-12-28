@@ -2533,3 +2533,38 @@ Built 2026-12-23. Server Feature suite 698 passed; Pint, `rules:check` and migra
 - Known cost: the page works out the whole Stock screen and two daily reports at each opening. Not measured on a large store.
 
 Owner's dev test: passed 2026-12-23. Steps: runbook-mac-herd section 10, "Trying the store dashboard".
+
+### Fixes after product testing (Q-261 to Q-270)
+
+Branch: `mac-test-fixes`, base commit 21b4b66 (main after PR #37). Built in the main session (Q-157). Not a slice: the owner asked for the problems found while testing the whole product on a Mac to be fixed before the Windows tests, 2026-12-28.
+
+#### Plan
+
+Highest severity first, each with a failing test before its fix. Q-261 to Q-270 answered (a) by the owner, 2026-12-28, with their contract changes in the first commit.
+
+- **Selling:** a slow server no longer holds the counter up (SYN-4); a typed decimal is refused, not read as a number 10 or 100 times too big (SAF-2, ACC-4); the bill is fixed while it saves (SYN-2).
+- **Money:** back-office amounts in rupees (Q-264); cash rounds down to the whole rupee (Q-268); a first count keeps its rate, so a count of 0 is no nightly difference (Q-265); a pay-out above the drawer's cash asks first (Q-267).
+- **Access:** password length, change and reset (Q-261, Q-262); the authenticator code for Netrex staff at a store too (Q-263).
+- **Clarity:** times in Karachi time, names in place of emails, plain messages in English and Urdu, what is short and how many are left, room for the bill on a small window (Q-266, Q-269, Q-270).
+- **Back office and Netrex:** search and pages on Stock, row buttons first, address rules and wording, lists that refresh, read-only support told so, a cap on promo caps.
+
+Migration `000044` (the rate a first count used: `rate_amount_paisa`, `rate_units` on `stock_count_lines`). No dependency or API endpoint added.
+
+#### Test list
+
+- POS, new files: `CashRounding`, `CounterClarity`, `ReturnsClarity`, `Register`; the others are added to the existing files.
+- Shell, among others: `test_ACC_1_a_number_with_92_is_the_same_mobile_number`, `test_PRM_1_a_slip_names_people_not_emails`, `test_SYN_6_document_without_open_shift_opens_one_with_zero_float` and the stock refusal in `negative_stock.rs`.
+- Server, among others: `test_RET_3_ACC_4_void_and_cancel_give_back_a_rounded_bill_exactly`, `test_STK_2_stock_page_searches_and_pages`, `test_STK_6_row_buttons_come_first`, `test_STK_10_count_screens_ask_for_single_units`, `test_PRM_4_read_only_save_on_a_screen_answers_423`.
+
+#### Result
+
+Built 2026-12-28. Server Feature suite 718 tests (one more added after that run passed on its own), POS 145 and shell 200, all passed; Pint, `rules:check`, migration checksums, `tsc`, `cargo fmt` and clippy clean.
+
+- Checked in a browser: the sale and returns screens with a made-up shell, in English and Urdu at 1280 x 800; Stock, Products and Stock counts on a throwaway database. Stock opened in 0.14 s with 3,000 medicines, none with stock or batches. The real counter app was not opened.
+- The screen tests of the last group (returns, sale screen, enrolment) were written before their fixes but not run to see them fail first.
+- `rate_units` on `stock_count_lines` is a bigint, not the integer of `trade_price_units`: it holds a stock quantity.
+- A change refused under read-only support access is no longer in the error log, so it raises no alarm.
+- A customer already saved as `92300…` keeps that number until someone saves the customer again.
+- The price CSV has a new header; an old file is refused.
+
+Owner's dev test: passed 2026-12-28. Steps: runbook-mac-herd section 10, "Trying the fixes after product testing".

@@ -145,9 +145,9 @@ class UnpaidStoreTest extends TestCase
                             'pack_id' => $product['pack_id'],
                             'billed_packs' => 2,
                             'bonus_packs' => 0,
-                            'rate_paisa' => 800,
-                            'discount_paisa' => 0,
-                            'tax_paisa' => 0,
+                            'rate' => '8',
+                            'discount' => '0',
+                            'tax' => '0',
                             'quick_receive_line_id' => null,
                         ]],
                     ])

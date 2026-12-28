@@ -255,6 +255,7 @@ class PromoCodesTest extends TestCase
             ['cap_rupees', ['cap_rupees' => 0]],
             ['cap_rupees', ['cap_rupees' => -5]],
             ['cap_rupees', ['cap_rupees' => '']],
+            ['cap_rupees', ['cap_rupees' => 100_001]], // Rs 100,000 is the most, against a slip of the keyboard
             ['valid_to', ['valid_from' => '2026-12-31', 'valid_to' => '2026-12-01']],
         ] as [$field, $bad]) {
             $this->createOnScreen($this->owner, self::pilot($bad))->assertHasFormErrors([$field]);

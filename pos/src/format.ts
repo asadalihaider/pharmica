@@ -1,20 +1,24 @@
 // Display helpers shared by the POS screens (docs/design/pos). Money stays integer paisa; these
 // only turn it, and the shell's dates and times, into the words the design shows.
 
+/** Words in the counter's language; English when none is given. */
+type Words = (key: string) => string;
+const english: Words = (key) => key;
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** "2026-12-13" as "13 Dec 2026"; anything else unchanged. */
-export function dateLabel(ymd: string): string {
+export function dateLabel(ymd: string, t = english): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd);
   if (!m) return ymd;
-  return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1] ?? m[2]} ${m[1]}`;
+  return `${Number(m[3])} ${t(MONTHS[Number(m[2]) - 1] ?? m[2])} ${m[1]}`;
 }
 
 /** "2026-12-13" as "13 Dec", as the design's Last bill column; anything else unchanged. */
-export function dayMonthLabel(ymd: string): string {
+export function dayMonthLabel(ymd: string, t = english): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd);
   if (!m) return ymd;
-  return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1] ?? m[2]}`;
+  return `${Number(m[3])} ${t(MONTHS[Number(m[2]) - 1] ?? m[2])}`;
 }
 
 /** Paisa as "Rs 19,200.00", with thousands grouped (the Customers screen); integer arithmetic only. */
@@ -26,13 +30,13 @@ export function groupedRupees(paisa: number | bigint): string {
   return `${neg ? "-" : ""}Rs ${whole}.${String(abs % 100n).padStart(2, "0")}`;
 }
 
-/** The local time written in an RFC 3339 string ("2026-12-13T12:41:05+05:00") as "12:41 pm". */
-export function timeLabel(rfc3339: string): string {
-  const m = /T(\d{2}):(\d{2})/.exec(rfc3339);
-  if (!m) return "";
-  const h = Number(m[1]);
+/** An instant as this computer's local time, "12:41 pm"; the server sends its times in UTC. */
+export function timeLabel(rfc3339: string, t = english): string {
+  const at = new Date(rfc3339);
+  if (Number.isNaN(at.getTime())) return "";
+  const h = at.getHours();
   const hour = h % 12 === 0 ? 12 : h % 12;
-  return `${hour}:${m[2]} ${h < 12 ? "am" : "pm"}`;
+  return `${hour}:${String(at.getMinutes()).padStart(2, "0")} ${t(h < 12 ? "am" : "pm")}`;
 }
 
 /** An instant as this computer's local "11:42" (24-hour, as the design's sync chip). */
@@ -43,10 +47,15 @@ export function clockLabel(rfc3339: string): string {
 }
 
 /** An instant as this computer's local date, "31 Dec 2027". */
-export function instantDateLabel(rfc3339: string): string {
+export function instantDateLabel(rfc3339: string, t = english): string {
   const at = new Date(rfc3339);
   if (Number.isNaN(at.getTime())) return "";
-  return `${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()}`;
+  return `${at.getDate()} ${t(MONTHS[at.getMonth()])} ${at.getFullYear()}`;
+}
+
+/** An instant as this computer's local date and time, "27 Dec 2026, 11:50 pm". */
+export function dateTimeLabel(rfc3339: string, t = english): string {
+  return `${instantDateLabel(rfc3339, t)}, ${timeLabel(rfc3339, t)}`;
 }
 
 /** This computer's local date as YYYY-MM-DD, `daysAgo` days back. */

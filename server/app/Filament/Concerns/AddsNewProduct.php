@@ -2,6 +2,7 @@
 
 namespace App\Filament\Concerns;
 
+use App\Filament\Forms\RupeesInput;
 use App\Modules\Catalog\GtinInCatalog;
 use App\Modules\Catalog\StoreProducts;
 use App\Modules\Tenancy\Models\User;
@@ -40,14 +41,14 @@ trait AddsNewProduct
                                 $fail((new GtinInCatalog($brand))->getMessage());
                             }
                         }),
-                    TextInput::make('reference_mrp_paisa')->label('MRP per pack (paisa)')->required()->integer()->minValue(0),
+                    RupeesInput::make('reference_mrp')->label('MRP per pack')->required(),
                 ])
                 ->action(function (array $data, Action $action): void {
                     /** @var User $user */
                     $user = Filament::auth()->user();
 
                     try {
-                        app(StoreProducts::class)->add($data, $user);
+                        app(StoreProducts::class)->add(['reference_mrp_paisa' => RupeesInput::paisa($data['reference_mrp'])] + $data, $user);
                     } catch (GtinInCatalog|InvalidArgumentException $e) {
                         Notification::make()->danger()->title('Product not added')->body($e->getMessage())->send();
                         $action->halt();

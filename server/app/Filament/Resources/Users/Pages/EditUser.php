@@ -9,7 +9,7 @@ use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
 
-/** The owner changes a user's role (Q-111). */
+/** The owner changes a user's name and role (Q-111, Q-262). */
 class EditUser extends EditRecord
 {
     protected static string $resource = UserResource::class;
@@ -18,9 +18,12 @@ class EditUser extends EditRecord
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
         try {
-            app(UserAdmin::class)->changeRole((int) $record->getKey(), (string) $data['role'], UserResource::actor());
+            app(UserAdmin::class)->rename((int) $record->getKey(), $data['name'] ?? null, UserResource::actor());
+            if ($data['role'] !== $record->role) {
+                app(UserAdmin::class)->changeRole((int) $record->getKey(), (string) $data['role'], UserResource::actor());
+            }
         } catch (UserRefused $e) {
-            throw ValidationException::withMessages(['data.role' => UserResource::refusal($e->reason)]);
+            throw ValidationException::withMessages([($e->reason === 'bad_name' ? 'data.name' : 'data.role') => UserResource::refusal($e->reason)]);
         }
 
         return $record->refresh();

@@ -73,9 +73,9 @@ class ReceivingScreensTest extends TestCase
                     'pack_id' => $this->tablet['pack_id'],
                     'billed_packs' => 5,
                     'bonus_packs' => 1,
-                    'rate_paisa' => 9000,
-                    'discount_paisa' => 2250,
-                    'tax_paisa' => 427,
+                    'rate' => '90',
+                    'discount' => '22.50',
+                    'tax' => '4.27',
                     'quick_receive_line_id' => null,
                 ]],
             ])
@@ -90,6 +90,29 @@ class ReceivingScreensTest extends TestCase
         $this->assertSame([[$this->tablet['product_id'], 120]], $this->movementsOf($invoice->document_id));
         // Posted by the service: E1's figures.
         $this->assertCostState($this->acme, $this->tablet['product_id'], 160, 59177);
+    }
+
+    public function test_STK_6_purchase_invoice_amounts_are_rupees_and_a_rate_above_mrp_is_pointed_out(): void
+    {
+        // Typed in rupees (Q-264): "1,290.50" is an amount, "1.2.3" is not.
+        $line = ['product_id' => $this->tablet['product_id'], 'pack_id' => $this->tablet['pack_id'], 'billed_packs' => 1, 'bonus_packs' => 0, 'discount' => '0', 'tax' => '0', 'quick_receive_line_id' => null];
+        $mrp = (int) $this->fixture()->selectOne('select reference_mrp_paisa from packs where id = ?', [$this->tablet['pack_id']])->reference_mrp_paisa;
+        $above = (string) (intdiv($mrp, 100) + 1);
+
+        $this->onPanel($this->manager, fn () => Livewire::test(CreateSupplierInvoice::class)
+            ->fillForm(['supplier_id' => $this->supplier, 'invoice_number' => 'INV-RS', 'invoice_date' => '2026-12-10', 'lines' => [$line + ['rate' => '1']]])
+            ->assertDontSee("above the pack's MRP")
+            ->fillForm(['lines' => [$line + ['rate' => $above]]])
+            ->assertSee("above the pack's MRP")
+            ->fillForm(['lines' => [$line + ['rate' => '1.2.3']]])
+            ->call('create')
+            ->assertHasFormErrors(['lines.0.rate'])
+            ->fillForm(['lines' => [$line + ['rate' => '1,290.50']]])
+            ->call('create')
+            ->assertHasNoFormErrors());
+
+        // The warning does not stop the invoice; the amount is stored in paisa.
+        $this->assertSame(129050, (int) $this->fixture()->selectOne('select rate_paisa from supplier_invoice_lines')->rate_paisa);
     }
 
     public function test_STK_6_quick_receive_screen_posts_quick_receive(): void
@@ -144,9 +167,9 @@ class ReceivingScreensTest extends TestCase
                 'pack_id' => $this->tablet['pack_id'],
                 'billed_packs' => 5,
                 'bonus_packs' => 1,
-                'rate_paisa' => 9000,
-                'discount_paisa' => 0,
-                'tax_paisa' => 0,
+                'rate' => '90.00',
+                'discount' => '0',
+                'tax' => '0',
                 'quick_receive_line_id' => null,
                 'batches' => $rows,
             ]],

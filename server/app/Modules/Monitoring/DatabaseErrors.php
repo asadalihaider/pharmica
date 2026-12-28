@@ -25,6 +25,12 @@ final class DatabaseErrors
         return null;
     }
 
+    /** Whether it is a change refused under a read-only support grant (PRM-4, Q-187): not a fault. */
+    public static function isReadOnly(Throwable $e): bool
+    {
+        return (self::in($e)?->errorInfo[0] ?? null) === '25006';
+    }
+
     /** @return array{sqlstate: string, sql: ?string, at: list<string>} */
     public static function context(PDOException $e): array
     {

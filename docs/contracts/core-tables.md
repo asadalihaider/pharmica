@@ -309,7 +309,7 @@ Slice 2 defines `users`. Slice 7 adds:
 | `pin_hash` | text | yes | SYN-7 (Argon2id PHC string from PHP `password_hash(PASSWORD_ARGON2ID)`; PINs are 4 to 6 digits; set by `users:set-pin {tenant} {email}`, Q-079) |
 | `change_xid` | xid8 | no | SYN-5, SYN-7 (change tracking, below) |
 
-Slice 8 adds `disabled_at` (timestamptz, null; Q-111): a disabled user cannot log in and has `pin_hash` cleared; an open back-office session of a disabled user ends at its next request (Q-119). No user may disable themselves or change their own role, and the last enabled owner of a tenant cannot be disabled or given another role (Q-122). The owner creates users and changes roles; owners and managers set or clear PINs for cashiers and QPs (Q-111). The application role gets `INSERT` and column `UPDATE (role, password_hash, pin_hash, disabled_at)` on `users`, and column `UPDATE (tax_profile)` on `tenants` for the owner's store screen (Q-110). Tenants are created and `paid_through_date` is set only by operator commands run as the owner role (`tenants:create`, `tenants:paid-through`; Q-109, Q-110); global catalog rows only by `catalog:import` (Q-113).
+Slice 8 adds `disabled_at` (timestamptz, null; Q-111): a disabled user cannot log in and has `pin_hash` cleared; an open back-office session of a disabled user ends at its next request (Q-119). No user may disable themselves or change their own role, and the last enabled owner of a tenant cannot be disabled or given another role (Q-122). The owner creates users and changes roles; owners and managers set or clear PINs for cashiers and QPs (Q-111). A password has at least 8 characters (Q-261). Everyone changes their own with the current one; the owner sets anyone else's in the store; an enabled owner who is locked out gets an emailed link that works once, for 60 minutes, with its token hashed in the cache (Q-262). A changed password ends the user's other sessions. The owner can give a user a `name` too. The application role gets `INSERT` and column `UPDATE (role, password_hash, pin_hash, disabled_at)` on `users`, and column `UPDATE (tax_profile)` on `tenants` for the owner's store screen (Q-110). Tenants are created and `paid_through_date` is set only by operator commands run as the owner role (`tenants:create`, `tenants:paid-through`; Q-109, Q-110); global catalog rows only by `catalog:import` (Q-113).
 
 Slice 10 adds (Q-131):
 
@@ -667,6 +667,8 @@ Primary key `(tenant_id, id)`; unique `(tenant_id, document_id)`.
 | `counted_units` | bigint, `CHECK (>= 0)` | no | STK-7, STK-10 |
 | `ledger_units` | bigint | no | STK-10 (saleable quantity when posted) |
 | `first_count` | boolean | no | STK-7 (true: the product was uncounted and this count set its opening stock) |
+| `rate_amount_paisa` | bigint | yes | STK-7, ACC-2 (Q-265; the rate a first count valued its units at, for `rate_units` base units; null for a later count) |
+| `rate_units` | bigint, `CHECK (> 0)` | yes | STK-7, ACC-2 (Q-265; set whenever `rate_amount_paisa` is) |
 
 Primary key `(tenant_id, stock_count_id, product_id)`.
 
@@ -1014,7 +1016,7 @@ Insert-only. One run per branch each night, or when the owner runs it (ACC-2, Q-
 The checks, per branch:
 
 - `stock_quantity`: each `stock_balances` row against the sum of its movements (STK-1).
-- `stock_value`: per product, the costing method (`docs/worked-examples/costing.md`) re-run in memory over its saleable movements, document by document in document order, with each document's own inputs (invoice and quick-receive lines, count lines, quarantine lot, return-line and reversal costs, count adjustments), against `product_costs` (row present, `counted`, `value_paisa`, `rate_amount_paisa`, `rate_units`). The trade price an uncounted product falls back to is not kept as it was; it reaches the cost row only through a first count of a product with no row yet, so such a count takes its value as posted: its `OPENING_BALANCE` fact plus the value recorded before it (receipt costs less `COGS` facts, as the count worked it out).
+- `stock_value`: per product, the costing method (`docs/worked-examples/costing.md`) re-run in memory over its saleable movements, document by document in document order, with each document's own inputs (invoice and quick-receive lines, count lines, quarantine lot, return-line and reversal costs, count adjustments), against `product_costs` (row present, `counted`, `value_paisa`, `rate_amount_paisa`, `rate_units`). The rate a first count used is read from its line (Q-265); a line without one, from before that column, takes the product's trade price today, and its value as posted: its `OPENING_BALANCE` fact plus the value recorded before it (receipt costs less `COGS` facts, as the count worked it out).
 - `lots`: per product, the units of lots in `quarantine` against the quarantine balance, and the open units of returns to a distributor against the `with_supplier` balance.
 - `khata`: each `khata_balances` row against the sum of its entries, and each sale's, return's, void's, cancellation's and khata payment's entries against the document (its `udhaar` tenders, or −`amount_paisa`).
 - `distributor`: each `supplier_balances` row against the sum of its entries, and each purchase's, credit's and payment's entry against the document.
@@ -1126,7 +1128,7 @@ Global, not tenant-owned and without row-level security; read-only to the applic
 
 A second Filament panel for Netrex staff, only on the host `netrex.<product domain>`; every other host answers 404 for it, and that host answers 404 for a store's back office. The slug `netrex` cannot be given to a store. It adds no table and no API endpoint.
 
-- **Sign-in:** a `staff_users` email and password, then a code from an authenticator app. A staff member with no `app_code_secret` can reach only the page that sets it up. A super admin clears a lost phone's secret in the panel, or `staff:reset-code --email --staff` does. A disabled staff member's session ends at their next request. Sign-ins and failed sign-ins go to the application log, since they belong to no store.
+- **Sign-in:** a `staff_users` email and password, then a code from an authenticator app. A staff member with no `app_code_secret` can reach only the page that sets it up. A super admin clears a lost phone's secret in the panel, or `staff:reset-code --email --staff` does. A disabled staff member's session ends at their next request. Sign-ins and failed sign-ins go to the application log, since they belong to no store. A wrong code is logged like a wrong password (Q-263).
 - **Writing:** the panel calls the same services as the operator commands, on the owner connection (Q-253). Every action checks the staff member again in `staff_users` (enabled, and the role below) and writes the same audit event as its command, with `staff_user_id` and a null `server_login`. A refused action on a known store is a `refused` event, as for commands (Q-193).
 
 | Screen | Support | Super admin | Command it matches |
@@ -1162,6 +1164,7 @@ Tenant-level. Access the owner gives Netrex staff (PRM-4, Q-187).
 - Primary key `(tenant_id, id)`. The application role has `SELECT, INSERT` and column `UPDATE (ended_at, ended_by_user_id)`, set once from null.
 - A grant is active while `ended_at` is null and `now() < ends_at`. Only the owner grants or ends one.
 - An enabled staff user signs in on the store's login page while a grant is active and acts as the tenant's `support` user. Each tenant has one such user (`users.role = 'support'`), created with the first grant, with an unusable password and no PIN. It cannot sign in itself, is hidden from the Users screen and is never sent to counters.
+- Signing in on the store's page takes the staff member's password and then their authenticator code, as on the Netrex panel; staff with no code set one up there first (Q-263).
 - Each request checks the grant and ends the session once it is no longer active. Under a read-only grant the request's transaction is `READ ONLY`. Sign-ins and page views are audit events carrying `staff_user_id` (page views on the audit connection).
 - The owner's Support access page lists the grants (given when and by whom, until when, read-only or changes, reason, active or ended). It does not list staff page views or changes; those stay in the audit trail for Netrex (Q-188).
 - `users.role` gains `support`; `app.user_role` may be `support`.

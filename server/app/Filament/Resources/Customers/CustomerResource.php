@@ -68,7 +68,7 @@ class CustomerResource extends Resource
                         $fail('Enter the phone as digits, e.g. 0300 1234567.');
                     }
                 })
-                ->helperText('Digits only are kept. One phone is one khata account.'),
+                ->helperText('Digits only are kept, and +92 becomes 0. One phone is one khata account.'),
             TextInput::make('credit_limit_rupees')
                 ->label('Credit limit')
                 ->required()

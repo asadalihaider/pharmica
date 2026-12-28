@@ -37,8 +37,9 @@ fn rig_with_stock(saleable: i64, counted: bool, sell_through: Option<bool>) -> R
 fn assert_not_enough(rig: &mut Rig, sale: &SaleInput, why: &str) {
     let held_before = rig.pos().held_documents().unwrap().len();
     match rig.pos().complete_sale(sale) {
-        Err(Error::NotEnoughStock { product_ids }) => {
-            assert_eq!(product_ids, vec![PRODUCT_ID], "{why}")
+        Err(Error::NotEnoughStock { products }) => {
+            assert_eq!(products.len(), 1, "{why}");
+            assert_eq!(products[0].0, PRODUCT_ID, "{why}")
         }
         other => panic!("{why}: expected NotEnoughStock, got {other:?}"),
     }
@@ -74,6 +75,12 @@ fn test_STK_5_own_unsynced_sales_count_against_stock() {
 
     sold(&mut rig, &Rig::sale_of(15));
     assert_not_enough(&mut rig, &Rig::sale_of(10), "20 - 15 unsynced leaves 5");
+    let refusal = rig.pos().complete_sale(&Rig::sale_of(10)).unwrap_err();
+    assert_eq!(
+        refusal.to_string(),
+        format!("not_enough_stock: {PRODUCT_ID} (5 left)"),
+        "the counter says which medicine and how many are left"
+    );
     sold(&mut rig, &Rig::sale_of(5));
 }
 

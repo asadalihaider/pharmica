@@ -3,10 +3,12 @@
 namespace App\Filament\Resources\SupplierInvoices;
 
 use App\Filament\Concerns\OwnerOrManagerOnly;
+use App\Filament\Forms\RupeesInput;
 use App\Filament\Resources\SupplierInvoices\Pages\CreateSupplierInvoice;
 use App\Filament\Resources\SupplierInvoices\Pages\ListSupplierInvoices;
 use App\Modules\Stock\Models\SupplierInvoice;
 use App\Modules\Stock\ReceivingOptions;
+use App\Modules\Tenancy\Models\User;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Repeater;
@@ -23,7 +25,8 @@ use UnitEnum;
 
 /**
  * Purchase invoice entry (STK-6, Q-093 to Q-096): owner and manager only. Posted at once by
- * App\Modules\Stock\PurchasePoster; posted invoices are never edited (TXN-3). Amounts in paisa, as stored.
+ * App\Modules\Stock\PurchasePoster; posted invoices are never edited (TXN-3). Amounts are typed
+ * in rupees and stored in paisa (Q-264).
  */
 class SupplierInvoiceResource extends Resource
 {
@@ -60,9 +63,10 @@ class SupplierInvoiceResource extends Resource
                     ->options(fn (Get $get) => $options->packs(self::id($get('product_id')))),
                 TextInput::make('billed_packs')->required()->integer()->minValue(1),
                 TextInput::make('bonus_packs')->required()->integer()->minValue(0)->default(0),
-                TextInput::make('rate_paisa')->label('Rate per pack (paisa)')->required()->integer()->minValue(0),
-                TextInput::make('discount_paisa')->label('Discount (paisa)')->required()->integer()->minValue(0)->default(0),
-                TextInput::make('tax_paisa')->label('Tax (paisa)')->required()->integer()->minValue(0)->default(0),
+                RupeesInput::make('rate')->label('Rate per pack')->required()->live(onBlur: true)
+                    ->helperText(fn (Get $get) => $options->aboveMrp(self::id($get('product_id')), self::id($get('pack_id')), $get('rate'), self::actor())),
+                RupeesInput::make('discount')->label('Discount on the line')->required()->default('0'),
+                RupeesInput::make('tax')->label('Tax on the line')->required()->default('0'),
                 Select::make('quick_receive_line_id')->label('Settles quick-receive line')->nullable()
                     ->options(fn (Get $get) => $options->openQuickReceiveLines(self::id($get('product_id')), (int) Filament::auth()->user()?->branch_id)),
                 BatchFields::repeater()->visible(fn () => BatchFields::on()),
@@ -89,6 +93,14 @@ class SupplierInvoiceResource extends Resource
             'index' => ListSupplierInvoices::route('/'),
             'create' => CreateSupplierInvoice::route('/create'),
         ];
+    }
+
+    private static function actor(): User
+    {
+        /** @var User $user */
+        $user = Filament::auth()->user();
+
+        return $user;
     }
 
     public static function id(mixed $value): ?int

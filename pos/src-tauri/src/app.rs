@@ -133,6 +133,7 @@ fn cashier(id: Option<i64>, pos: &mut Pos) -> Result<i64, crate::Error> {
 struct Completed {
     receipt_number: String,
     printed: bool,
+    shift_opened: bool,
 }
 
 /// What the status banners show (SYN-2, SYN-4).
@@ -220,9 +221,21 @@ async fn complete_sale(
         Ok(Completed {
             receipt_number: done.receipt_number,
             printed: done.printed,
+            shift_opened: done.shift_opened,
         })
     })
     .await
+}
+
+/// A call that waits for the server: it takes the shell for each step itself, so a slow connection
+/// never holds up a sale (SYN-4).
+async fn through_server<T: Send + 'static>(
+    shell: Shell,
+    f: impl FnOnce(&Mutex<Pos>) -> Result<T, crate::Error> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || f(&shell).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// The sales this counter holds, newest first (SYN-5, Q-126).
@@ -437,8 +450,8 @@ async fn request_approval(
     approver_user_id: i64,
     pin: String,
 ) -> Result<String, String> {
-    with_shell(shell.inner().clone(), move |pos| {
-        pos.request_approval(&action, approver_user_id, &pin)
+    through_server(shell.inner().clone(), move |shell| {
+        crate::request_approval_shared(shell, &action, approver_user_id, &pin)
     })
     .await
 }
@@ -482,7 +495,7 @@ async fn register(shell: tauri::State<'_, Shell>, code: String) -> Result<Identi
 
 #[tauri::command]
 async fn sync(shell: tauri::State<'_, Shell>) -> Result<(), String> {
-    with_shell(shell.inner().clone(), |pos| pos.sync()).await
+    through_server(shell.inner().clone(), crate::sync_shared).await
 }
 
 #[tauri::command]
@@ -678,8 +691,8 @@ async fn update_profile(
     photo: Option<String>,
     pin: String,
 ) -> Result<Cashier, String> {
-    with_shell(shell.inner().clone(), move |pos| {
-        pos.update_profile(&name, photo.as_deref(), &pin)
+    through_server(shell.inner().clone(), move |shell| {
+        crate::update_profile_shared(shell, &name, photo.as_deref(), &pin)
     })
     .await
 }

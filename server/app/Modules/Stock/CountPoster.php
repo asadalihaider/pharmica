@@ -111,6 +111,8 @@ final class CountPoster
             $state = $states[$line->productId];
             $ledger = $state->quantity;
             $first = ! $state->counted;
+            // Kept for the nightly replay: the trade price behind it may change (Q-265).
+            $rate = $first ? [$state->rateAmount, $state->rateUnits] : [null, null];
 
             if ($first) {
                 $recorded = $this->recordedSinceGoLive($db, $tenancy, $line->productId);
@@ -120,9 +122,9 @@ final class CountPoster
             }
 
             $db->insert(
-                'insert into stock_count_lines (tenant_id, legal_entity_id, branch_id, stock_count_id, product_id, counted_units, ledger_units, first_count)
-                 values (?, ?, ?, ?, ?, ?, ?, ?)',
-                [$tenancy->tenant_id, $tenancy->legal_entity_id, $tenancy->branch_id, $stockCount->id, $line->productId, $line->countedUnits, $ledger, $first],
+                'insert into stock_count_lines (tenant_id, legal_entity_id, branch_id, stock_count_id, product_id, counted_units, ledger_units, first_count, rate_amount_paisa, rate_units)
+                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [$tenancy->tenant_id, $tenancy->legal_entity_id, $tenancy->branch_id, $stockCount->id, $line->productId, $line->countedUnits, $ledger, $first, ...$rate],
             );
 
             $units = $line->countedUnits - $ledger;

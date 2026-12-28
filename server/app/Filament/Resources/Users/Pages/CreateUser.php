@@ -21,10 +21,12 @@ class CreateUser extends CreateRecord
     protected function handleRecordCreation(array $data): Model
     {
         try {
-            $id = app(UserAdmin::class)->create((string) $data['email'], (string) $data['role'], (string) $data['password'], UserResource::actor());
+            $id = app(UserAdmin::class)->create((string) $data['email'], (string) $data['role'], (string) $data['password'], UserResource::actor(), $data['name'] ?? null);
         } catch (UserRefused $e) {
             throw ValidationException::withMessages([
-                ($e->reason === 'bad_role' ? 'data.role' : 'data.email') => UserResource::refusal($e->reason),
+                match ($e->reason) {
+                    'bad_role' => 'data.role', 'short_password' => 'data.password', 'bad_name' => 'data.name', default => 'data.email'
+                } => UserResource::refusal($e->reason),
             ]);
         }
 

@@ -52,6 +52,7 @@ class NetrexScreensTest extends TestCase
             Livewire::test(StoresPage::class)
                 ->assertSee('Acme Pharmacy')
                 ->callAction(TestAction::make('paidThrough')->table('acme'), ['date' => '2027-01-31'])->assertHasNoFormErrors()
+                ->assertSee('31 Jan 2027') // the row shows it at once
                 ->callAction(TestAction::make('activitySummary')->table('acme'), ['frequency' => 'daily'])->assertHasNoFormErrors()
                 ->callAction('createStore', ['name' => 'City Care', 'slug' => 'city-care', 'branch_code' => 'B1', 'owner_email' => 'o@city.example', 'password' => 'Str0ng-owner-pass'])
                 ->assertHasNoFormErrors()
@@ -67,6 +68,18 @@ class NetrexScreensTest extends TestCase
             ->callAction('createStore', ['name' => 'X', 'slug' => 'netrex', 'branch_code' => 'B1', 'owner_email' => 'o@x.example', 'password' => 'Str0ng-owner-pass']));
         $this->assertStringContainsString('reserved', implode(' ', $this->notificationTexts()));
         $this->assertNull($this->tenantBySlug('netrex'));
+
+        // The screen calls it the address, so its messages do too.
+        $this->onNetrex($this->sana, fn () => Livewire::test(StoresPage::class)
+            ->callAction('createStore', ['name' => 'X', 'slug' => 'acme', 'branch_code' => 'B1', 'owner_email' => 'o@x.example', 'password' => 'Str0ng-owner-pass']));
+        $said = implode(' ', $this->notificationTexts());
+        $this->assertStringContainsString("The address 'acme' is already taken.", $said);
+        $this->assertStringNotContainsString('slug', $said);
+
+        $this->onNetrex($this->sana, fn () => Livewire::test(StoresPage::class)
+            ->callAction('createStore', ['name' => 'X', 'slug' => '-ab-', 'branch_code' => 'B1', 'owner_email' => 'o@x.example', 'password' => 'Str0ng-owner-pass'])
+            ->assertHasFormErrors(['slug']));
+        $this->assertNull($this->tenantBySlug('-ab-'));
     }
 
     public function test_PRM_4_support_sees_no_super_admin_screens_or_actions(): void
@@ -118,6 +131,7 @@ class NetrexScreensTest extends TestCase
                 ->callAction('unlinked', ['store' => 'acme'])
                 ->callAction('createConcept', ['ingredients' => 'cetirizine', 'strength' => '10mg', 'form' => 'tablet'])->assertHasNoFormErrors()
                 ->callAction(TestAction::make('linkProvisional')->table((string) $provisionalRow), ['product_id' => $product['product_id']])->assertHasNoFormErrors()
+                ->assertDontSee('brufin tab') // gone at once, without a reload
                 ->callAction(TestAction::make('link')->table((string) $productRow), ['concept_id' => $concept])->assertHasNoFormErrors()
                 ->assertDontSee('brufin tab');
         });

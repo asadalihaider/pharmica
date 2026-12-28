@@ -266,6 +266,28 @@ fn test_ACC_4_cash_rounding_recorded_on_bill() {
         json!([{ "method": "cash", "amount_paisa": 300 }])
     );
 
+    // The receipt shows why its lines and its total differ.
+    assert!(contains(
+        rig.printer.printed().last().unwrap(),
+        b"ROUNDING  -Rs 0.01"
+    ));
+
+    // Rounded down, by less than a rupee, and only with cash (Q-268).
+    for (rounding, tenders) in [
+        (1, vec![tender("cash", 302, None)]),
+        (-100, vec![tender("cash", 201, None)]),
+        (-1, vec![tender("card", 300, Some("A-1"))]),
+    ] {
+        let refused = rig.pos().complete_sale(&SaleInput {
+            cash_rounding_paisa: rounding,
+            ..tendered_sale(3, tenders, None)
+        });
+        assert!(
+            matches!(refused, Err(Error::Invalid(_))),
+            "{rounding}: {refused:?}"
+        );
+    }
+
     // A bill without rounding records 0.
     let plain = rig.sell(2);
     assert_eq!(

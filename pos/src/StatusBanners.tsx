@@ -3,7 +3,7 @@
 // missing or failing journal never blocks a sale; a lapsed lease blocks new sales until a sync.
 // An unpaid store blocks new sales while the last sync says so (slice 20; PRM-6, Q-219).
 // A journal on this computer's own disk shows only in the sync popover (Q-143), not here.
-import { dateLabel, instantDateLabel } from "./format";
+import { dateLabel, dateTimeLabel, instantDateLabel } from "./format";
 import { useT } from "./i18n";
 
 export type ShellStatus = {
@@ -46,21 +46,21 @@ export function StatusBanners({ status, now = Date.now() }: { status: ShellStatu
         <p className="banner" data-testid="journal-banner" role="status">
           {t(
             "Journal missing since {since}: no journal drive is set or connected. Sales continue; ask a manager to connect the USB stick or set the journal folder.",
-            { since: status.journal_status_since },
+            { since: dateTimeLabel(status.journal_status_since, t) },
           )}
         </p>
       )}
       {status.journal_status === "failing" && (
         <p className="banner" data-testid="journal-banner" role="status">
           {t("Journal failing since {since}: bills cannot be written to the journal drive. Sales continue; ask a manager to check the USB stick.", {
-            since: status.journal_status_since,
+            since: dateTimeLabel(status.journal_status_since, t),
           })}
         </p>
       )}
       {leaseEndsSoon(status, now) && status.lease_expires_at && (
         <p className="banner" data-testid="lease-soon-banner" role="status">
           {t("Sync soon: the licence lease ends on {date}. Sync with the server (a phone hotspot works) so sales do not stop.", {
-            date: instantDateLabel(status.lease_expires_at),
+            date: instantDateLabel(status.lease_expires_at, t),
           })}
         </p>
       )}
@@ -84,7 +84,7 @@ export function OldShiftBanner({ businessDate, today, onOpenShift }: { businessD
   if (businessDate === null || businessDate >= today) return null;
   return (
     <p className="banner" data-testid="old-shift-banner" role="status" style={{ display: "flex", alignItems: "center", gap: 12 }}>
-      <span style={{ flex: 1 }}>{t("This shift opened on {date}. Close it and open today's shift.", { date: dateLabel(businessDate) })}</span>
+      <span style={{ flex: 1 }}>{t("This shift opened on {date}. Close it and open today's shift.", { date: dateLabel(businessDate, t) })}</span>
       <button type="button" onClick={onOpenShift} style={{ height: 32, padding: "0 14px", border: 0, borderRadius: 8, background: "#6D4AFF", color: "#FFFFFF", fontSize: 13, fontWeight: 600 }}>
         {t("Go to Shift")}
       </button>

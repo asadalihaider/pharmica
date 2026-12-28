@@ -14,9 +14,11 @@
 // on the receipt printer, and when that fails (`printed` false) the toast says so and the closing
 // stands (Q-146).
 import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { plainError } from "./errors";
 import { ERROR_TOAST_MS, useFieldFault } from "./fieldError";
 import { timeLabel } from "./format";
 import { useT } from "./i18n";
+import { typedNumber, wholeNumber } from "./numbers";
 import { rupees } from "./SaleScreen";
 import type { TodaySales } from "./TodaySalesModal";
 
@@ -91,18 +93,12 @@ const PAYOUT_REASONS = [
 
 /** Whole rupees typed by the cashier, as paisa (rupees x 100), or null (Q-145). */
 function rupeesTyped(text: string, allowZero: boolean): number | null {
-  const t = text.trim().replace(/,/g, "");
-  if (!/^(0|[1-9][0-9]{0,10})$/.test(t)) return null;
-  const n = Number(t);
-  return n === 0 && !allowZero ? null : n * 100;
+  const n = wholeNumber(text);
+  return n === null || (n === 0 && !allowZero) ? null : n * 100;
 }
 
 /** How long the "Shift closed" toast stays. */
 const TOAST_MS = 4_000;
-
-function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
 
 const card: CSSProperties = {
   background: "#FFFFFF",
@@ -156,6 +152,8 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
   const [summary, setSummary] = useState<ShiftSummary | null>(null);
   const [toast, setToast] = useState<{ warn: boolean; text: string } | null>(null);
   const fields = useFieldFault<Field>();
+  // A pay-out of more than the drawer should hold, waiting for the cashier to confirm (Q-267).
+  const [overDrawer, setOverDrawer] = useState<{ draft: PayoutDraft; expected: number } | null>(null);
 
   useEffect(() => {
     if (toast === null) return;
@@ -201,7 +199,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
     api
       .currentShift()
       .then((s) => live && setShift(s))
-      .catch((e: unknown) => live && setError(message(e)));
+      .catch((e: unknown) => live && setError(plainError(e, t)));
     return () => {
       live = false;
     };
@@ -215,7 +213,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
     try {
       await action();
     } catch (e) {
-      setError(message(e));
+      setError(plainError(e, t));
     } finally {
       setBusy(false);
     }
@@ -264,12 +262,22 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
     if (note.trim() !== "") draft.note = note.trim();
     if (cashierUserId !== undefined) draft.cashier_user_id = cashierUserId;
     void run(async () => {
-      await api.recordPayout(draft);
-      setPayoutAmount("");
-      setNote("");
-      setStatus(t("Pay-out of {amount} saved.", { amount: rupees(BigInt(amount)) }));
-      setShift(await api.currentShift());
+      const expected = shift ? ((await api.summary?.())?.expected_cash_paisa ?? null) : null;
+      if (expected !== null && amount > expected) {
+        setOverDrawer({ draft, expected });
+        return;
+      }
+      await savePayout(draft);
     });
+  }
+
+  async function savePayout(draft: PayoutDraft) {
+    setOverDrawer(null);
+    await api.recordPayout(draft);
+    setPayoutAmount("");
+    setNote("");
+    setStatus(t("Pay-out of {amount} saved.", { amount: rupees(BigInt(draft.amount_paisa)) }));
+    setShift(await api.currentShift());
   }
 
   function close() {
@@ -321,7 +329,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
           </div>
         )}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 14 }}>
-          <StatCard label={t("Shift opened")} value={shift ? timeLabel(shift.opened_at) : closing ? t("Closed") : t("Not open")} bg="#F1EDFF" stroke="#6D4AFF" icon="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2" />
+          <StatCard label={t("Shift opened")} value={shift ? timeLabel(shift.opened_at, t) : closing ? t("Closed") : t("Not open")} bg="#F1EDFF" stroke="#6D4AFF" icon="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2" />
           <StatCard label={t("Opening float")} value={openingFloat === undefined ? "—" : rupees(BigInt(openingFloat))} bg="#E3F8FC" stroke="#0B8DA6" icon="M5 6h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM16 12h2M3 10h18" />
           <StatCard label={t("Pay-outs")} value={rupees(BigInt(payouts))} bg="#FFF0F5" stroke="#D0407A" icon="M12 3v12M7 10l5 5 5-5M4 21h16" />
         </div>
@@ -345,7 +353,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
                   inputMode="numeric"
                   value={counted}
                   onChange={(e) => {
-                    setCounted(e.target.value.replace(/\D/g, ""));
+                    setCounted(typedNumber(e.target.value));
                     edited("counted");
                   }} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
               </div>
@@ -447,7 +455,7 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
                   placeholder="0"
                   value={float}
                   onChange={(e) => {
-                    setFloat(e.target.value.replace(/\D/g, ""));
+                    setFloat(typedNumber(e.target.value));
                     edited("float");
                   }} style={{ width: "100%", border: 0, background: "transparent", fontSize: 24, fontWeight: 600 }} />
               </div>
@@ -501,7 +509,8 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
             inputMode="numeric"
             value={payoutAmount}
             onChange={(e) => {
-              setPayoutAmount(e.target.value.replace(/\D/g, ""));
+              setPayoutAmount(typedNumber(e.target.value));
+              setOverDrawer(null);
               edited("payout");
             }} style={{ width: "100%", minWidth: 0, border: 0, background: "transparent", fontSize: 20, fontWeight: 600 }} />
         </div>
@@ -521,7 +530,20 @@ export function ShiftPanel({ api, cashierUserId }: { api: ShiftApi; cashierUserI
             {status}
           </span>
         )}
-        <button type="button" onClick={payout} disabled={busy} style={{ alignSelf: "flex-start", height: 40, padding: "0 18px", borderRadius: 8, border: "1px solid #6D4AFF", background: "#FFFFFF", color: "#6D4AFF", fontSize: 14, fontWeight: 600 }}>
+        {overDrawer && (
+          <div role="alertdialog" aria-label={t("More than the drawer holds")} style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 14px", borderRadius: 12, background: "#FFF3E6", color: "#9A4A0A", fontSize: 13 }}>
+            <span>{t("The drawer should hold {amount}, less than this pay-out. Check the amount.", { amount: rupees(BigInt(overDrawer.expected)) })}</span>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" onClick={() => setOverDrawer(null)} style={{ height: 36, padding: "0 14px", borderRadius: 8, border: "1px solid #E3E6EF", background: "#FFFFFF", color: "#1E2235", fontSize: 13, fontWeight: 500 }}>
+                {t("Go back")}
+              </button>
+              <button type="button" disabled={busy} onClick={() => void run(() => savePayout(overDrawer.draft))} style={{ height: 36, padding: "0 14px", borderRadius: 8, border: 0, background: "#B4580C", color: "#FFFFFF", fontSize: 13, fontWeight: 600 }}>
+                {t("Record anyway")}
+              </button>
+            </div>
+          </div>
+        )}
+        <button type="button" onClick={payout} disabled={busy || overDrawer !== null} style={{ alignSelf: "flex-start", height: 40, padding: "0 18px", borderRadius: 8, border: "1px solid #6D4AFF", background: "#FFFFFF", color: "#6D4AFF", fontSize: 14, fontWeight: 600 }}>
           {t("Record pay-out")}
         </button>
       </aside>

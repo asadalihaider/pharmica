@@ -52,7 +52,7 @@ export function TodaySalesModal({ load, onClose, deviceCode }: { load: () => Pro
             <span style={{ fontSize: 18, fontWeight: 600 }}>{t("Today's sales")}</span>
             <span style={{ fontSize: 13, color: "#6B7187" }}>
               {deviceCode ? `${t("Counter {code}", { code: deviceCode })} · ` : ""}
-              {dateLabel(sales?.business_date ?? localYmd())} · {t("bills made on this counter")}
+              {dateLabel(sales?.business_date ?? localYmd(), t)} · {t("bills made on this counter")}
             </span>
           </div>
           <button type="button" onClick={onClose} aria-label={t("Close")} style={{ width: 34, height: 34, border: 0, borderRadius: 9, background: "#F3F4F8", color: "#6B7187", fontSize: 18 }}>

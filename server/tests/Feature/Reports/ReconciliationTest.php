@@ -167,6 +167,36 @@ class ReconciliationTest extends TestCase
         $this->assertSame([], $this->reconcile($this->acme));
     }
 
+    /** A first count keeps the rate it valued its units at, so a count of 0 replays too (Q-265). */
+    public function test_ACC_2_first_count_of_zero_is_no_difference(): void
+    {
+        $count = $this->postCount($this->acme, $this->manager, 'opening_stock', [[$this->brufen, 0], [$this->panadol, 40]]);
+
+        $lines = $this->fixture()->select(
+            'select l.product_id, l.rate_amount_paisa, l.rate_units from stock_count_lines l join stock_counts c on c.tenant_id = l.tenant_id and c.id = l.stock_count_id
+             where c.document_id = ? order by l.product_id', [$count]);
+        $this->assertSame([[800, 10], [450, 20]], array_map(fn ($l) => [(int) $l->rate_amount_paisa, (int) $l->rate_units], $lines));
+
+        // The trade price changes afterwards: the count keeps the one it used.
+        $this->fixture()->update('update tenant_products set trade_price_paisa = 999 where product_id = ?', [$this->brufen['product_id']]);
+        $this->assertSame([], $this->checksWithDifferences($this->acme));
+
+        // A later count keeps no rate, and stock arriving after the zero count still replays.
+        $again = $this->postCount($this->acme, $this->manager, 'stock_count', [[$this->brufen, 30]]);
+        $this->assertNull($this->fixture()->selectOne(
+            'select l.rate_units from stock_count_lines l join stock_counts c on c.tenant_id = l.tenant_id and c.id = l.stock_count_id where c.document_id = ?', [$again])->rate_units);
+        $this->assertSame([], $this->checksWithDifferences($this->acme));
+    }
+
+    /** A line from before the rate was kept: the replay uses the trade price today (Q-265). */
+    public function test_ACC_2_first_count_without_a_kept_rate_uses_the_trade_price(): void
+    {
+        $this->postCount($this->acme, $this->manager, 'opening_stock', [[$this->brufen, 0]]);
+        $this->fixture()->update('update stock_count_lines set rate_amount_paisa = null, rate_units = null');
+
+        $this->assertSame([], $this->checksWithDifferences($this->acme));
+    }
+
     public function test_ACC_2_stock_value_difference_reported(): void
     {
         $this->history();

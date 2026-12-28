@@ -5,6 +5,7 @@
 //! (SYN-7), the clock check and shift_close schema_version 2 (SYN-8) and safe updates (SYN-9).
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -25,7 +26,7 @@ use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 
 use crate::printer::{self, Printer, Receipt, ReceiptLine, ShiftSummary as PrintedShiftSummary};
-use crate::transport::{HttpRequest, Transport};
+use crate::transport::{HttpRequest, HttpResponse, Transport};
 use crate::volumes::{SystemVolumes, Volumes};
 use crate::Error;
 
@@ -363,9 +364,19 @@ fn promo_paisa(code: &PromoCode, after_discount: i64) -> i64 {
         .min(code.cap_paisa.max(0))
 }
 
-/// The digits of a phone number, everything else dropped (Q-128, Q-150).
+/// The digits of a phone number, everything else dropped (Q-128, Q-150); +92, 0092 or 92 before
+/// a mobile number is its 0 (Q-269).
 fn phone_digits(phone: &str) -> String {
-    phone.chars().filter(char::is_ascii_digit).collect()
+    let digits: String = phone.chars().filter(char::is_ascii_digit).collect();
+    let abroad = phone.trim_start().starts_with("+92") || digits.starts_with("0092");
+    let local = digits
+        .strip_prefix("0092")
+        .or_else(|| digits.strip_prefix("92"))
+        .filter(|rest| rest.starts_with('3') && (abroad || rest.len() == 10));
+    match local {
+        Some(rest) => format!("0{rest}"),
+        None => digits,
+    }
 }
 
 /// A bill discount as the cashier types it: paisa, or a whole percent of the subtotal (Q-127).
@@ -525,6 +536,8 @@ pub struct CompletedSale {
     pub device_sequence: i64,
     pub total_paisa: i64,
     pub printed: bool,
+    /// No shift was open, so the sale opened one with a float of 0 (SYN-6, Q-064).
+    pub shift_opened: bool,
 }
 
 /// A sale this counter holds, for the bills list (SYN-5, Q-126): `synced` once the server's inbox
@@ -734,7 +747,9 @@ pub struct Pos {
     db_path: PathBuf,
     keys: Box<dyn KeyStore>,
     printer: Box<dyn Printer>,
-    transport: Box<dyn Transport>,
+    transport: Arc<dyn Transport>,
+    /// Held while a sync runs, so that two never overlap (SYN-4, Q-143).
+    sync_running: Arc<Mutex<()>>,
     clock: Box<dyn Clock>,
     volumes: Box<dyn Volumes>,
     utc_offset_minutes: i32,
@@ -751,6 +766,192 @@ pub struct Pos {
     /// Substitutes confirmed for the bill in progress, by confirmation ID. Kept while the counter is
     /// locked, as the bill is; forgotten once a bill is saved (SAF-3, Q-251).
     confirmed_substitutes: HashMap<String, substitutes::Confirmed>,
+}
+
+/// Who holds the shell while the counter talks to the server: `with` takes it for one step, and it
+/// is free for everyone else between steps (SYN-4).
+trait Shell {
+    fn with<T>(&mut self, step: impl FnOnce(&mut Pos) -> Result<T, Error>) -> Result<T, Error>;
+}
+
+struct Owned<'a>(&'a mut Pos);
+
+impl Shell for Owned<'_> {
+    fn with<T>(&mut self, step: impl FnOnce(&mut Pos) -> Result<T, Error>) -> Result<T, Error> {
+        step(self.0)
+    }
+}
+
+struct Shared<'a>(&'a Mutex<Pos>);
+
+impl Shell for Shared<'_> {
+    fn with<T>(&mut self, step: impl FnOnce(&mut Pos) -> Result<T, Error>) -> Result<T, Error> {
+        let mut pos = self
+            .0
+            .lock()
+            .map_err(|_| Error::Invalid("the shell is unavailable".into()))?;
+        step(&mut pos)
+    }
+}
+
+/// Sends a request while the shell is free, so a slow server never holds up a sale (SYN-4).
+fn exchange(shell: &mut impl Shell, request: HttpRequest) -> Result<(u16, Vec<u8>), Error> {
+    let transport = shell.with(|pos| Ok(Arc::clone(&pos.transport)))?;
+    let sent = transport.send(request);
+    shell.with(|pos| pos.received(sent))
+}
+
+/// Sends every unacknowledged document (batches of at most 100, the exact bytes first
+/// saved), then pulls state from the stored cursor. If the server epoch changed, every held
+/// document is sent again and full state is pulled (SYN-5).
+///
+/// First, until the server has stored it for this install epoch, the database key sealed to
+/// the tenant recovery key is uploaded (SYN-2, Q-048); a failed upload does not stop the
+/// rest of the sync and is tried again next time. Every batch carries the journal status
+/// (Q-077), and every documents and state response brings a lease (SYN-4, Q-078).
+///
+/// The shell is held only to read and write the local database, never while waiting for the
+/// server: a sale saves at once however slow the connection (SYN-4). A sync asked for while one is
+/// running does nothing.
+pub fn sync_shared(shell: &Mutex<Pos>) -> Result<(), Error> {
+    sync_through(&mut Shared(shell))
+}
+
+fn sync_through(shell: &mut impl Shell) -> Result<(), Error> {
+    let (identity, running) =
+        shell.with(|pos| Ok((pos.require_identity()?, Arc::clone(&pos.sync_running))))?;
+    let Ok(_running) = running.try_lock() else {
+        return Ok(());
+    };
+    let mut epoch_changed = false;
+
+    let backup = back_up_database_key(shell, &identity);
+    let result = match &backup {
+        Err(Error::Offline(e)) => Err(Error::Offline(e.clone())),
+        _ => send_and_pull(shell, &identity, &mut epoch_changed),
+    };
+    let result = match result {
+        Ok(()) if epoch_changed => send_and_pull(shell, &identity, &mut epoch_changed),
+        result => result,
+    };
+
+    let reached = !matches!(result, Err(Error::Offline(_)));
+    let result = result.and(backup);
+    shell.with(|pos| {
+        pos.db.set_meta("online", if reached { "1" } else { "0" })?;
+        if result.is_ok() {
+            // When the counter last synced in full, for the sync status (slice 9, Q-143).
+            let (at, _) = clock::local(pos.clock.wall(), pos.utc_offset_minutes);
+            pos.db.set_meta("last_sync_at", &at)?;
+        }
+        result
+    })
+}
+
+fn back_up_database_key(shell: &mut impl Shell, identity: &Identity) -> Result<(), Error> {
+    let Some(request) = shell.with(|pos| pos.key_backup_request(identity))? else {
+        return Ok(());
+    };
+    let (status, raw) = exchange(shell, request)?;
+    Pos::ok_json(status, &raw)?;
+    shell.with(|pos| {
+        pos.db
+            .set_meta("key_backup_epoch", &identity.install_epoch.to_string())
+    })
+}
+
+fn send_and_pull(
+    shell: &mut impl Shell,
+    identity: &Identity,
+    epoch_changed: &mut bool,
+) -> Result<(), Error> {
+    let held: Vec<HeldDocument> = shell.with(|pos| {
+        let mut held = pos.db.held_documents()?;
+        held.retain(|d| !d.acknowledged);
+        Ok(held)
+    })?;
+    for batch in held.chunks(BATCH_SIZE) {
+        let request = shell.with(|pos| pos.documents_request(identity, batch))?;
+        let answer = exchange(shell, request)?;
+        shell.with(|pos| pos.keep_acknowledged(identity, batch, answer, epoch_changed))?;
+    }
+
+    let cursor = shell.with(|pos| pos.db.meta("cursor"))?;
+    let request = request(
+        "GET",
+        "/sync/state",
+        cursor
+            .iter()
+            .map(|c| ("cursor".to_string(), c.clone()))
+            .collect(),
+        Some(identity.device_token.clone()),
+        None,
+    );
+    let answer = exchange(shell, request)?;
+    shell.with(|pos| pos.keep_state(identity, cursor, answer, epoch_changed))
+}
+
+/// `Pos::update_profile`, with the shell free while the server answers.
+pub fn update_profile_shared(
+    shell: &Mutex<Pos>,
+    name: &str,
+    photo: Option<&str>,
+    pin: &str,
+) -> Result<Cashier, Error> {
+    update_profile_through(&mut Shared(shell), name, photo, pin)
+}
+
+fn update_profile_through(
+    shell: &mut impl Shell,
+    name: &str,
+    photo: Option<&str>,
+    pin: &str,
+) -> Result<Cashier, Error> {
+    let request = shell.with(|pos| pos.profile_request(name, photo, pin))?;
+    let answer = exchange(shell, request)?;
+    shell.with(|pos| pos.keep_profile(answer))
+}
+
+/// `Pos::request_approval`, with the shell free while the server answers.
+pub fn request_approval_shared(
+    shell: &Mutex<Pos>,
+    action: &str,
+    approver_user_id: i64,
+    pin: &str,
+) -> Result<String, Error> {
+    request_approval_through(&mut Shared(shell), action, approver_user_id, pin)
+}
+
+fn request_approval_through(
+    shell: &mut impl Shell,
+    action: &str,
+    approver_user_id: i64,
+    pin: &str,
+) -> Result<String, Error> {
+    let request = shell.with(|pos| pos.approval_request(action, approver_user_id, pin))?;
+    let (status, raw) = exchange(shell, request)?;
+    returns::approval_id(status, &raw)
+}
+
+/// A request with what the server needs to know before it sends batch prices (Q-176).
+fn request(
+    method: &str,
+    path: &str,
+    query: Vec<(String, String)>,
+    bearer: Option<String>,
+    body: Option<Vec<u8>>,
+) -> HttpRequest {
+    HttpRequest {
+        method: method.to_string(),
+        path: path.to_string(),
+        query,
+        bearer,
+        body,
+        headers: vec![
+            ("X-Shell-Version".into(), env!("CARGO_PKG_VERSION").into()),
+            ("X-Shell-Capabilities".into(), "shelf-mrp".into()),
+        ],
+    }
 }
 
 impl Pos {
@@ -789,7 +990,8 @@ impl Pos {
             db_path: db_path.to_path_buf(),
             keys,
             printer,
-            transport,
+            transport: Arc::from(transport),
+            sync_running: Arc::default(),
             clock,
             volumes,
             utc_offset_minutes: 0,
@@ -1225,7 +1427,8 @@ impl Pos {
         if line_count == 0 || line_count > 500 {
             return Err(Error::Invalid("a sale has 1 to 500 lines".into()));
         }
-        if sale.cash_rounding_paisa.abs() > MAX_MONEY {
+        // Cash is rounded down to the whole rupee, so a bill never goes above its MRP (ACC-4, Q-268).
+        if !(-99..=0).contains(&sale.cash_rounding_paisa) {
             return Err(Error::Invalid("cash rounding out of range".into()));
         }
         if sale.exchange.is_some() {
@@ -1261,6 +1464,7 @@ impl Pos {
             .ok_or_else(|| Error::Invalid("bill total out of range".into()))?;
 
         let tenders = tenders_for(&sale.tenders, total_paisa)?;
+        check_rounding(sale.cash_rounding_paisa, &tenders)?;
         let sale_customer = sale.customer.as_ref().map(|c| self.linked(c)).transpose()?;
         let customer = sale_customer.as_ref().map(customer_json).transpose()?;
         let udhaar: i64 = tenders
@@ -1290,7 +1494,11 @@ impl Pos {
         if !beyond.is_empty() && override_id.is_none() && self.refuses_beyond_stock()? {
             let mut product_ids: Vec<i64> = beyond.iter().map(|&i| lines[i].product_id).collect();
             product_ids.dedup();
-            return Err(Error::NotEnoughStock { product_ids });
+            let products = product_ids
+                .into_iter()
+                .map(|id| Ok((id, self.stock(id)?)))
+                .collect::<Result<_, Error>>()?;
+            return Err(Error::NotEnoughStock { products });
         }
         // Since schema version 2 a line beyond stock names the override approval (Q-198).
         let body_lines: Vec<Value> = lines
@@ -1411,6 +1619,7 @@ impl Pos {
                 })
                 .collect(),
             discount_paisa: discount,
+            rounding_paisa: sale.cash_rounding_paisa,
             total_paisa,
             bill_name,
             promo_code: promo.map(|code| code.code),
@@ -1424,6 +1633,7 @@ impl Pos {
             device_sequence: saved.device_sequence,
             total_paisa,
             printed,
+            shift_opened: saved.shift_opened,
         })
     }
 
@@ -1787,6 +1997,7 @@ impl Pos {
                 .to_string(),
             lines,
             discount_paisa,
+            rounding_paisa: int(body, "cash_rounding_paisa")?,
             total_paisa: int(body, "total_paisa")?,
             bill_name: body
                 .get("bill_name")
@@ -2462,7 +2673,14 @@ impl Pos {
     /// server ID (SYN-1, ACC-1, Q-008, Q-075). Never calls the transport.
     pub fn create_customer(&mut self, name: &str, phone: &str) -> Result<CustomerSummary, Error> {
         let name = name.trim();
-        let phone = phone.trim();
+        // A number typed with +92 is kept as 03..., so one person has one account (Q-269).
+        let as_dialled = phone_digits(phone);
+        let typed: String = phone.chars().filter(char::is_ascii_digit).collect();
+        let phone = if as_dialled == typed {
+            phone.trim()
+        } else {
+            &as_dialled
+        };
         if name.is_empty() || phone.is_empty() {
             return Err(Error::Invalid(
                 "a new customer needs a name and a phone".into(),
@@ -2623,7 +2841,9 @@ impl Pos {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
 
-        let shift = match open_shift_in(&tx)? {
+        let open = open_shift_in(&tx)?;
+        let shift_opened = open.is_none();
+        let shift = match open {
             Some(shift) => shift,
             // Selling never waits for a clock confirmation (SYN-8).
             None if open_if_none => new_shift_in(&tx, 0, now, self.utc_offset_minutes, None)?,
@@ -2683,6 +2903,7 @@ impl Pos {
             device_sequence: sequence,
             occurred_at,
             shift,
+            shift_opened,
             bytes,
             signature,
         })
@@ -2929,55 +3150,21 @@ impl Pos {
         Ok(purged)
     }
 
-    /// Sends every unacknowledged document (batches of at most 100, the exact bytes first
-    /// saved), then pulls state from the stored cursor. If the server epoch changed, every held
-    /// document is sent again and full state is pulled (SYN-5).
-    ///
-    /// First, until the server has stored it for this install epoch, the database key sealed to
-    /// the tenant recovery key is uploaded (SYN-2, Q-048); a failed upload does not stop the
-    /// rest of the sync and is tried again next time. Every batch carries the journal status
-    /// (Q-077), and every documents and state response brings a lease (SYN-4, Q-078).
+    /// `sync_shared` for a shell nobody else uses.
     pub fn sync(&mut self) -> Result<(), Error> {
-        let identity = self.require_identity()?;
-        let mut epoch_changed = false;
-
-        let backup = self.back_up_database_key(&identity);
-        let result = match &backup {
-            Err(Error::Offline(e)) => Err(Error::Offline(e.clone())),
-            _ => self
-                .send_held(&identity, &mut epoch_changed)
-                .and_then(|_| self.pull_state(&identity, &mut epoch_changed)),
-        };
-        let result = if epoch_changed {
-            result
-                .and_then(|_| self.send_held(&identity, &mut epoch_changed))
-                .and_then(|_| self.pull_state(&identity, &mut epoch_changed))
-        } else {
-            result
-        };
-
-        let reached = !matches!(result, Err(Error::Offline(_)));
-        self.db
-            .set_meta("online", if reached { "1" } else { "0" })?;
-        let result = result.and(backup);
-        if result.is_ok() {
-            // When the counter last synced in full, for the sync status (slice 9, Q-143).
-            let (at, _) = clock::local(self.clock.wall(), self.utc_offset_minutes);
-            self.db.set_meta("last_sync_at", &at)?;
-        }
-        result
+        sync_through(&mut Owned(self))
     }
 
-    /// Uploads the database key sealed to the tenant recovery public key, once per install
-    /// epoch, until the server answers 200 (SYN-2, Q-048). Skipped until the recovery key is
-    /// known (it comes with registration and every state pull).
-    fn back_up_database_key(&mut self, identity: &Identity) -> Result<(), Error> {
+    /// The upload of the database key sealed to the tenant recovery public key, wanted once per
+    /// install epoch, until the server answers 200 (SYN-2, Q-048). None when it is done, or while
+    /// the recovery key is not known (it comes with registration and every state pull).
+    fn key_backup_request(&self, identity: &Identity) -> Result<Option<HttpRequest>, Error> {
         let epoch = identity.install_epoch.to_string();
         if self.db.meta("key_backup_epoch")?.as_deref() == Some(epoch.as_str()) {
-            return Ok(());
+            return Ok(None);
         }
         let Some(recovery) = self.meta_key("recovery_public_key")? else {
-            return Ok(());
+            return Ok(None);
         };
         let database_key = self
             .keys
@@ -2986,98 +3173,97 @@ impl Pos {
             .ok_or_else(|| Error::KeyStore("the database key is missing".into()))?;
         let sealed = journal::seal(&recovery, &database_key).map_err(Error::KeyStore)?;
         let body = serde_json::to_vec(&json!({ "sealed_key": URL_SAFE_NO_PAD.encode(sealed) }))?;
-        let (status, raw) = self.call(
+        Ok(Some(request(
             "POST",
             "/devices/key-backup",
             vec![],
             Some(identity.device_token.clone()),
             Some(body),
-        )?;
-        Self::ok_json(status, &raw)?;
-        self.db.set_meta("key_backup_epoch", &epoch)
+        )))
     }
 
-    fn send_held(&mut self, identity: &Identity, epoch_changed: &mut bool) -> Result<(), Error> {
-        let held: Vec<HeldDocument> = self
-            .db
-            .held_documents()?
-            .into_iter()
-            .filter(|d| !d.acknowledged)
-            .collect();
-
-        for batch in held.chunks(BATCH_SIZE) {
-            let items: Vec<Value> = batch
-                .iter()
-                .map(|d| {
-                    json!({
-                        "doc_id": d.doc_id,
-                        "doc_type": d.doc_type,
-                        "schema_version": d.schema_version,
-                        "install_epoch": d.install_epoch,
-                        "device_sequence": d.device_sequence,
-                        "bytes": URL_SAFE_NO_PAD.encode(&d.bytes),
-                        "signature": URL_SAFE_NO_PAD.encode(&d.signature),
-                    })
+    /// One batch of held documents, with the journal status (Q-077).
+    fn documents_request(
+        &self,
+        identity: &Identity,
+        batch: &[HeldDocument],
+    ) -> Result<HttpRequest, Error> {
+        let items: Vec<Value> = batch
+            .iter()
+            .map(|d| {
+                json!({
+                    "doc_id": d.doc_id,
+                    "doc_type": d.doc_type,
+                    "schema_version": d.schema_version,
+                    "install_epoch": d.install_epoch,
+                    "device_sequence": d.device_sequence,
+                    "bytes": URL_SAFE_NO_PAD.encode(&d.bytes),
+                    "signature": URL_SAFE_NO_PAD.encode(&d.signature),
                 })
-                .collect();
-            let journal = self.journal_status()?;
-            let body = serde_json::to_vec(&json!({
-                "documents": items,
-                "journal_status": journal.status,
-                "journal_status_since": journal.since,
-            }))?;
-            let (status, raw) = self.call(
-                "POST",
-                "/sync/documents",
-                vec![],
-                Some(identity.device_token.clone()),
-                Some(body),
-            )?;
-            let reply = Self::ok_json(status, &raw)?;
-            if self.observe_server_epoch(&reply)? {
-                *epoch_changed = true;
-            }
-            self.renew_lease(identity, &reply)?;
-            self.note_store_unpaid(&reply)?;
+            })
+            .collect();
+        let journal = self.journal_status()?;
+        let body = serde_json::to_vec(&json!({
+            "documents": items,
+            "journal_status": journal.status,
+            "journal_status_since": journal.since,
+        }))?;
+        Ok(request(
+            "POST",
+            "/sync/documents",
+            vec![],
+            Some(identity.device_token.clone()),
+            Some(body),
+        ))
+    }
 
-            let results = reply
-                .get("results")
-                .and_then(Value::as_array)
-                .ok_or_else(|| Error::Protocol("results missing".into()))?;
-            let now = clock::unix_seconds(self.clock.wall());
-            // Results are in request order (sync-api.yaml DocumentResult).
-            for (document, result) in batch.iter().zip(results) {
-                let status = result.get("status").and_then(Value::as_str).unwrap_or("");
-                let same_doc =
-                    result.get("doc_id").and_then(Value::as_str) == Some(document.doc_id.as_str());
-                let hash = hex(&Sha256::digest(&document.bytes));
-                let same_hash =
-                    result.pointer("/ack/sha256").and_then(Value::as_str) == Some(hash.as_str());
-                // Only an acknowledgement of these exact bytes means "backed up" (TXN-1, TXN-2).
-                if matches!(status, "acknowledged" | "duplicate") && same_doc && same_hash {
-                    self.db.conn.execute(
-                        "UPDATE documents SET acknowledged_at = ?2 WHERE doc_id = ?1",
-                        params![document.doc_id, now],
-                    )?;
-                }
+    /// Marks the documents of a batch the server acknowledged.
+    fn keep_acknowledged(
+        &mut self,
+        identity: &Identity,
+        batch: &[HeldDocument],
+        (status, raw): (u16, Vec<u8>),
+        epoch_changed: &mut bool,
+    ) -> Result<(), Error> {
+        let reply = Self::ok_json(status, &raw)?;
+        if self.observe_server_epoch(&reply)? {
+            *epoch_changed = true;
+        }
+        self.renew_lease(identity, &reply)?;
+        self.note_store_unpaid(&reply)?;
+
+        let results = reply
+            .get("results")
+            .and_then(Value::as_array)
+            .ok_or_else(|| Error::Protocol("results missing".into()))?;
+        let now = clock::unix_seconds(self.clock.wall());
+        // Results are in request order (sync-api.yaml DocumentResult).
+        for (document, result) in batch.iter().zip(results) {
+            let status = result.get("status").and_then(Value::as_str).unwrap_or("");
+            let same_doc =
+                result.get("doc_id").and_then(Value::as_str) == Some(document.doc_id.as_str());
+            let hash = hex(&Sha256::digest(&document.bytes));
+            let same_hash =
+                result.pointer("/ack/sha256").and_then(Value::as_str) == Some(hash.as_str());
+            // Only an acknowledgement of these exact bytes means "backed up" (TXN-1, TXN-2).
+            if matches!(status, "acknowledged" | "duplicate") && same_doc && same_hash {
+                self.db.conn.execute(
+                    "UPDATE documents SET acknowledged_at = ?2 WHERE doc_id = ?1",
+                    params![document.doc_id, now],
+                )?;
             }
         }
         Ok(())
     }
 
-    fn pull_state(&mut self, identity: &Identity, epoch_changed: &mut bool) -> Result<(), Error> {
-        let cursor = self.db.meta("cursor")?;
-        let query = cursor
-            .iter()
-            .map(|c| ("cursor".to_string(), c.clone()))
-            .collect();
-        let (status, raw) = self.call(
-            "GET",
-            "/sync/state",
-            query,
-            Some(identity.device_token.clone()),
-            None,
-        )?;
+    /// Keeps a `/sync/state` answer to a pull from `cursor`.
+    fn keep_state(
+        &mut self,
+        identity: &Identity,
+        cursor: Option<String>,
+        (status, raw): (u16, Vec<u8>),
+        epoch_changed: &mut bool,
+    ) -> Result<(), Error> {
         let reply = Self::ok_json(status, &raw)?;
         // The lease key also comes with state, for a device registered before slice 7 (Q-086).
         if let Some(lease_key) = reply.get("lease_public_key").and_then(Value::as_str) {
@@ -3401,21 +3587,15 @@ impl Pos {
         bearer: Option<String>,
         body: Option<Vec<u8>>,
     ) -> Result<(u16, Vec<u8>), Error> {
-        let response = self
+        let sent = self
             .transport
-            .send(HttpRequest {
-                method: method.to_string(),
-                path: path.to_string(),
-                query,
-                bearer,
-                body,
-                // What the server needs to know before it sends batch prices (Q-176).
-                headers: vec![
-                    ("X-Shell-Version".into(), env!("CARGO_PKG_VERSION").into()),
-                    ("X-Shell-Capabilities".into(), "shelf-mrp".into()),
-                ],
-            })
-            .map_err(Error::Offline)?;
+            .send(request(method, path, query, bearer, body));
+        self.received(sent)
+    }
+
+    /// The answer to a request, with the server time it carries noted.
+    fn received(&mut self, sent: Result<HttpResponse, String>) -> Result<(u16, Vec<u8>), Error> {
+        let response = sent.map_err(Error::Offline)?;
         // Every response, errors included, carries the server time (sync-api.yaml ServerMeta).
         let server_time = serde_json::from_slice::<Value>(&response.body)
             .ok()
@@ -3583,6 +3763,15 @@ impl Pos {
         photo: Option<&str>,
         pin: &str,
     ) -> Result<Cashier, Error> {
+        update_profile_through(&mut Owned(self), name, photo, pin)
+    }
+
+    fn profile_request(
+        &mut self,
+        name: &str,
+        photo: Option<&str>,
+        pin: &str,
+    ) -> Result<HttpRequest, Error> {
         let Some(user_id) = self.lock.user(self.clock.monotonic()) else {
             return Err(Error::Locked);
         };
@@ -3594,13 +3783,16 @@ impl Pos {
             "name": name,
             "photo": photo,
         }))?;
-        let (status, raw) = self.call(
+        Ok(request(
             "POST",
             "/users/profile",
             Vec::new(),
-            Some(identity.device_token.clone()),
+            Some(identity.device_token),
             Some(body),
-        )?;
+        ))
+    }
+
+    fn keep_profile(&mut self, (status, raw): (u16, Vec<u8>)) -> Result<Cashier, Error> {
         let reply = Self::ok_json(status, &raw)?;
         let cashier = reply
             .get("cashier")
@@ -4018,6 +4210,7 @@ struct Saved {
     device_sequence: i64,
     occurred_at: String,
     shift: ShiftRow,
+    shift_opened: bool,
     bytes: Vec<u8>,
     signature: Vec<u8>,
 }
@@ -4237,6 +4430,14 @@ fn expected_cash(
         .and_then(|e| e.checked_sub(refund_total_paisa))
         .filter(|e| e.abs() <= MAX_MONEY)
         .ok_or_else(|| Error::Invalid("expected cash out of range".into()))
+}
+
+/// Only a bill with a cash payment is rounded (ACC-4, Q-268). A cash bill under a rupee has none.
+fn check_rounding(rounding: i64, tenders: &[TenderInput]) -> Result<(), Error> {
+    if rounding != 0 && !tenders.is_empty() && tenders.iter().all(|t| t.method != "cash") {
+        return Err(Error::Invalid("only a cash payment is rounded".into()));
+    }
+    Ok(())
 }
 
 /// The sale's tenders: as entered, or the whole total in cash (none for a zero total) when none

@@ -135,6 +135,9 @@ describe("Promo codes (slice 10)", () => {
     expect(total()).toBe("2800");
     await applyPromo("PILOT10");
     expect(promoShown()).toBe("280");
+    // Rs 25.20, exact by card; in cash it rounds down (Q-268).
+    expect(total()).toBe("2500");
+    fireEvent.click(screen.getByRole("button", { name: /^card$/i }));
     expect(total()).toBe("2520");
     const row = promoRow("PILOT10");
     expect(row).not.toBeNull();

@@ -121,6 +121,17 @@ class CountScreensTest extends TestCase
         $this->assertMatchesRegularExpression('/\b2 uncounted products\b/i', $this->pageText($this->manager, '/admin/stock-counts/create'));
     }
 
+    public function test_STK_10_count_screens_ask_for_single_units(): void
+    {
+        foreach ([CreateStockCount::class, CreateOpeningStock::class] as $page) {
+            $this->onPanel($this->manager, fn () => Livewire::test($page)
+                ->assertDontSee('base units')
+                ->assertSee('Single units, not packs')
+                ->fillForm(['lines' => [['product_id' => $this->tablet['product_id'], 'counted_units' => 1]]])
+                ->assertSee('a full pack is 20 units'));
+        }
+    }
+
     public function test_STK_10_count_screen_posts_count(): void
     {
         // E15: counted, Q = 50, V = 20,000. Count: 53.
@@ -221,5 +232,23 @@ class CountScreensTest extends TestCase
 
         $this->assertSame(0, $this->fixture()->table('documents')->count());
         $this->assertSame(0, $this->fixture()->table('stock_counts')->count());
+    }
+
+    /** Lists show Karachi time, not the server's UTC. */
+    public function test_STK_10_count_and_quick_receive_lists_show_karachi_time(): void
+    {
+        $product = $this->makeProduct('Time 10mg', 10, 1000);
+        $this->activate($this->acme, $product['product_id'], 800, 10);
+        $this->postCount($this->acme, $this->manager, 'opening_stock', [[$product, 10]]);
+        $this->postCount($this->acme, $this->manager, 'stock_count', [[$product, 12]]);
+        $this->postQuickReceive($this->acme, $this->manager, $this->quickReceive($this->makeSupplier($this->acme), [$this->quickReceiveLine($product, 1)]));
+        $this->fixture()->update('update stock_counts set counted_at = ?, started_at = ?', ['2026-12-27 21:30:00+00', '2026-12-27 21:20:00+00']);
+        $this->fixture()->update('update quick_receives set received_at = ?', ['2026-12-27 21:30:00+00']);
+
+        foreach (['/admin/stock-counts', '/admin/opening-stocks', '/admin/quick-receives'] as $path) {
+            $text = $this->pageText($this->manager, $path);
+            $this->assertStringContainsString('2026-12-28 02:30', $text, $path);
+            $this->assertStringNotContainsString('21:30', $text, $path);
+        }
     }
 }

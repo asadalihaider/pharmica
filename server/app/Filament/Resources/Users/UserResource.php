@@ -3,12 +3,15 @@
 namespace App\Filament\Resources\Users;
 
 use App\Filament\Concerns\RoleAbilities;
+use App\Filament\Forms\PasswordInput;
 use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Modules\Tenancy\Models\User;
 use App\Modules\Users\Exceptions\UserRefused;
+use App\Modules\Users\OwnProfile;
 use App\Modules\Users\Permissions;
+use App\Modules\Users\StorePasswords;
 use App\Modules\Users\UserAdmin;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -55,9 +58,10 @@ class UserResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
+            TextInput::make('name')->label('Name')->maxLength(OwnProfile::MAX_NAME_CHARACTERS)->helperText('Shown on the counters. They can change it there.'),
             TextInput::make('email')->email()->required()->maxLength(254)->visibleOn('create'),
             Select::make('role')->options(self::ROLE_LABELS)->required(),
-            TextInput::make('password')->password()->revealable()->required()->visibleOn('create'),
+            PasswordInput::make()->visibleOn('create'),
         ]);
     }
 
@@ -71,6 +75,7 @@ class UserResource extends Resource
     {
         return $table
             ->columns([
+                TextColumn::make('name')->placeholder('-')->searchable(),
                 TextColumn::make('email')->searchable()->sortable(),
                 TextColumn::make('role')->formatStateUsing(fn (string $state) => self::ROLE_LABELS[$state] ?? $state)->sortable(),
                 IconColumn::make('has_pin')->label('PIN')->boolean()
@@ -84,7 +89,8 @@ class UserResource extends Resource
                     ->label('Set PIN')
                     ->visible(fn (User $record) => ! $record->isDisabled() && UserAdmin::maySetPin(self::actor(), $record->role))
                     ->schema([
-                        TextInput::make('pin')->label('PIN (4 to 6 digits)')->password()->required()->regex('/\A[0-9]{4,6}\z/'),
+                        TextInput::make('pin')->label('PIN (4 to 6 digits)')->password()->required()->regex('/\A[0-9]{4,6}\z/')
+                            ->validationMessages(['regex' => 'A PIN is 4 to 6 digits.']),
                     ])
                     ->action(fn (User $record, array $data) => self::change(
                         fn (UserAdmin $admin) => $admin->setPin($record->id, (string) $data['pin'], self::actor()),
@@ -98,6 +104,17 @@ class UserResource extends Resource
                     ->action(fn (User $record) => self::change(
                         fn (UserAdmin $admin) => $admin->clearPin($record->id, self::actor()),
                         'PIN cleared',
+                    )),
+                Action::make('setPassword')
+                    ->label('Set password')
+                    ->modalHeading(fn (User $record) => 'Set password for '.($record->name ?? $record->email))
+                    ->modalDescription('Tell them the new password yourself. They are signed out everywhere, and can change it from their own menu.')
+                    ->modalSubmitActionLabel('Set password')
+                    ->visible(fn (User $record) => ! $record->isDisabled() && self::actor()->role === 'owner' && $record->id !== self::actor()->id)
+                    ->schema([PasswordInput::make('password', 'New password')])
+                    ->action(fn (User $record, array $data) => self::change(
+                        fn () => app(StorePasswords::class)->reset($record->id, (string) $data['password'], self::actor()),
+                        'Password set',
                     )),
                 Action::make('disable')
                     ->label('Disable')
@@ -136,8 +153,13 @@ class UserResource extends Resource
             'email_taken' => 'A user with this email already exists in this store.',
             'bad_role' => 'Choose one of the roles.',
             'bad_pin' => 'A PIN is 4 to 6 digits.',
-            'disabled_user' => 'This user is disabled and cannot have a PIN.',
+            'disabled_user' => 'This user is disabled.',
             'own_account' => 'You cannot disable your own account or change your own role.',
+            'short_password' => 'Use at least '.StorePasswords::MIN_LENGTH.' characters.',
+            'wrong_password' => 'That is not your current password.',
+            'own_password' => 'Change your own password from your menu.',
+            'bad_link' => 'This link no longer works. Ask for a new one on the sign-in page.',
+            'bad_name' => 'A name has at most '.OwnProfile::MAX_NAME_CHARACTERS.' characters.',
             'last_owner' => 'The store must keep at least one enabled owner.',
             default => $reason,
         };

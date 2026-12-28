@@ -8,6 +8,7 @@ use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Log;
 use Livewire\Livewire;
 use Tests\Support\AuditFixtures;
 use Tests\Support\CostingFixtures;
@@ -76,6 +77,21 @@ class NetrexPanelTest extends TestCase
 
         $login->fillForm(['app' => ['code' => $code()]], 'multiFactorChallengeForm')->call('authenticate')->assertHasNoFormErrors();
         $this->assertSame($sana->id, Auth::guard('staff')->id());
+    }
+
+    /** A wrong app code is logged like a wrong password (Q-263). */
+    public function test_PRM_4_wrong_app_code_is_logged(): void
+    {
+        $sana = $this->superAdmin();
+        Filament::setCurrentPanel('netrex');
+        Log::spy();
+
+        $login = Livewire::test(Login::class)->fillForm(['email' => $sana->email, 'password' => 'staff-pass-1'])->call('authenticate');
+        Log::shouldNotHaveReceived('warning');
+
+        $login->fillForm(['app' => ['code' => '000000']], 'multiFactorChallengeForm')->call('authenticate');
+        Log::shouldHaveReceived('warning')->once()->with('Netrex panel sign-in failed', ['staff_user_id' => $sana->id, 'email' => $sana->email, 'reason' => 'wrong authenticator code']);
+        $this->assertFalse(Auth::guard('staff')->check());
     }
 
     /** The form post of a real browser reaches the panel: Livewire's route is not a store's. */
