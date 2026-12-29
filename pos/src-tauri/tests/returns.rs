@@ -1222,3 +1222,114 @@ fn test_ACC_4_exchange_rounds_cash_down_both_ways() {
         json!([{ "method": "cash", "amount_paisa": -200 }])
     );
 }
+
+/// The slip printed when the document was saved, without the cash drawer kick.
+fn without_kick(slip: &[u8]) -> Vec<u8> {
+    let kick = b"\x1bp\x00\x19\xfa";
+    match slip.windows(kick.len()).position(|w| w == kick) {
+        Some(at) => [&slip[..at], &slip[at + kick.len()..]].concat(),
+        None => slip.to_vec(),
+    }
+}
+
+/// Reprints the document two hours later: the same slip, the drawer shut, nothing new saved.
+fn assert_reprints_the_same_slip(rig: &mut Rig, doc_id: &str) {
+    let first = rig.printer.printed().last().unwrap().clone();
+    let held = held_count(rig);
+    rig.advance(2 * HOUR);
+    rig.wake();
+    rig.pos().reprint(doc_id).expect("the slip reprints");
+    let again = rig.printer.printed().last().unwrap().clone();
+    assert_eq!(
+        String::from_utf8_lossy(&again),
+        String::from_utf8_lossy(&without_kick(&first))
+    );
+    assert_eq!(held_count(rig), held, "a reprint saves nothing");
+}
+
+#[test]
+fn test_RET_1_return_and_exchange_slips_reprint() {
+    // A return whose refund comes partly off the khata.
+    let mut rig = rig_with_bills(vec![bill_item(
+        STORE_BILL,
+        STORE_DOC,
+        "2026-12-09T10:00:00+05:00",
+        Some(IMRAN),
+        100,
+        vec![bill_line(LINE_A, 3, 300, 0)],
+    )]);
+    let done = rig
+        .pos()
+        .record_return(&returning(STORE_BILL, &[(LINE_A, 2)]))
+        .expect("return");
+    assert_eq!(
+        (done.khata_refund_paisa, done.cash_refund_paisa),
+        (100, 100)
+    );
+    assert_reprints_the_same_slip(&mut rig, &done.doc_id);
+
+    // Exchanges: the customer pays on top, or is paid back.
+    for units in [5, 1] {
+        let mut rig = rig_with_store_bill(2, 200, 0);
+        let sale = SaleInput {
+            exchange: Some(ExchangeCredit {
+                receipt_number: STORE_BILL.to_string(),
+                lines: vec![ReturnLineInput {
+                    original_line_id: LINE_A.to_string(),
+                    quantity_base_units: 2,
+                }],
+            }),
+            ..Rig::sale_of(units)
+        };
+        let done = rig.pos().complete_sale(&sale).expect("exchange");
+        assert_reprints_the_same_slip(&mut rig, &done.doc_id);
+    }
+}
+
+#[test]
+fn test_RET_2_slip_of_a_return_without_a_bill_reprints() {
+    let mut rig = Rig::at_t0();
+    let done = rig
+        .pos()
+        .record_return_without_bill(&NoBillReturnInput {
+            cashier_user_id: CASHIER_USER_ID,
+            lines: Rig::sale_of(2).lines,
+            reason: "damaged".into(),
+            reason_note: None,
+            approval_id: APPROVAL_ID.into(),
+        })
+        .expect("return without a bill");
+    assert_reprints_the_same_slip(&mut rig, &done.doc_id);
+}
+
+#[test]
+fn test_RET_3_cancel_and_void_slips_reprint() {
+    // Cancelled after one unit came back, with an item not in the catalog.
+    let mut rig = Rig::at_t0();
+    let sale = rig.pos().complete_sale(&mixed_sale()).expect("sale");
+    let line = rig
+        .pos()
+        .find_bill(&sale.receipt_number)
+        .unwrap()
+        .unwrap()
+        .lines[0]
+        .line_id
+        .clone();
+    rig.pos()
+        .record_return(&returning(&sale.receipt_number, &[(&line, 1)]))
+        .expect("one unit back");
+    let done = rig
+        .pos()
+        .cancel_sale(CASHIER_USER_ID, &sale.receipt_number, "wrong customer")
+        .expect("cancel");
+    assert_reprints_the_same_slip(&mut rig, &done.doc_id);
+
+    let mut rig = Rig::at_t0();
+    let sale = rig.sell(4);
+    rig.pos().sync().unwrap();
+    let done = rig
+        .pos()
+        .void_sale(CASHIER_USER_ID, &sale.receipt_number, "left", APPROVAL_ID)
+        .expect("void");
+    assert_reprints_the_same_slip(&mut rig, &done.doc_id);
+}

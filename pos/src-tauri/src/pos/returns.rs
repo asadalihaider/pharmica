@@ -13,11 +13,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{
-    list, record_own_bill, request, request_approval_through, sale_line_json, tender_json,
-    tenders_for, CompletedSale, CustomerInput, Identity, Owned, Pos, SaleInput, SaleLineInput,
-    Saved, MAX_MONEY, MAX_QUANTITY,
+    int, list, record_own_bill, request, request_approval_through, sale_line_json, string,
+    tender_json, tenders_for, CompletedSale, CustomerInput, Identity, Owned, Pos, SaleInput,
+    SaleLineInput, Saved, MAX_MONEY, MAX_QUANTITY,
 };
 use crate::clock;
+use crate::db::HeldDocument;
 use crate::journal;
 use crate::printer::{self, ReceiptLine, RefundSlip};
 use crate::transport::HttpRequest;
@@ -911,15 +912,6 @@ impl Pos {
             bytes: &saved.bytes,
             signature: &saved.signature,
         })?;
-        let cashier_name: Option<String> = self
-            .db
-            .conn
-            .query_row(
-                "SELECT name FROM cashiers WHERE user_id = ?1",
-                params![cashier_user_id],
-                |r| r.get(0),
-            )
-            .optional()?;
         let slip = RefundSlip {
             store_name: self.store_name()?,
             title: title.to_string(),
@@ -936,7 +928,7 @@ impl Pos {
             khata_refund_paisa: khata,
             cash_refund_paisa: cash,
             collected_paisa,
-            cashier_name,
+            cashier_name: self.cashier_name(cashier_user_id)?,
         };
         // The drawer opens when cash moves.
         let kick = cash > 0 || collected_paisa > 0;
@@ -953,6 +945,138 @@ impl Pos {
             khata_refund_paisa: khata,
             printed,
         })
+    }
+
+    fn cashier_name(&self, user_id: i64) -> Result<Option<String>, Error> {
+        Ok(self
+            .db
+            .conn
+            .query_row(
+                "SELECT name FROM cashiers WHERE user_id = ?1",
+                params![user_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Prints the slip of a held return, exchange, cancellation or void again, from its stored
+    /// document; the cash drawer stays shut.
+    pub(super) fn reprint_slip(&self, doc: &HeldDocument) -> Result<(), Error> {
+        let json: Value = serde_json::from_slice(&doc.bytes)?;
+        let body = &json["body"];
+        let total = int(body, "total_paisa")?;
+        // Paid back: the negative tenders.
+        let (mut khata, mut cash) = (0, 0);
+        for t in list(body, "tenders") {
+            let back = (-int(t, "amount_paisa")?).max(0);
+            match string(t, "method")?.as_str() {
+                "udhaar" => khata += back,
+                _ => cash += back,
+            }
+        }
+        let title = match super::document_kind(doc).as_deref() {
+            Some("exchange") => "EXCHANGE",
+            Some("cancel") => "CANCELLED",
+            Some("void") => "VOID",
+            _ => "RETURN",
+        };
+        let mut returned = Vec::new();
+        let mut new_lines = Vec::new();
+        if doc.doc_type == "return" {
+            for l in list(body, "returned_lines") {
+                returned.push(ReceiptLine {
+                    name: self.product_name(int(l, "product_id")?)?,
+                    quantity_base_units: int(l, "quantity_base_units")?,
+                    amount_paisa: int(l, "refund_paisa")?,
+                    batch: None,
+                });
+            }
+            for l in list(body, "new_lines") {
+                new_lines.push(ReceiptLine {
+                    name: self.sold_item_name(&l["item"])?,
+                    quantity_base_units: int(l, "quantity_base_units")?,
+                    amount_paisa: int(l, "line_amount_paisa")? - int(l, "discount_paisa")?,
+                    batch: self.sold_batch(l)?,
+                });
+            }
+        } else {
+            let rounding = match body.get("cash_rounding_paisa") {
+                Some(_) => int(body, "cash_rounding_paisa")?,
+                None => 0,
+            };
+            returned = self.reversed_lines(&doc.doc_id, rounding - total)?;
+        }
+        let slip = RefundSlip {
+            store_name: self.store_name()?,
+            title: title.to_string(),
+            receipt_number: doc.receipt_number.clone(),
+            business_date: string(&json, "business_date")?,
+            time: string(&json, "occurred_at")?
+                .get(11..16)
+                .unwrap_or_default()
+                .to_string(),
+            original_receipt: super::original_receipt(body),
+            returned,
+            new_lines,
+            khata_refund_paisa: khata,
+            cash_refund_paisa: cash,
+            collected_paisa: total.max(0),
+            cashier_name: self.cashier_name(int(body, "cashier_user_id")?)?,
+        };
+        self.printer
+            .print(&printer::refund_escpos(&slip, false))
+            .map_err(Error::Printer)
+    }
+
+    /// The lines a cancellation or void gave back. Its document holds only the total, so the
+    /// units are this counter's own record and each amount is what was paid for the line, less
+    /// what came back before; the last line takes any odd paisa, so they add up to `refund`.
+    fn reversed_lines(&self, doc_id: &str, refund: i64) -> Result<Vec<ReceiptLine>, Error> {
+        let mut stmt = self.db.conn.prepare(
+            "SELECT b.doc_id, b.line_id, b.product_id, coalesce(p.name, 'Product ' || b.product_id),
+                    -d.quantity_base_units, b.quantity_base_units, b.paid_paisa,
+                    coalesce((SELECT sum(r.quantity_base_units) FROM document_returns r
+                              WHERE r.bill_device_id = b.device_id AND r.bill_doc_id = b.doc_id AND r.line_id = b.line_id), 0),
+                    coalesce((SELECT sum(r.refund_paisa) FROM document_returns r
+                              WHERE r.bill_device_id = b.device_id AND r.bill_doc_id = b.doc_id AND r.line_id = b.line_id), 0)
+             FROM document_reversals v
+             JOIN document_lines d ON d.doc_id = v.doc_id
+             JOIN bill_lines b ON b.device_id = v.bill_device_id AND b.doc_id = v.bill_doc_id AND b.line_id = d.line_id
+             LEFT JOIN products p ON p.id = b.product_id
+             WHERE v.doc_id = ?1
+             ORDER BY b.rowid",
+        )?;
+        let mut lines = Vec::new();
+        let mut rows = stmt.query(params![doc_id])?;
+        while let Some(r) = rows.next()? {
+            let (units, quantity, paid): (i64, i64, i64) = (r.get(4)?, r.get(5)?, r.get(6)?);
+            let (returned_here, refunded_here): (i64, i64) = (r.get(7)?, r.get(8)?);
+            let elsewhere = (quantity - units - returned_here).max(0);
+            let name = if r.get::<_, i64>(2)? == 0 {
+                self.provisional_names(&r.get::<_, String>(0)?)?
+                    .remove(&r.get::<_, String>(1)?)
+                    .unwrap_or_else(|| "Item not in the catalog".into())
+            } else {
+                r.get(3)?
+            };
+            lines.push(ReceiptLine {
+                name,
+                quantity_base_units: units,
+                amount_paisa: (paid - refunded_here - floor_share(elsewhere, paid, quantity))
+                    .max(0),
+                batch: None,
+            });
+        }
+        let sum: i64 = lines.iter().map(|l| l.amount_paisa).sum();
+        match lines.last_mut() {
+            Some(last) => last.amount_paisa += refund - sum,
+            None => {
+                return Err(Error::Invalid(
+                    "This slip is too old to print again.".into(),
+                ))
+            }
+        }
+        Ok(lines)
     }
 
     /// A bill that can still be returned against or reversed.

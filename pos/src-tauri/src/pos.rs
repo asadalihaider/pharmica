@@ -1950,7 +1950,7 @@ impl Pos {
     }
 
     /// Prints a held bill again from its stored document: its own receipt number, date, time,
-    /// lines and total. Saves nothing, uses no sequence and never calls the transport (SYN-5).
+    /// lines and total; a return, exchange, cancellation or void prints its slip again. Saves nothing, uses no sequence and never calls the transport (SYN-5).
     pub fn reprint(&mut self, doc_id: &str) -> Result<(), Error> {
         if self.lock.is_locked(self.clock.monotonic()) {
             return Err(Error::Locked);
@@ -1959,33 +1959,22 @@ impl Pos {
             .db
             .held_documents()?
             .into_iter()
-            .find(|d| d.doc_id == doc_id && d.doc_type == "sale")
+            .find(|d| d.doc_id == doc_id && document_kind(d).is_some())
             .ok_or_else(|| Error::Invalid(format!("this counter holds no bill {doc_id}")))?;
+        if doc.doc_type != "sale" {
+            return self.reprint_slip(&doc);
+        }
         let json: Value = serde_json::from_slice(&doc.bytes)?;
         let body = &json["body"];
         let mut lines = Vec::new();
         let mut discount_paisa = 0;
         for l in list(body, "lines") {
             discount_paisa += int(l, "discount_paisa")?;
-            // The batch as sold: a synced batch by id, or the scanned number and expiry (SAF-1).
-            let batch = match l.get("batch") {
-                Some(b) if b.get("batch_id").is_some() => self
-                    .db
-                    .conn
-                    .query_row(
-                        "SELECT number, expiry FROM batches WHERE batch_id = ?1",
-                        params![int(b, "batch_id")?],
-                        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-                    )
-                    .optional()?,
-                Some(b) => Some((string(b, "number")?, string(b, "expiry")?)),
-                None => None,
-            };
             lines.push(ReceiptLine {
                 name: self.sold_item_name(&l["item"])?,
                 quantity_base_units: int(l, "quantity_base_units")?,
                 amount_paisa: int(l, "line_amount_paisa")?,
-                batch,
+                batch: self.sold_batch(l)?,
             });
         }
         let receipt = Receipt {
@@ -2010,7 +1999,25 @@ impl Pos {
         };
         self.printer
             .print(&printer::escpos(&receipt, false))
-            .map_err(Error::Invalid)
+            .map_err(Error::Printer)
+    }
+
+    /// The batch of a stored line as sold: a synced batch by id, or the scanned number and
+    /// expiry (SAF-1).
+    fn sold_batch(&self, line: &Value) -> Result<Option<(String, String)>, Error> {
+        Ok(match line.get("batch") {
+            Some(b) if b.get("batch_id").is_some() => self
+                .db
+                .conn
+                .query_row(
+                    "SELECT number, expiry FROM batches WHERE batch_id = ?1",
+                    params![int(b, "batch_id")?],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+                )
+                .optional()?,
+            Some(b) => Some((string(b, "number")?, string(b, "expiry")?)),
+            None => None,
+        })
     }
 
     /// Today's sales on this counter, from its own documents whether acknowledged or not: the
