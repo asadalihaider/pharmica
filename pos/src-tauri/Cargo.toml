@@ -38,7 +38,7 @@ crypto_box = { version = "0.9", features = ["seal"] }
 tauri-build = { version = "2", features = [] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Printing"] }
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Printing"] }
 # Windows Credential Manager as the keyring backend (SYN-2, SYN-7).
 keyring = { version = "3", features = ["windows-native"] }
 
