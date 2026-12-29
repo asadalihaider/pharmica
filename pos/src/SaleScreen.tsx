@@ -1376,7 +1376,7 @@ export function SaleScreen({
           </div>
         )}
         <div style={{ display: "flex", gap: 10 }}>
-          <label htmlFor="find" style={{ position: "absolute", left: -9999 }}>
+          <label htmlFor="find" className="sr-only">
             {t("Scan a barcode or search medicines")}
           </label>
           <div style={{ flex: 1, height: 50, display: "flex", alignItems: "center", gap: 12, padding: "0 16px", background: "#FFFFFF", borderRadius: 12, border: "1px solid #E3E6EF", boxSizing: "border-box" }}>

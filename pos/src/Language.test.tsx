@@ -161,6 +161,14 @@ describe("Counter language (slice 10)", () => {
     expect(screen.getAllByText(/^Clear$/).length).toBeGreaterThan(0);
   });
 
+  // In a right-to-left page an element parked off the left edge makes the page scroll.
+  it("test_LOC_1_nothing_is_parked_outside_the_screen", async () => {
+    await start();
+    await choose(/اردو\s+\(Urdu\)/);
+    const outside = Array.from(document.querySelectorAll<HTMLElement>("[style]")).filter((el) => parseFloat(el.style.left) < -100 || parseFloat(el.style.right) < -100);
+    expect(outside.map((el) => el.outerHTML)).toEqual([]);
+  });
+
   it("test_LOC_1_language_kept_in_local_settings_per_counter", async () => {
     await start();
     await choose(/اردو\s+\(Urdu\)/);
