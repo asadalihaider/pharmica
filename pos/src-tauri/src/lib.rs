@@ -11,6 +11,7 @@ mod journal;
 pub mod keystore;
 mod lease;
 mod lock;
+mod only_copy;
 mod pos;
 pub mod printer;
 pub mod transport;

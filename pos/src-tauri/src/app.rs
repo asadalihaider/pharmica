@@ -724,6 +724,9 @@ fn printer() -> Box<dyn Printer> {
 
 /// Starts the shell. `PHARMICA_API_URL` is the sync API base, e.g. `https://example.com/api/v1`.
 pub fn run() {
+    let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+    #[cfg(windows)]
+    let _open = crate::only_copy::only_copy(&context.config().identifier);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -790,6 +793,6 @@ pub fn run() {
             reverse_sale,
             request_approval
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running the PharmicaPro shell");
 }
