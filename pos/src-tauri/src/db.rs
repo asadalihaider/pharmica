@@ -392,7 +392,7 @@ impl LocalDb {
         }
         let restoring = sibling(db_path, ".rollback-tmp");
         std::fs::copy(&previous, &restoring)?;
-        File::open(&restoring)?.sync_all()?;
+        sync_file(&restoring)?;
         // A journal left by the newer version must not be applied to the older file.
         for suffix in ["-journal", "-wal", "-shm"] {
             let leftover = sibling(db_path, suffix);
@@ -492,12 +492,17 @@ fn sibling(db_path: &Path, suffix: &str) -> PathBuf {
     db_path.with_file_name(name)
 }
 
+/// Puts a copied file on disk. Windows refuses to sync a file that is open only for reading.
+fn sync_file(path: &Path) -> std::io::Result<()> {
+    File::options().write(true).open(path)?.sync_all()
+}
+
 /// Copies the database file, as it is before a migration, over the previous copy (SYN-9). The
 /// copy is complete and on disk before it replaces the old one.
 fn keep_previous_version(db_path: &Path) -> Result<(), Error> {
     let copying = sibling(db_path, ".before-update-tmp");
     std::fs::copy(db_path, &copying)?;
-    File::open(&copying)?.sync_all()?;
+    sync_file(&copying)?;
     std::fs::rename(&copying, previous_version_path(db_path))?;
     // The new copy holds every document saved so far.
     let marker = saved_after_update_path(db_path);
