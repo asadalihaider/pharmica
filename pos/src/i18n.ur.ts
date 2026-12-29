@@ -611,6 +611,7 @@ export const UR: Record<string, string> = {
   "The server could not be reached. Check the internet connection and try again.": "سرور سے رابطہ نہیں ہوا۔ انٹرنیٹ دیکھیں اور دوبارہ کوشش کریں۔",
   "The server has a problem. Try again in a few minutes.": "سرور میں مسئلہ ہے۔ چند منٹ بعد دوبارہ کوشش کریں۔",
   "The server refused this counter. Ask the owner to check it in the back office, under Setup > Devices.": "سرور نے اس کاؤنٹر کو قبول نہیں کیا۔ مالک سے کہیں کہ بیک آفس میں سیٹ اپ کے تحت ڈیوائسز دیکھیں۔",
+  "The receipt printer was not found or did not answer. Check that it is on and connected.": "رسید پرنٹر نہیں ملا یا جواب نہیں دے رہا۔ دیکھیں کہ پرنٹر آن اور جڑا ہوا ہے۔",
   "This computer could not read or save it. Try again, and restart the app if it happens again.": "یہ کمپیوٹر اسے پڑھ یا محفوظ نہیں کر سکا۔ دوبارہ کوشش کریں، پھر بھی نہ ہو تو ایپ بند کر کے کھولیں۔",
   am: "صبح",
   pm: "شام",
