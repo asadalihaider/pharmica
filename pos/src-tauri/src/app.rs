@@ -722,7 +722,15 @@ fn printer() -> Box<dyn Printer> {
     }
 }
 
-/// Starts the shell. `PHARMICA_API_URL` is the sync API base, e.g. `https://example.com/api/v1`.
+/// The sync API base, e.g. `https://example.com/api/v1`: the computer's own `PHARMICA_API_URL` when
+/// it is set, else the address the app was built with (`PHARMICA_BUILD_API_URL`), else empty.
+fn api_address(own_setting: Option<String>, built_in: Option<&str>) -> String {
+    own_setting
+        .filter(|address| !address.trim().is_empty())
+        .unwrap_or_else(|| built_in.unwrap_or_default().to_string())
+}
+
+/// Starts the shell.
 pub fn run() {
     let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
     #[cfg(windows)]
@@ -732,7 +740,10 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            let api = std::env::var("PHARMICA_API_URL").unwrap_or_default();
+            let api = api_address(
+                std::env::var("PHARMICA_API_URL").ok(),
+                option_env!("PHARMICA_BUILD_API_URL"),
+            );
             let pos = Pos::open(
                 &dir.join("pos.db"),
                 Box::new(SystemKeyStore::new(KEY_SERVICE)),
@@ -795,4 +806,27 @@ pub fn run() {
         ])
         .run(context)
         .expect("error while running the PharmicaPro shell");
+}
+
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod tests {
+    use super::api_address;
+
+    #[test]
+    fn test_SYN_7_a_counter_uses_the_address_its_installer_was_built_with() {
+        let built_in = Some("https://pos.example.com/api/v1");
+        let address = |own: Option<&str>| api_address(own.map(str::to_string), built_in);
+
+        assert_eq!(address(None), "https://pos.example.com/api/v1");
+        // A setting left empty is no setting.
+        assert_eq!(address(Some("")), "https://pos.example.com/api/v1");
+        assert_eq!(address(Some("  ")), "https://pos.example.com/api/v1");
+        assert_eq!(
+            address(Some("http://127.0.0.1:8080/api/v1")),
+            "http://127.0.0.1:8080/api/v1"
+        );
+        assert_eq!(api_address(None, None), "");
+        assert_eq!(api_address(None, Some("")), "");
+    }
 }
