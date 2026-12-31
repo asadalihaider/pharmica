@@ -635,4 +635,7 @@ export const UR: Record<string, string> = {
   Ampoule: "ایمپول",
   Jar: "جار",
   Carton: "کارٹن",
+  Roll: "رول",
+  Piece: "عدد",
+  Injection: "انجیکشن",
 };
