@@ -2568,3 +2568,25 @@ Built 2026-12-28. Server Feature suite 718 tests (one more added after that run 
 - The price CSV has a new header; an old file is refused.
 
 Owner's dev test: passed 2026-12-28. Steps: runbook-mac-herd section 10, "Trying the fixes after product testing".
+
+### Fixes after the Windows tests
+
+Branch: `windows-fixes`, on top of the Windows build commits, base commit 4e647e3 (main after PR #38). Built in the main session (Q-157). Not a slice: the owner asked for the counter app problems found on a real Windows PC to be fixed, 2026-12-29.
+
+#### Plan and test list
+
+- **Updates (SYN-9):** the copy taken before a local migration is synced through a handle open for writing, which Windows requires; before, the app did not open after an update with a migration. Tests: the existing `update.rs` and `db.rs` tests, run on Windows by the `Windows build` workflow.
+- **Reprint (RET-1, RET-2, RET-3):** a return, exchange, cancellation or void prints its slip again, with the drawer shut. `test_RET_1_return_and_exchange_slips_reprint`, `test_RET_2_slip_of_a_return_without_a_bill_reprints`, `test_RET_3_cancel_and_void_slips_reprint`.
+- **One window (SYN-2):** a second start on Windows shows the window that is already open. `test_SYN_2_second_copy_waits_until_the_first_ends`.
+- **Clarity (LOC-1, LOC-2):** a too short enrolment code and a missing receipt printer are named in plain words; the Urdu screens no longer scroll sideways. `test_LOC_2_a_code_that_is_too_short_is_called_wrong`, `test_SYN_5_reprint_without_a_printer_names_the_printer`, `test_LOC_1_nothing_is_parked_outside_the_screen`.
+
+No crate, table, column or endpoint added; one more feature of the `windows` crate already in use (`Win32_UI_WindowsAndMessaging`).
+
+#### Result
+
+Built 2026-12-29. POS 147 and shell 205 tests passed on Linux; `tsc`, `cargo fmt` and clippy clean. The new screen and slip tests were seen to fail on the old code. The server is unchanged, so its tests were not run.
+
+- Not run on Windows yet: the update fix and the single window can only be proven there.
+- A cancellation or void document holds only its total, so its slip is rebuilt from the counter's own records. When units of the bill came back earlier, an odd paisa may sit on another line than on the first print; the total is always the document's.
+
+Owner's dev test: pending, with the Windows installers.

@@ -38,3 +38,13 @@ it("test_LOC_2_registering_shows_progress_and_a_plain_error", async () => {
   await act(async () => shell.answer?.fail("server unreachable: x"));
   expect(screen.getByRole("alert").textContent).toMatch(/could not be reached/i);
 });
+
+// The server answers a code that is too short with only "bad_request".
+it("test_LOC_2_a_code_that_is_too_short_is_called_wrong", async () => {
+  render(<App />);
+  await act(async () => {});
+  fireEvent.change(screen.getByLabelText(/enrolment code/i), { target: { value: "abc" } });
+  fireEvent.click(screen.getByRole("button"));
+  await act(async () => shell.answer?.fail("server error 400: bad_request"));
+  expect(screen.getByRole("alert").textContent).toMatch(/code is wrong, used or expired.*Setup > Devices/i);
+});

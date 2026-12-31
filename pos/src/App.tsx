@@ -21,7 +21,7 @@ import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, us
 import type { ApprovalAction, ApprovalUser } from "./ApprovalDialog";
 import { type Bill, type BillDetail, type BillsApi, BillsScreen, type Reversal } from "./BillsScreen";
 import { type CustomerRow, type CustomersApi, CustomersScreen, type KhataPaymentDone, type KhataPaymentDraft } from "./CustomersScreen";
-import { message, plainError } from "./errors";
+import { message, plainError, registerError } from "./errors";
 import { backdropClose, useEscape, usePopoverDismiss } from "./dismiss";
 import { ROLE_LABELS, clockLabel, dateLabel, initialsOf, instantDateLabel, localYmd, shortRupees } from "./format";
 import { type Language, LanguageContext, translate } from "./i18n";
@@ -575,7 +575,7 @@ export function App() {
           <button type="button" className="primary" onClick={register} disabled={registering}>
             {registering ? t("Registering…") : t("Register this counter")}
           </button>
-          {regStatus && <p role="alert">{plainError(regStatus, t)}</p>}
+          {regStatus && <p role="alert">{registerError(regStatus, t)}</p>}
         </main>
       </LanguageContext.Provider>
     );

@@ -11,6 +11,7 @@ mod journal;
 pub mod keystore;
 mod lease;
 mod lock;
+mod only_copy;
 mod pos;
 pub mod printer;
 pub mod transport;
@@ -59,6 +60,8 @@ pub enum Error {
     Json(serde_json::Error),
     /// A file could not be read or written (database copy and rollback).
     Io(std::io::Error),
+    /// The receipt printer did not print (SYN-2).
+    Printer(String),
     /// The licence lease lapsed at a shift close: no new sales or pay-outs until a sync renews it
     /// (SYN-4).
     LeaseLapsed,
@@ -130,6 +133,7 @@ impl fmt::Display for Error {
             Error::Invalid(e) => write!(f, "{e}"),
             Error::Json(e) => write!(f, "JSON: {e}"),
             Error::Io(e) => write!(f, "file: {e}"),
+            Error::Printer(e) => write!(f, "receipt printer: {e}"),
             Error::LeaseLapsed => write!(
                 f,
                 "the licence lease has lapsed: sync with the server to sell again"

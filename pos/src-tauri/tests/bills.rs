@@ -21,7 +21,7 @@ mod support;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use pharmica_pos::{Bill, PayoutInput};
+use pharmica_pos::{Bill, Error, PayoutInput};
 use serde_json::Value;
 use support::*;
 
@@ -242,4 +242,18 @@ fn test_ACC_4_today_sales_total_by_tender() {
         .map(|d: &Value| d["body"]["total_paisa"].as_i64().unwrap())
         .sum();
     assert_eq!(from_documents, today.total_paisa);
+}
+
+#[test]
+fn test_SYN_5_reprint_without_a_printer_names_the_printer() {
+    let mut rig = Rig::at_t0();
+    let sale = rig.sell(1);
+    rig.printer
+        .fail_with(Some("The printer name is invalid. (0x80070709)"));
+
+    let refused = rig.pos().reprint(&sale.doc_id).unwrap_err();
+
+    // The screens turn "receipt printer: ..." into plain words (LOC-2).
+    assert!(matches!(refused, Error::Printer(_)));
+    assert!(refused.to_string().starts_with("receipt printer: "));
 }

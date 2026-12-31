@@ -197,6 +197,7 @@ describe("The counter speaks plainly", () => {
       ["server error 429: too_many", /too many tries/i],
       ["the POS is locked: enter a cashier PIN", /counter is locked/i],
       ["local database: disk I/O error", /this computer could not/i],
+      ["receipt printer: The printer name is invalid. (0x80070709)", /receipt printer was not found/i],
     ];
     for (const [text, words] of plain) {
       const shown = plainError(text, t);

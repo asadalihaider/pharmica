@@ -15,8 +15,15 @@ const PLAIN: [RegExp, string][] = [
   [/licence lease has lapsed/, "The licence lease has lapsed: new sales and pay-outs are blocked. Sync with the server (a phone hotspot works) to sell again."],
   [/store is unpaid/, "Store unpaid: new sales are blocked. Syncing still works."],
   [/POS is locked/, "The counter is locked. Unlock it and try again."],
+  [/^receipt printer: /, "The receipt printer was not found or did not answer. Check that it is on and connected."],
   [/^(local database|secure storage|JSON|file): /, "This computer could not read or save it. Try again, and restart the app if it happens again."],
 ];
+
+/** The error to show when the counter did not register: the server answers a code that is not 8
+ *  characters with a bare "bad_request", so the code is what is wrong. */
+export function registerError(e: unknown, t: Translate): string {
+  return plainError(/^server error 400/.test(message(e)) ? "enrolment_code_invalid" : e, t);
+}
 
 /** The error to show for what the shell answered. */
 export function plainError(e: unknown, t: Translate): string {

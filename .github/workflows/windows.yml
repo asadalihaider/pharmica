@@ -1,0 +1,110 @@
+name: Windows build
+
+# Builds the counter app's Windows installer, for the manual tests on a real Windows PC.
+# Runs on pushes to the windows-build branch, or by hand once this file is on main.
+on:
+  push:
+    branches: [windows-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # OpenSSL (for the encrypted database) needs a native Windows Perl, not the one in Git.
+  OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
+
+defaults:
+  run:
+    shell: pwsh
+    working-directory: pos
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      # The same line endings as on Linux and the Mac.
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+        working-directory: .
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: pos/.nvmrc
+          cache: npm
+          cache-dependency-path: pos/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pos/src-tauri
+
+      - name: Install front-end dependencies
+        run: npm ci
+
+      - name: Screen tests
+        run: npm test
+
+      - name: Shell tests
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --no-fail-fast
+        working-directory: pos/src-tauri
+
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: pos/src-tauri
+
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+        working-directory: .
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: pos/.nvmrc
+          cache: npm
+          cache-dependency-path: pos/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pos/src-tauri
+
+      - name: Install front-end dependencies
+        run: npm ci
+
+      - name: Build the installer
+        run: npm run tauri build
+
+      # The same code with a higher version number, to test installing an update.
+      - name: Build the update installer
+        run: |
+          '{"version":"0.1.1"}' | Set-Content "$env:RUNNER_TEMP/update.json"
+          npx tauri build --config "$env:RUNNER_TEMP/update.json"
+
+      - name: Checksums
+        run: Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe | Get-FileHash -Algorithm SHA256 | Format-List
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: pos/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 5
