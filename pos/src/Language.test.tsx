@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const shell = vi.hoisted(() => ({
   language: "en" as string,
   commands: [] as { command: string; args?: Record<string, unknown> }[],
+  more: [] as Record<string, unknown>[],
 }));
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(async () => null) }));
@@ -53,6 +54,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "catalog":
         return [
           { pack_id: 21, product_id: 11, name: "Panadol 500mg", gtin: "08901234567890", pack_units: 10, pack_price_paisa: 1000, form: "tablet", pack_name: "Strip", pinned_at: null },
+          ...shell.more,
         ];
       case "cashiers":
         return [{ user_id: 5, name: "Sana Khan", role: "cashier", photo: null }];
@@ -78,6 +80,7 @@ import { App } from "./App";
 beforeEach(() => {
   shell.language = "en";
   shell.commands = [];
+  shell.more = [];
   document.documentElement.removeAttribute("dir");
   document.documentElement.removeAttribute("lang");
 });
@@ -167,6 +170,18 @@ describe("Counter language (slice 10)", () => {
     await choose(/اردو\s+\(Urdu\)/);
     const outside = Array.from(document.querySelectorAll<HTMLElement>("[style]")).filter((el) => parseFloat(el.style.left) < -100 || parseFloat(el.style.right) < -100);
     expect(outside.map((el) => el.outerHTML)).toEqual([]);
+  });
+
+  it("test_LOC_1_rolls_pieces_and_injections_are_in_urdu", async () => {
+    shell.more = [
+      { form: "roll", pack_name: "Roll", name: "Surgical bandage" },
+      { form: "piece", pack_name: "Piece", name: "Face mask" },
+      { form: "injection", pack_name: "Ampoule", name: "Diclo 75mg" },
+    ].map((p, i) => ({ ...p, pack_id: 31 + i, product_id: 21 + i, gtin: null, pack_units: 1, pack_price_paisa: 1000, pinned_at: null }));
+    await start();
+    expect(document.body.textContent).toMatch(/Roll[^]*Piece[^]*Injection/);
+    await choose(/اردو\s+\(Urdu\)/);
+    expect(document.body.textContent).not.toMatch(/Roll|Piece|Injection/);
   });
 
   it("test_LOC_1_language_kept_in_local_settings_per_counter", async () => {

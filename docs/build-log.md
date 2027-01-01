@@ -2590,3 +2590,25 @@ Built 2026-12-29. POS 147 and shell 205 tests passed on Linux; `tsc`, `cargo fmt
 - A cancellation or void document holds only its total, so its slip is rebuilt from the counter's own records. When units of the bill came back earlier, an odd paisa may sit on another line than on the first print; the total is always the document's.
 
 Owner's dev test: pending, with the Windows installers.
+
+### App builds on demand
+
+Branch: `app-builds-on-demand`, base commit eb196ae (main after PR #39). Built in the main session (Q-157). Not a slice: asked for by the owner, 2026-12-31, to give the counter app to two testers.
+
+#### Plan and test list
+
+- **Builds:** the counter app is built only by hand (GitHub, Actions, App builds), for Windows, Mac or both, with a version number and the server's address. The tests on pull requests and `main` stay as they are.
+- **Server address (SYN-7):** the app knows the address it was built with, so nothing is set by hand on a counter PC. `PHARMICA_API_URL` on the PC still wins when it is set. `test_SYN_7_a_counter_uses_the_address_its_installer_was_built_with`.
+- **Urdu (LOC-1):** "Roll", "Piece" and "Injection" on the medicine tiles. `test_LOC_1_rolls_pieces_and_injections_are_in_urdu`.
+
+No crate, package, table, column or endpoint added.
+
+#### Result
+
+Built 2026-12-31. POS 148 and shell 206 tests passed on the Mac; `tsc`, `cargo fmt` and clippy clean. Both new tests were seen to fail first. The server is unchanged, so its tests were not run.
+
+- The Mac disk image was built on the owner's Mac with an address and a version of its own. The workflow itself has not run on GitHub yet.
+- The update installer (0.1.1) is no longer built each time: give a higher version instead.
+- The printer name still comes from `PHARMICA_PRINTER` on the PC (default `POS-80`).
+
+Owner's dev test: passed, confirmed 2027-01-01, with the Mac test app.

@@ -383,6 +383,11 @@ A lost phone: **Staff > Reset app code**, or, for the only super admin,
    PHARMICA_API_URL=http://pharmica.test/api/v1 ./pharmica-pos
    ```
 
+   To give the app to someone else, build it on GitHub: **Actions > App builds > Run workflow**.
+   Choose Windows, Mac or both, a version higher than the one they have, and the server's address,
+   which the app then uses without any setting on their computer (`PHARMICA_API_URL` still wins
+   when it is set). The file is under **Artifacts** on the finished run, for 30 days.
+
    The API is not on a store subdomain: the enrolment code tells the server which store and
    branch the counter belongs to.
 3. Type the code on the POS's enrolment screen. The counter gets its code (`W1`, `W2`, …), pulls
