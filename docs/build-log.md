@@ -2611,4 +2611,4 @@ Built 2026-12-31. POS 148 and shell 206 tests passed on the Mac; `tsc`, `cargo f
 - The update installer (0.1.1) is no longer built each time: give a higher version instead.
 - The printer name still comes from `PHARMICA_PRINTER` on the PC (default `POS-80`).
 
-Owner's dev test: pending.
+Owner's dev test: passed, confirmed 2027-01-01, with the Mac test app.
